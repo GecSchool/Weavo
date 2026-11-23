@@ -1,5 +1,6 @@
 package com.weavo.analysis;
 
+import com.weavo.analysis.approval.application.AddSourceAnalysis;
 import com.weavo.analysis.approval.application.FinalAnalysis;
 import com.weavo.analysis.approval.application.RecoveryAnalysis;
 import com.weavo.analysis.job.application.AnalysisJobHandlers;
@@ -98,6 +99,8 @@ class AnalysisWorkerConfiguration {
             artifacts);
     available.put(Purpose.REPAIR_NAVIGATION, recovery::execute);
     available.put(Purpose.REPAIR_CONNECTOR, recovery::execute);
+    var addition = new AddSourceAnalysis(discovery::analyze, recommender, finalAnalysis);
+    available.put(Purpose.ADD_SOURCE, addition::execute);
     return new AnalysisJobHandlers(available);
   }
 
