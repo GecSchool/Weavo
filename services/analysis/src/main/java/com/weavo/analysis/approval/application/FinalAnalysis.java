@@ -291,7 +291,7 @@ public final class FinalAnalysis {
     return new AnalysisSourceResult(id, "FAILED", status, sample, error, intermediate);
   }
 
-  private static AnalysisCompleted technical(
+  static AnalysisCompleted technical(
       AnalysisExecute request, AttemptContext attempt, String stage, String reason) {
     var error =
         new MessageError(

@@ -41,6 +41,11 @@ public final class AddSourceAnalysis {
       throws InterruptedException {
     var base = request.currentCandidate();
     var fields = base.schema().fields();
+    if (fields.isEmpty()
+        || fields.stream().map(SchemaField::fieldId).distinct().count() != fields.size()
+        || fields.stream().map(SchemaField::apiName).distinct().count() != fields.size()) {
+      return FinalAnalysis.technical(request, attempt, "CANDIDATE", "INVALID_APPROVED_SCHEMA");
+    }
     String purpose = context(request.collectionPurpose(), fields);
     var budget =
         new WorkBudget(
