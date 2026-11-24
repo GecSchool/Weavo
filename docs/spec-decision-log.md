@@ -865,6 +865,8 @@ Control Service ─ 적재 작업 큐 ─ Ingestion Service ─ RDS PostgreSQL
 
 ### 7.2 프로젝트·후보·화면 계약
 
+- 기존 승인 설정이 있는 후보의 최종 검토에서는 현재 revision의 필드 커넥터·목록 이동 차이를 요약한다. 이전 승인 변경 종료 대기는 후보 조회와 승인 오류에 같은 사유를 반환한다. 값과 형식은 메시지 명세 19.9를 따른다.
+
 - POST /projects는 Idempotency-Key UUID를 필수로 받는다. 같은 소유자·키·요청 본문 재요청은 같은 project_id를 반환하고 같은 키에 다른 본문이면 409다. 프로젝트와 출처 후보 생성은 같은 DB 트랜잭션이다. 응답 후 웹은 GET sources로 project_source_id를 조회하고 분석을 시작한다. 키·응답 기록은 최소 24시간 유지한다.
 - 프로젝트 목록/상세의 current_analysis_id·current_job_id는 없으면 null이다. 서버는 현재 진행·검토 중인 분석을 우선 반환하므로 다른 기기에서도 재진입할 수 있다. 승인 전 후보는 expected_revision으로 취소하고 승인·적용 중은 409다.
 - candidate PATCH는 expected_revision과 변경할 fields·source_rules·excluded_project_source_ids만 받는다. 생략 항목은 보존하고 명시된 목록은 각 항목의 field_id/project_source_id로 병합한다. 필드 삭제는 delete_field_ids, 제외 출처 목록은 명시된 전체 목록으로 교체한다. 예상 revision 불일치는 409와 current_revision을 반환하며 전체 후보는 GET으로 재조회한다. 필드·매핑·이동·추출·파싱의 변경은 영향 출처 재검증, 표시 순서만 바뀌면 유효 검증을 승계한다. 승인과 수정은 같은 revision 조건부 DB 갱신으로 직렬화한다.
@@ -872,6 +874,8 @@ Control Service ─ 적재 작업 큐 ─ Ingestion Service ─ RDS PostgreSQL
 - 프로젝트·출처·작업 조회는 프로젝트 소유자 범위의 상태·last_success_at·next_scheduled_at·duration_ms·list_item_count·normal_extracted_record_count를 제공한다. 알 수 없는 수치는 null이며 0으로 바꾸지 않는다. Analysis가 별도 진행 이벤트를 보내지 않으므로 진행 중에는 실제 확인 가능한 상위 상태만 제공하고 출처별 상세 단계는 결과 수신 뒤 갱신한다. 오류는 job_id·출처·code로 묶어 같은 문제가 해결되기 전까지 이메일을 한 번만 보내고 해결 후 재발생 시 다시 알린다.
 
 ### 7.3 수집·데이터·API
+
+- 기존 프로젝트·출처 조회에서 현재 열린 문제와 해당 출처의 재확인 작업을 제공한다. 최신 수집 5회 이력은 독립적으로 표시한다. 승인 후 작업의 변경 종류, 적용·보류·완료·실패, 공개 API 버전과 삭제 보류는 기존 작업 조회를 사용한다.
 
 - 공유 출처는 정규화 URL·목록 범위·초기 동작·목록 이동 설정이 정확히 같을 때만 공유하고 애매하면 별도 출처로 둔다. Control의 비교·생성을 직렬화한다. 최초 분석은 출처별 목록 첫 페이지와 필요한 상세 최대 3건을 검증하며 1~2건이면 존재하는 만큼 확인한다. 상세는 항상 브라우저다. 다음 이동의 예상 변화가 없으면 이동 종류별로 메시지 명세 20.2의 정상 종료·실패 기준을 적용한다. 가상화 DOM의 항목 재선택은 실제 사이트로 검증한다.
 - 필드값은 JSONB(field_id→타입별 스칼라 또는 null)로 저장한다. 전역 record_id 시퀀스는 프로젝트별 연속을 보장하지 않으며 동일 프로젝트 쓰기는 상태 행을 잠근다. 각 수집 결과의 역순 저장을 적용한다. Analysis·Crawler·Ingestion은 HTML 추출·타입 변환을 공통 모듈로 수행한다. 가공 코드가 있는 필드는 격리된 파서 실행기에 내부 동기 HTTP로 코드를 보내 실행한다. 승인된 parser.code의 값 가공은 격리 실행기가 수행한다. 호출 서비스는 공통 모듈로 반환값을 타입 변환하며 추가 공백 정규화는 적용하지 않는다.

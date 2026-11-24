@@ -129,7 +129,7 @@ Analysis는 생성 후보에 코드가 있으면 7.1의 격리 파서 실행으�
 | 4 | Analysis → Control / SQS analysis.completed | 목표 revision, validation_status, source_results | 6.2, 16.2 — 메시지 형식 | sample_ref의 S3 본문·소유 범위와 실제 revision 확인 후 현재 revision 일치 시 반영 |
 | 5 | 웹 ↔ Control·S3 / HTTP 분석 조회 / Control의 S3 조회 | 현재 후보·샘플·출처별 실패·match_count | 1.3, 15.3 — S3 참조·상황; S3 저장 명세 3절 — 샘플 형식; HTTP 응답은 메시지 명세 19.9 | 사용자에게 수정 결과 표시 |
 | 6 | 웹 → Control / HTTP POST /control/v1/projects/{p}/analyses/{a}/approve | candidate_revision | 12.2, 15.3 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 후보·검증 revision과 승인 조건을 원자적으로 확인 |
-| 7a | Control → 웹 / HTTP 409 또는 422 | revision 충돌 또는 검증 미완료·실패 | 12.2, 15.3, 1.4 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 승인하지 않고 원인 표시. 수정·검증 흐름으로 복귀 |
+| 7a | Control → 웹 / HTTP 409 또는 422 | revision 충돌, 이전 적용 종료 대기, 또는 검증 미완료·실패 | 12.2, 15.3, 1.4 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 승인하지 않고 원인 표시. 수정·검증 흐름으로 복귀 |
 | 7b | Control → 웹 / HTTP 202 | 승인·적용 상위 job_id | 12.2, 15.3 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 승인 설정·샘플 연결 기록. 신규면 15.4, 출처 변경이면 15.11~12, 구조 변경이면 15.13 |
 
 ### 3.4 승인 후 최초 수집
@@ -300,6 +300,8 @@ Control은 Data 측 공개 스키마와 Control의 프로젝트별 커넥터를 
 | 7 | Control → 웹·이메일 / 상태 조회 응답·필요한 이메일 | 대상별 성공 또는 실패 원인 | 12.2, 15.18 — 상황만 명시; 공급자 전송 형식 미정 | 공유 출처 전체를 프로젝트 한 곳의 필드 오류로 실패 처리하지 않음 |
 
 ### 3.10 수집 결과 0건과 사용자 재확인
+
+웹은 기존 프로젝트·출처 GET의 current_issue와 current_recheck로 열린 문제 및 재확인 작업을 복원한다. 이전 변경 종료 대기와 후속 수집·적재도 출처 범위에서 추적한다. 형식은 메시지 명세 19.9를 따른다.
 
 - 설명서: 10절 「수집 결과 0건과 사용자 재확인」·그림 10.
 - 메시지 명세의 상황별 전송 표: 15.10.

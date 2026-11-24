@@ -1,4 +1,3 @@
-import { loadActiveSchema } from "@/features/analysis/services/analysisService";
 import { createCollectionService } from "@/features/projects/services/collectionService";
 import { createProjectService } from "@/features/projects/services/projectService";
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
@@ -30,12 +29,6 @@ const { adapter, navigator } = vi.hoisted(() => ({
   navigator: { push: vi.fn(), replace: vi.fn() },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigator }));
-vi.mock("@/features/analysis/model/analysisServices", () => ({
-  useAnalysisServices: () => ({
-    activeSchema: (projectId: string, signal?: AbortSignal) =>
-      loadActiveSchema(createApiClient({ adapter }), projectId, signal),
-  }),
-}));
 vi.mock("@/features/projects/model/collectionServices", () => ({
   useCollectionService: () =>
     createCollectionService(createApiClient({ adapter })),

@@ -1,3 +1,4 @@
+import { analysisIssueText } from "../model/analysisFeedback";
 import { LoadingNotice } from "@/shared/components/LoadingNotice";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { Button } from "@/shared/components/ui/Button";
@@ -84,7 +85,7 @@ function SampleCard({
                   {field.error ? (
                     <>
                       <p className="m-0 text-destructive">
-                        {field.error.message ?? field.error.code}
+                        {analysisIssueText(field.error)}
                       </p>
                       {field.failure_expires_at && (
                         <p className={muted}>

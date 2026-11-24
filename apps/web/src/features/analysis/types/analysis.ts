@@ -1,12 +1,6 @@
-export const analysisFieldTypes = [
-  "string",
-  "number",
-  "boolean",
-  "date",
-  "datetime",
-  "url",
-] as const;
-export type AnalysisFieldType = (typeof analysisFieldTypes)[number];
+import type { FieldType } from "@/features/projects/types/activeSchema";
+export { fieldTypes as analysisFieldTypes } from "@/features/projects/types/activeSchema";
+export type AnalysisFieldType = FieldType;
 
 export type AnalysisField = {
   field_id: string;
@@ -119,11 +113,21 @@ export type SourceRemovalPreview = {
   sources: SourceRemovalImpact[];
 };
 
+export type RuleChange = {
+  project_source_id: string;
+  field_id: string | null;
+  kind: "ADDED" | "UPDATED" | "REMOVED";
+};
+
+export type RuleChangeSummary = { revision: number; entries: RuleChange[] };
+
 export type AnalysisSnapshot = {
   analysis_id: string;
   status: "RUNNING" | "READY" | "FAILED" | "CANCELLED";
   candidate_revision: number;
   recommendation_sample_count: number | null;
+  rule_changes?: RuleChangeSummary;
+  approval_block?: { code: "PREVIOUS_CHANGE_PENDING" } | null;
   validation_status: string | null;
   candidate: Candidate | null;
   sources: AnalysisSource[];
@@ -141,14 +145,6 @@ export type CandidateChanges = {
 };
 
 export type CandidateIssue = { path: string; message: string };
-
-export type ActiveSchema = {
-  schema_version: number;
-  fields: (Pick<
-    AnalysisField,
-    "field_id" | "display_name" | "api_name" | "type" | "nullable"
-  > & { description?: string | null; display_order?: number | null })[];
-};
 
 export type SourceChange =
   { kind: "add"; url: string } | { kind: "remove"; sourceId: string };
@@ -176,10 +172,6 @@ export type AnalysisDraftService = {
 
 export type AnalysisServices = {
   draft: (projectId: string, analysisId: string) => AnalysisDraftService;
-  activeSchema: (
-    projectId: string,
-    signal?: AbortSignal,
-  ) => Promise<ActiveSchema | null>;
   publishedSamples: (
     projectId: string,
     version: number,

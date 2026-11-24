@@ -1,3 +1,5 @@
+import type { ActiveSchema } from "./activeSchema";
+
 export type ProjectSummary = {
   id: string;
   name: string;
@@ -20,9 +22,14 @@ export type BlockedProject = Omit<ProjectSummary, "status"> & {
 
 export type ProjectListItem = AvailableProject | BlockedProject;
 
+export type RecheckReceipt = { jobId: string; analysisId: string };
+export type SourceIssue = { code: string; recheckAllowed: boolean };
+
 export type ProjectSource = {
   id: string;
   listUrl: string;
+  currentIssue?: SourceIssue | null;
+  currentRecheck?: RecheckReceipt | null;
   status: string;
   lastSuccessAt: string | null;
   nextScheduledAt: string | null;
@@ -45,6 +52,10 @@ export type AnalysisMode = "initial" | "schema_revision" | "source_attachment";
 export type ProjectSettingsChange = { name?: string; emailEnabled?: boolean };
 
 export type ProjectService = {
+  activeSchema: (
+    id: string,
+    signal?: AbortSignal,
+  ) => Promise<ActiveSchema | null>;
   list: (signal?: AbortSignal) => Promise<ProjectListItem[]>;
   get: (id: string, signal?: AbortSignal) => Promise<ProjectDetails>;
   create: (

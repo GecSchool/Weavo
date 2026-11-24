@@ -1,3 +1,6 @@
+import type { ActiveSchema } from "@/features/projects/types/activeSchema";
+import { previousChangePending } from "../model/analysisFeedback";
+import { RuleChangesSection } from "./RuleChangesSection";
 import { ResponseComparison } from "./ResponseComparison";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { RemovalImpactSection } from "./RemovalImpactSection";
@@ -7,11 +10,7 @@ import { Table } from "@/shared/components/ui/Table";
 import { useState } from "react";
 import { sourceName } from "../model/analysisReviewData";
 import { useAnalysisApproval } from "../model/useAnalysisApproval";
-import type {
-  ActiveSchema,
-  AnalysisSnapshot,
-  Candidate,
-} from "../types/analysis";
+import type { AnalysisSnapshot, Candidate } from "../types/analysis";
 import type { ConnectorSelection } from "../types/analysisEditor";
 import { heading, muted, quiet } from "./reviewStyles";
 
@@ -27,6 +26,7 @@ type ApprovalProps = {
   removalImpact: ReturnType<typeof sourceRemovalImpact>;
   retryRemovalImpact: () => void;
   onApprove: () => void;
+  onViewRules: () => void;
   onReviewRule: (selection: ConnectorSelection) => void;
   ruleEditingDisabled: boolean;
 };
@@ -43,6 +43,7 @@ export function ApprovalSection({
   removalImpact,
   retryRemovalImpact,
   onApprove,
+  onViewRules,
   onReviewRule,
   ruleEditingDisabled,
 }: ApprovalProps) {
@@ -147,6 +148,13 @@ export function ApprovalSection({
           </tbody>
         </Table>
       )}
+      <RuleChangesSection
+        snapshot={snapshot}
+        candidate={candidate}
+        sources={sources}
+        onViewRules={onViewRules}
+        hasApprovedSettings={!!active}
+      />
       {active && replacesVersion && (
         <div className="grid gap-2">
           <h3 className="m-0 text-body-sm font-semibold">Before you approve</h3>
@@ -216,9 +224,11 @@ export function ApprovalSection({
       )}
       {!canApprove && removalImpact.ready && (
         <p role="status" className={muted}>
-          {checkingJobs
-            ? "Check the source jobs on the Sources step before approval."
-            : "Approval requires successful validation of the current revision for all included sources."}
+          {snapshot.approval_block
+            ? previousChangePending
+            : checkingJobs
+              ? "Check the source jobs on the Sources step before approval."
+              : "Approval requires successful validation of the current revision for all included sources."}
         </p>
       )}
       <Button

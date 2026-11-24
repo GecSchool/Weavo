@@ -13,7 +13,7 @@ import { RecentProjectTasks } from "./RecentProjectTasks";
 import Link from "next/link";
 import { Button } from "@/shared/components/ui/Button";
 import {
-  collectionResultStatus,
+  taskResultLabel,
   issueTitle,
   statusLabel,
 } from "../model/collectionStatus";
@@ -218,10 +218,7 @@ export function ProjectOverview() {
               "Active API version",
               loadingVersion ? <Skeleton className="w-12" /> : version,
             ],
-            [
-              "Recent activity",
-              jobs[0] ? statusLabel(collectionResultStatus(jobs[0])) : "—",
-            ],
+            ["Recent activity", jobs[0] ? taskResultLabel(jobs[0]) : "—"],
           ]}
         />
       </section>

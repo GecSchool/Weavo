@@ -5,8 +5,6 @@ import type { AnalysisDraftService, AnalysisServices } from "../types/analysis";
 export const analysisKeys = {
   draft: (projectId: string, analysisId: string) =>
     [...projectScopeKey(projectId), "analysis", analysisId] as const,
-  activeSchema: (projectId: string) =>
-    [...projectScopeKey(projectId), "schema"] as const,
   samples: (projectId: string) =>
     [...projectScopeKey(projectId), "published-samples"] as const,
   job: (projectId: string, jobId: string) =>
@@ -21,16 +19,6 @@ export function analysisDraftOptions(
   return queryOptions({
     queryKey: analysisKeys.draft(projectId, analysisId),
     queryFn: ({ signal }) => service.get(signal),
-  });
-}
-
-export function activeSchemaOptions(
-  service: AnalysisServices,
-  projectId: string,
-) {
-  return queryOptions({
-    queryKey: analysisKeys.activeSchema(projectId),
-    queryFn: ({ signal }) => service.activeSchema(projectId, signal),
   });
 }
 

@@ -1,3 +1,5 @@
+import { isHttpStatus } from "@/shared/model/apiFailure";
+import { fieldTypes, type ActiveSchema } from "../types/activeSchema";
 import type { AxiosInstance } from "axios";
 import { ApiError } from "@/shared/types/ApiError";
 import type {
@@ -68,7 +70,7 @@ function projectItem(value: unknown): ProjectListItem {
 
 export function parseProjectSourceMetrics(
   value: unknown,
-): Omit<ProjectSource, "listUrl"> {
+): Omit<ProjectSource, "listUrl" | "currentIssue" | "currentRecheck"> {
   const body = asRecord(value);
   return {
     id: asString(body.project_source_id),
@@ -83,11 +85,30 @@ export function parseProjectSourceMetrics(
   };
 }
 
+function currentIssue(value: unknown) {
+  if (value == null) return value;
+  const issue = asRecord(value);
+  if (typeof issue.recheck_allowed !== "boolean")
+    throw invalidProjectResponse();
+  return { code: asString(issue.code), recheckAllowed: issue.recheck_allowed };
+}
+
+function currentRecheck(value: unknown) {
+  if (value == null) return value;
+  const receipt = asRecord(value);
+  return {
+    jobId: asString(receipt.job_id),
+    analysisId: asString(receipt.analysis_id),
+  };
+}
+
 function projectSource(value: unknown): ProjectSource {
   const body = asRecord(value);
   return {
     ...parseProjectSourceMetrics(body),
     listUrl: asString(body.list_url),
+    currentIssue: currentIssue(body.current_issue),
+    currentRecheck: currentRecheck(body.current_recheck),
   };
 }
 
@@ -104,8 +125,46 @@ function pathFor(projectId: string) {
   return `${projectsPath}/${encodeURIComponent(projectId)}`;
 }
 
+function readActiveSchema(value: unknown): ActiveSchema {
+  const body = asRecord(value);
+  const version = nullableCount(body.schema_version);
+  if (!version) throw invalidProjectResponse();
+  return {
+    schema_version: version,
+    fields: listOf(body.fields, (value) => {
+      const field = asRecord(value);
+      const type = fieldTypes.find((item) => item === field.type);
+      if (!type || typeof field.nullable !== "boolean")
+        throw invalidProjectResponse();
+      return {
+        field_id: asString(field.field_id),
+        display_name: asString(field.display_name),
+        api_name: asString(field.api_name),
+        type,
+        nullable: field.nullable,
+        description:
+          field.description === undefined
+            ? undefined
+            : nullableString(field.description),
+        display_order: nullableCount(field.display_order ?? null),
+      };
+    }),
+  };
+}
+
 export function createProjectService(client: AxiosInstance): ProjectService {
   return {
+    async activeSchema(id, signal) {
+      try {
+        const { data } = await client.get<unknown>(`${pathFor(id)}/schema`, {
+          signal,
+        });
+        return readActiveSchema(data);
+      } catch (error) {
+        if (isHttpStatus(error, 404)) return null;
+        throw error;
+      }
+    },
     async list(signal) {
       const { data } = await client.get<unknown>(projectsPath, { signal });
       return listOf(asRecord(data).projects, projectItem);

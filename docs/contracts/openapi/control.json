@@ -400,6 +400,47 @@
                               "integer",
                               "null"
                             ]
+                          },
+                          "current_issue": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "현재 열려 있는 출처 문제. 해결 또는 문제 없음은 null이며 최신 수집 이력과 독립적이다.",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "recheck_allowed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "recheck_allowed"
+                            ]
+                          },
+                          "current_recheck": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "이 출처에서 접수되어 후속 처리까지 아직 진행 중인 재확인. 없으면 null. 다른 출처 또는 프로젝트 대표 작업은 내보내지 않는다.",
+                            "properties": {
+                              "job_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "analysis_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "required": [
+                              "job_id",
+                              "analysis_id"
+                            ]
                           }
                         },
                         "required": [
@@ -574,6 +615,47 @@
                             "type": [
                               "integer",
                               "null"
+                            ]
+                          },
+                          "current_issue": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "현재 열려 있는 출처 문제. 해결 또는 문제 없음은 null이며 최신 수집 이력과 독립적이다.",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "recheck_allowed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "recheck_allowed"
+                            ]
+                          },
+                          "current_recheck": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "이 출처에서 접수되어 후속 처리까지 아직 진행 중인 재확인. 없으면 null. 다른 출처 또는 프로젝트 대표 작업은 내보내지 않는다.",
+                            "properties": {
+                              "job_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "analysis_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "required": [
+                              "job_id",
+                              "analysis_id"
                             ]
                           }
                         },
@@ -830,6 +912,47 @@
                             "type": [
                               "integer",
                               "null"
+                            ]
+                          },
+                          "current_issue": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "현재 열려 있는 출처 문제. 해결 또는 문제 없음은 null이며 최신 수집 이력과 독립적이다.",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "recheck_allowed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "recheck_allowed"
+                            ]
+                          },
+                          "current_recheck": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "이 출처에서 접수되어 후속 처리까지 아직 진행 중인 재확인. 없으면 null. 다른 출처 또는 프로젝트 대표 작업은 내보내지 않는다.",
+                            "properties": {
+                              "job_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "analysis_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "required": [
+                              "job_id",
+                              "analysis_id"
                             ]
                           }
                         },
@@ -1397,7 +1520,7 @@
     "/control/v1/projects/{p}/analyses/{a}": {
       "get": {
         "summary": "GET /control/v1/projects/{p}/analyses/{a}",
-        "description": "처리: 진행 상태·후보 revision·필드·출처별 규칙·검증 결과·샘플\nstatus는 RUNNING/READY/FAILED/CANCELLED. validation/sample_revision은 없으면 null, S3 조회 실패는 503.\n후보·출처별 규칙·샘플·검증 상태를 반환한다. 해당하지 않는 candidate와 validation_status, 없는 validation_revision·sample_revision은 null이다. S3 샘플 조회 실패는 503이다.\n승인 검토용 샘플은 S3 참조를 제거한 사용자용 fields 투영이며 실패 원문은 만료 전 확보한 경우 표시한다.\nrecommendation_sample_count는 현재 후보의 공동 추천에 실제 사용한 정상 레코드 수다. 미확정이면 null이며 10건 미만이면 표본 부족을 표시한다.\n삭제 영향은 source_removal_preview에 해당 후보 revision과 대상 출처별 조회 상태·건수를 반환한다. 같은 GET을 다시 호출하면 최신 삭제 영향을 재조회한다.",
+        "description": "처리: 진행 상태·후보 revision·필드·출처별 규칙·검증 결과·샘플\nstatus는 RUNNING/READY/FAILED/CANCELLED. validation/sample_revision은 없으면 null, S3 조회 실패는 503.\n후보·출처별 규칙·샘플·검증 상태를 반환한다. 해당하지 않는 candidate와 validation_status, 없는 validation_revision·sample_revision은 null이다. S3 샘플 조회 실패는 503이다.\n승인 검토용 샘플은 S3 참조를 제거한 사용자용 fields 투영이며 실패 원문은 만료 전 확보한 경우 표시한다.\nrecommendation_sample_count는 현재 후보의 공동 추천에 실제 사용한 정상 레코드 수다. 미확정이면 null이며 10건 미만이면 표본 부족을 표시한다.\n삭제 영향은 source_removal_preview에 해당 후보 revision과 대상 출처별 조회 상태·건수를 반환한다. 같은 GET을 다시 호출하면 최신 삭제 영향을 재조회한다.\n변경 후보의 현재 revision과 일치하는 rule_changes를 제공한다. 이전 변경 END 확인을 기다리면 approval_block=PREVIOUS_CHANGE_PENDING이다.",
         "responses": {
           "200": {
             "description": "성공.",
@@ -1795,6 +1918,67 @@
                       "minimum": 0,
                       "maximum": 50,
                       "description": "현재 후보와 연결된 공동 추천의 정상 표본 수. 승인 화면에서 조회한 샘플 수와는 별개."
+                    },
+                    "rule_changes": {
+                      "type": "object",
+                      "description": "현재 후보 revision에서 승인본 대비 달라진 목록 이동·필드 커넥터. 비교 가능한 기존 승인본이 있는 현재 변경 후보에 반환하며 변경이 없으면 entries=[]. project_source_id와 field_id(null은 목록 이동) 조합은 유일하다.",
+                      "properties": {
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "project_source_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "field_id": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "uuid"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "ADDED",
+                                  "UPDATED",
+                                  "REMOVED"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "project_source_id",
+                              "field_id",
+                              "kind"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "entries"
+                      ]
+                    },
+                    "approval_block": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "현재 후보에 대한 이전 변경 종료 대기 사유. 대기하지 않으면 null.",
+                      "properties": {
+                        "code": {
+                          "const": "PREVIOUS_CHANGE_PENDING"
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
                     }
                   }
                 }
@@ -2519,7 +2703,7 @@
             }
           },
           "409": {
-            "description": "후보 revision이 최신이 아님",
+            "description": "후보 revision 충돌(REVISION_CONFLICT) 또는 이전 변경의 종료 확인 대기(PREVIOUS_CHANGE_PENDING). 어느 쪽도 새 적용 작업을 생성하지 않는다.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3184,7 +3368,7 @@
     "/control/v1/projects/{p}/jobs": {
       "get": {
         "summary": "GET /control/v1/projects/{p}/jobs",
-        "description": "처리: 해당 프로젝트 작업 목록·상태·오류\n소유 프로젝트의 작업 목록·상태·오류를 반환한다. 측정 전인 집계는 null이며 0과 구별한다.\n프로젝트 최근 작업 또는 해당 출처의 실제 수집 회차 최신 5건; created_at과 job_id 내림차순. 상세 진입은 job_id를 사용한다.\n수집 JOB의 status는 실제 collection 상태이고 sources[].status는 해당 프로젝트 출처의 필요한 적재까지 반영한 결과다. NO_CHANGE 전 신규 데이터가 있어 적재 대상이면 적재 완료를 기다린다. 정상 추출 건수는 적재 결과가 있으면 그 값을, 적재 없이 종료된 경우 수집 단계 프로젝트별 실제 측정값을 사용한다. 적재 예정·미측정은 null이다.",
+        "description": "처리: 해당 프로젝트 작업 목록·상태·오류\n소유 프로젝트의 작업 목록·상태·오류를 반환한다. 측정 전인 집계는 null이며 0과 구별한다.\n프로젝트 최근 작업 또는 해당 출처의 실제 수집 회차 최신 5건; created_at과 job_id 내림차순. 상세 진입은 job_id를 사용한다.\n수집 JOB의 status는 실제 collection 상태이고 sources[].status는 해당 프로젝트 출처의 필요한 적재까지 반영한 결과다. NO_CHANGE 전 신규 데이터가 있어 적재 대상이면 적재 완료를 기다린다. 정상 추출 건수는 적재 결과가 있으면 그 값을, 적재 없이 종료된 경우 수집 단계 프로젝트별 실제 측정값을 사용한다. 적재 예정·미측정은 null이다.\n승인된 변경 적용 작업이면 change_result의 적용 상태·확인된 공개 버전·출처 삭제 보류 여부를 표시한다.",
         "responses": {
           "200": {
             "description": "최신 최대 5건; 출처 지정 시 실제 수집 회차 기준",
@@ -3274,6 +3458,50 @@
                                 "normal_extracted_record_count"
                               ]
                             }
+                          },
+                          "change_result": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "승인 후 적용 작업의 현재 상태와 확인된 공개 버전. 일반 수집·분석 작업은 null 또는 생략.",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "INITIAL",
+                                  "SOURCE_CHANGE",
+                                  "SCHEMA_REVISION",
+                                  "CONNECTOR_UPDATE",
+                                  "SCHEMA_METADATA"
+                                ]
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "APPLYING",
+                                  "HELD",
+                                  "COMPLETED",
+                                  "FAILED"
+                                ]
+                              },
+                              "active_schema_version": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 1
+                              },
+                              "deletion_held": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "state",
+                              "active_schema_version",
+                              "deletion_held"
+                            ]
                           }
                         },
                         "required": [
@@ -3404,7 +3632,7 @@
     "/control/v1/jobs/{j}": {
       "get": {
         "summary": "GET /control/v1/jobs/{j}",
-        "description": "처리: 소유 프로젝트 범위의 작업 상태·결과\n소유 프로젝트 범위의 작업과 출처별 상태를 반환한다. 시간·건수 등 측정 전 값은 null이며 다른 프로젝트 결과는 반환하지 않는다.\nproject_id에 해당하는 소유권과 작업 참여를 확인하고 해당 프로젝트 출처의 결과만 반환한다. 삭제 완료 후 삭제 작업 상세 조회는 제공하지 않는다.\n수집 JOB의 status는 실제 collection 상태이고 sources[].status는 해당 프로젝트 출처의 필요한 적재까지 반영한 결과다. NO_CHANGE 전 신규 데이터가 있어 적재 대상이면 적재 완료를 기다린다. 정상 추출 건수는 적재 결과가 있으면 그 값을, 적재 없이 종료된 경우 수집 단계 프로젝트별 실제 측정값을 사용한다. 적재 예정·미측정은 null이다.",
+        "description": "처리: 소유 프로젝트 범위의 작업 상태·결과\n소유 프로젝트 범위의 작업과 출처별 상태를 반환한다. 시간·건수 등 측정 전 값은 null이며 다른 프로젝트 결과는 반환하지 않는다.\nproject_id에 해당하는 소유권과 작업 참여를 확인하고 해당 프로젝트 출처의 결과만 반환한다. 삭제 완료 후 삭제 작업 상세 조회는 제공하지 않는다.\n수집 JOB의 status는 실제 collection 상태이고 sources[].status는 해당 프로젝트 출처의 필요한 적재까지 반영한 결과다. NO_CHANGE 전 신규 데이터가 있어 적재 대상이면 적재 완료를 기다린다. 정상 추출 건수는 적재 결과가 있으면 그 값을, 적재 없이 종료된 경우 수집 단계 프로젝트별 실제 측정값을 사용한다. 적재 예정·미측정은 null이다.\n승인된 변경 적용 작업이면 change_result의 적용 상태·확인된 공개 버전·출처 삭제 보류 여부를 표시한다.",
         "responses": {
           "200": {
             "description": "성공",
@@ -3489,6 +3717,50 @@
                           "normal_extracted_record_count"
                         ]
                       }
+                    },
+                    "change_result": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "승인 후 적용 작업의 현재 상태와 확인된 공개 버전. 일반 수집·분석 작업은 null 또는 생략.",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "INITIAL",
+                            "SOURCE_CHANGE",
+                            "SCHEMA_REVISION",
+                            "CONNECTOR_UPDATE",
+                            "SCHEMA_METADATA"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "APPLYING",
+                            "HELD",
+                            "COMPLETED",
+                            "FAILED"
+                          ]
+                        },
+                        "active_schema_version": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1
+                        },
+                        "deletion_held": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "state",
+                        "active_schema_version",
+                        "deletion_held"
+                      ]
                     }
                   },
                   "required": [

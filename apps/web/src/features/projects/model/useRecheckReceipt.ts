@@ -5,7 +5,7 @@ import {
   storeSessionValue,
 } from "@/shared/model/sessionStorage";
 import { useSyncExternalStore } from "react";
-import type { RecheckReceipt } from "../types/collection";
+import type { RecheckReceipt } from "../types/projectApi";
 
 const receiptChanges = new EventTarget();
 const emptySnapshot = () => "";
