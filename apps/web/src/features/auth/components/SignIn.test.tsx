@@ -1,8 +1,7 @@
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { QueryProvider } from "@/shared/providers/QueryProvider";
-import { AuthProvider } from "../model/AuthProvider";
+import { AppProviders } from "@/app/AppProviders";
 import LoginPage from "@/app/login/page";
 
 const { replace, loginAttempts } = vi.hoisted(() => ({
@@ -64,11 +63,7 @@ const login = await LoginPage({
 
 describe("SignInScreen", () => {
   it("validates input, displays invalid credentials, and returns to the protected destination", async () => {
-    render(
-      <QueryProvider>
-        <AuthProvider>{login}</AuthProvider>
-      </QueryProvider>,
-    );
+    render(<AppProviders>{login}</AppProviders>);
     const submit = screen.getByRole("button", { name: "Sign in" });
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.click(submit);

@@ -3,10 +3,10 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "@/shared/types/ApiError";
-import { useWebRuntime } from "./AuthProvider";
+import { useAuthRuntime } from "./AuthProvider";
 
 export function useSignIn() {
-  const { session } = useWebRuntime();
+  const { session } = useAuthRuntime();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [emailError, setEmailError] = useState("");

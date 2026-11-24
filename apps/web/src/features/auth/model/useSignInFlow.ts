@@ -1,10 +1,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { useSessionState, useWebRuntime } from "../model/AuthProvider";
+import { useSessionState, useAuthRuntime } from "../model/AuthProvider";
 import { useSignIn } from "../model/useSignIn";
 export function useSignInFlow(next: string) {
   const state = useSessionState();
-  const { session } = useWebRuntime();
+  const { session } = useAuthRuntime();
   const signIn = useSignIn();
   const router = useRouter();
 

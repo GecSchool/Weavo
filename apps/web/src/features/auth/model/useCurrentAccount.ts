@@ -1,17 +1,15 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useSessionState, useWebRuntime } from "./AuthProvider";
+import { useSessionState, useAuthRuntime } from "./AuthProvider";
 
-export const accountKey = ["account", "me"] as const;
+import { currentAccountOptions } from "./accountQueries";
 
 export function useCurrentAccount(enabled = true) {
   const state = useSessionState();
-  const { account } = useWebRuntime();
+  const { account } = useAuthRuntime();
   return useQuery({
-    queryKey: accountKey,
-    queryFn: ({ signal }) => account.getAccount(signal),
+    ...currentAccountOptions(account),
     enabled: state === "signedIn" && enabled,
-    staleTime: 30_000,
   });
 }

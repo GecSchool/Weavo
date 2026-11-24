@@ -3,11 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Button } from "@/shared/components/ui/Button";
-import { useSessionState, useWebRuntime } from "../model/AuthProvider";
+import { useSessionState, useAuthRuntime } from "../model/AuthProvider";
 
 export function RequireSession({ children }: { children: ReactNode }) {
   const state = useSessionState();
-  const { session } = useWebRuntime();
+  const { session } = useAuthRuntime();
   const router = useRouter();
 
   useEffect(() => {

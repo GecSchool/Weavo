@@ -1,57 +1,36 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, type ReactNode } from "react";
 import { useStore } from "zustand";
-import { createWeavoClients } from "@/shared/services/apiClients";
-import { authorizeClient } from "../services/authorizeClient";
-import { createAccountService } from "../services/accountService";
-import { createSessionService } from "../services/sessionService";
-import { createSession, type AuthSession } from "./session";
+import { createServiceContext } from "@/shared/model/createServiceContext";
+import type { AccountService } from "../types/account";
+import type { AuthSession } from "./session";
 
-function createWebRuntime(clearQueries: () => void) {
-  const clients = createWeavoClients((client, service) =>
-    authorizeClient(
-      client,
-      () => session,
-      (path) => service !== "auth" || path === "/auth/v1/me",
-    ),
-  );
-  const session: AuthSession = createSession(
-    createSessionService(clients.auth),
-    clearQueries,
-  );
-  return { clients, session, account: createAccountService(clients.auth) };
-}
+type AuthRuntime = {
+  session: AuthSession;
+  account: Pick<AccountService, "getAccount">;
+};
 
-const Runtime = createContext<ReturnType<typeof createWebRuntime> | null>(null);
+const { Provider, useService: useAuthRuntime } =
+  createServiceContext<AuthRuntime>("Auth");
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const queries = useQueryClient();
-  const [runtime] = useState(() => createWebRuntime(() => queries.clear()));
+export { useAuthRuntime };
 
+export function AuthProvider({
+  value,
+  children,
+}: {
+  value: AuthRuntime;
+  children: ReactNode;
+}) {
   useEffect(() => {
-    void runtime.session.restore();
-  }, [runtime]);
+    void value.session.restore();
+  }, [value.session]);
 
-  return <Runtime.Provider value={runtime}>{children}</Runtime.Provider>;
-}
-
-export function useWebRuntime() {
-  const context = useContext(Runtime);
-  if (!context) {
-    throw new Error("AuthProvider is required.");
-  }
-  return context;
+  return <Provider value={value}>{children}</Provider>;
 }
 
 export function useSessionState() {
-  const { session } = useWebRuntime();
+  const { session } = useAuthRuntime();
   return useStore(session.store, (value) => value.state);
 }
