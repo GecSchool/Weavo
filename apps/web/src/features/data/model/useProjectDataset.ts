@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { activeSchemaOptions } from "@/features/analysis/model/analysisQueries";
-import { useAnalysisServices } from "@/features/analysis/model/analysisServices";
+import { activeSchemaOptions } from "@/features/projects/model/projectQueries";
+import { useProjectService } from "@/features/projects/model/projectServices";
 import { useProjectPageContext } from "@/features/projects/model/projectPageContext";
 import { isTransientReadError } from "@/shared/model/apiFailure";
 
@@ -11,10 +11,10 @@ function canKeepDataset(error: unknown) {
 }
 
 export function useProjectDataset(projectId: string) {
-  const analysis = useAnalysisServices();
+  const service = useProjectService();
   const { project } = useProjectPageContext();
   const schema = useQuery({
-    ...activeSchemaOptions(analysis, projectId),
+    ...activeSchemaOptions(service, projectId),
     enabled: project.isSuccess,
     refetchInterval: ({ state }) =>
       state.status === "success" ? refreshInterval : false,

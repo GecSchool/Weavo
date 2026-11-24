@@ -16,6 +16,7 @@ import {
 } from "./collectionQueries";
 import { useCollectionService } from "./collectionServices";
 import {
+  activeSchemaKey,
   projectDetailKey,
   projectRecordsKey,
   projectScopeKey,
@@ -27,7 +28,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { ProjectJob } from "../types/collection";
 import type { ProjectDetails } from "../types/projectApi";
-import { jobFinished, sourceAttention } from "./collectionStatus";
+import {
+  jobFinished,
+  sourceAttention,
+  sourceCollectionDetailState,
+} from "./collectionStatus";
 import { canStartInitialAnalysis } from "./projectCreation";
 import { type DashboardView } from "./projectLinks";
 import { useInitialAnalysisStart } from "./useProjects";
@@ -83,7 +88,15 @@ export function useProjectDashboard(
   });
   const historyUnavailable = isHttpStatus(jobs.error, 401, 403, 404);
   const sourceHistoryUnavailable = !!view.sourceId && historyUnavailable;
-  const jobId = view.jobId ?? receipt?.jobId;
+  const serverRecheck = source?.currentRecheck;
+  const routeRecheck = view.jobId
+    ? { jobId: view.jobId, analysisId: view.analysisId }
+    : undefined;
+  const currentRecheck =
+    serverRecheck ??
+    routeRecheck ??
+    (serverRecheck === undefined ? receipt : undefined);
+  const jobId = currentRecheck?.jobId;
   const job = useQuery({
     ...collectionJobOptions(service, projectId, jobId),
     enabled: project.isSuccess && !sourceHistoryUnavailable && !!jobId,
@@ -99,7 +112,23 @@ export function useProjectDashboard(
   const { collect, recheck } = useCollectionRequests(
     service,
     projectId,
-    remember,
+    (sourceId, recheck) => {
+      remember(sourceId, recheck);
+      client.setQueryData<ProjectDetails>(
+        projectDetailKey(projectId),
+        (current) =>
+          current
+            ? {
+                ...current,
+                sources: current.sources.map((source) =>
+                  source.id === sourceId && source.currentRecheck !== undefined
+                    ? { ...source, currentRecheck: recheck }
+                    : source,
+                ),
+              }
+            : current,
+      );
+    },
     refresh,
     refreshAfterUnconfirmedRequest,
   );
@@ -111,7 +140,7 @@ export function useProjectDashboard(
     const keys = [
       projectDetailKey(projectId),
       collectionKeys.jobs(projectId),
-      analysisKeys.activeSchema(projectId),
+      activeSchemaKey(projectId),
       projectRecordsKey(projectId),
       analysisKeys.samples(projectId),
     ];
@@ -124,8 +153,11 @@ export function useProjectDashboard(
       ? { pending: start.isPending, start: () => startAndNavigate(projectId) }
       : undefined;
   const recheckView = {
-    analysisId: view.jobId ? view.analysisId : receipt?.analysisId,
-    pending: !!jobId && !recheckUnavailable && !finished,
+    analysisId: currentRecheck?.analysisId,
+    pending:
+      serverRecheck !== undefined
+        ? serverRecheck !== null
+        : !!jobId && !recheckUnavailable && !finished,
     failed: !!jobId && job.isError,
   };
   const visibleJobs = historyUnavailable ? [] : (jobs.data ?? []);
@@ -140,10 +172,16 @@ export function useProjectDashboard(
       ? {
           projectId,
           source,
-          jobs: visibleJobs,
+          details: sourceCollectionDetailState(
+            visibleJobs,
+            source,
+            job.data,
+            recheckView.pending,
+            jobs.isError,
+            checkingAccount,
+          ),
           failed: jobs.isError,
           loading: jobs.isPending,
-          checkingAccount,
           retry: () => void jobs.refetch(),
           request: () => recheck.mutate(source.id),
           requestFailed: recheck.isError && recheckErrorForSource,

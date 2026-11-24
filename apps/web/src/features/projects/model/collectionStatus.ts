@@ -1,4 +1,9 @@
-import type { JobSource, ProjectJob } from "../types/collection";
+import type {
+  AppliedChange,
+  CollectionIssue,
+  JobSource,
+  ProjectJob,
+} from "../types/collection";
 import type { ProjectSource } from "../types/projectApi";
 
 const labels: Record<string, string> = {
@@ -62,20 +67,24 @@ export function sourceAttention(sources: ProjectSource[], jobs: ProjectJob[]) {
     const latest = results[0];
     const recovering = source.status === "RECOVERING";
     const needsReview = needsAttention(source.status);
-    if (!recovering && !needsReview && !latest?.issue) return [];
-
     const previousIssue =
+      source.currentIssue === undefined &&
       !latest?.issue &&
       (recovering ||
         source.status === "NEEDS_REVIEW" ||
         source.status === "CONFIRMATION_REQUIRED")
         ? results.find(({ issue }) => issue)
         : undefined;
+    const issue =
+      source.currentIssue === undefined
+        ? (latest?.issue ?? previousIssue?.issue)
+        : (source.currentIssue ?? undefined);
+    if (!recovering && !needsReview && !issue) return [];
     return [
       {
         source,
         status: recovering || needsReview ? source.status : "NEEDS_REVIEW",
-        issue: latest?.issue ? latest : previousIssue,
+        issue,
         previousIssue: !!previousIssue,
       },
     ];
@@ -84,6 +93,7 @@ export function sourceAttention(sources: ProjectSource[], jobs: ProjectJob[]) {
 
 export function jobFinished(job: ProjectJob) {
   return (
+    job.changeResult?.state !== "APPLYING" &&
     terminal.has(job.status) &&
     job.sources.every(({ status }) => terminal.has(status))
   );
@@ -139,33 +149,41 @@ export function recheckStatus(job: ProjectJob | undefined) {
   return completed.has(status) ? "ANALYSIS_FINISHED" : status;
 }
 
-export function issueTitle(source: JobSource | undefined) {
-  switch (source?.issue?.code) {
+export function issueTitle(issue: CollectionIssue | undefined) {
+  switch (issue?.code) {
     case "EMPTY_LIST":
       return "No list items found";
     case "EMPTY_EXTRACTION":
       return "No successful extractions";
     default:
-      return source?.issue ? "Collection issue" : "Source details";
+      return issue ? "Collection issue" : "Source details";
   }
 }
 
-export function issueExplanation(source: JobSource | undefined) {
-  switch (source?.issue?.code) {
+export function issueExplanation(issue: CollectionIssue | undefined) {
+  switch (issue?.code) {
     case "EMPTY_LIST":
       return "The collection found no list items. The source website may still contain items.";
     case "EMPTY_EXTRACTION":
       return "The collection found list items and produced zero successful extractions for this project.";
+    case "ACCESS_BLOCKED":
+      return "The source blocked access.";
+    case "NAVIGATION_FAILED":
+      return "The list could not be opened using the collection rules.";
+    case "PARSER_FAILED":
+    case "EXTRACTION_FAILED":
+      return "The collection could not extract records using the current rules.";
+    case "INGESTION_FAILED":
+      return "Ingestion failed";
+    case "TECHNICAL_FAILURE":
+      return "A service error interrupted the collection.";
     default:
-      return source?.issue?.message;
+      return issue ? "Review this source in collection settings." : undefined;
   }
 }
 
-export function shouldRecheck(source: JobSource | undefined) {
-  return (
-    source?.issue?.code === "EMPTY_LIST" ||
-    source?.issue?.code === "EMPTY_EXTRACTION"
-  );
+function isEmptyResult(issue: CollectionIssue | undefined) {
+  return issue?.code === "EMPTY_LIST" || issue?.code === "EMPTY_EXTRACTION";
 }
 
 export function collectionTaskProgress(job: ProjectJob | undefined) {
@@ -187,23 +205,67 @@ export function sourceCollectionDetailState(
   checkingAccount: boolean,
 ) {
   const { latest, history, problem } = sourceCollections(jobs, source.id);
-  const issue = problem?.result;
-  const reportedResult = issue ?? latest?.result;
+  const issue =
+    source.currentIssue === undefined
+      ? (problem?.result.issue ?? undefined)
+      : (source.currentIssue ?? undefined);
+  const issueInHistory =
+    source.currentIssue === undefined ? problem : undefined;
+  const reportedResult = issueInHistory?.result ?? latest?.result;
   const overviewStatus = recheckPending
     ? recheckStatus(recheckJob)
-    : source.status !== "RECOVERING" && reportedResult
+    : source.currentIssue === undefined &&
+        source.status !== "RECOVERING" &&
+        reportedResult
       ? sourceResultStatus(reportedResult)
       : source.status;
-  const requiresRecheck = shouldRecheck(issue);
+  const requiresRecheck = isEmptyResult(issue);
+  const canRequest =
+    source.currentIssue === undefined
+      ? requiresRecheck
+      : source.currentIssue?.recheckAllowed === true;
   const mayRequest =
-    requiresRecheck && !failed && !recheckPending && !checkingAccount;
+    canRequest &&
+    (!failed || source.currentIssue !== undefined) &&
+    !recheckPending &&
+    !checkingAccount;
   return {
     latest,
     history,
-    problem,
+    problem: issueInHistory,
     issue,
     overviewStatus,
     requiresRecheck,
+    canRequest,
     mayRequest,
   };
+}
+
+const changeKinds = {
+  INITIAL: "Initial collection",
+  SOURCE_CHANGE: "Source changes",
+  SCHEMA_REVISION: "Schema revision",
+  CONNECTOR_UPDATE: "Collection rule update",
+  SCHEMA_METADATA: "Field display update",
+};
+
+const changeStates = {
+  APPLYING: "Applying change",
+  HELD: "Application on hold",
+  COMPLETED: "Application complete",
+  FAILED: "Application failed",
+};
+
+export function changeKindLabel(kind: AppliedChange["kind"]) {
+  return changeKinds[kind];
+}
+
+export function changeStateLabel(state: AppliedChange["state"]) {
+  return changeStates[state];
+}
+
+export function taskResultLabel(job: ProjectJob) {
+  return job.changeResult
+    ? changeStateLabel(job.changeResult.state)
+    : statusLabel(collectionResultStatus(job));
 }

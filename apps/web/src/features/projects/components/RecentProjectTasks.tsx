@@ -7,7 +7,7 @@ import {
   sectionTitle,
 } from "@/shared/components/workspaceStyles";
 import { readableDate } from "@/shared/model/readableDate";
-import { collectionResultStatus, statusLabel } from "../model/collectionStatus";
+import { changeKindLabel, taskResultLabel } from "../model/collectionStatus";
 import { dashboardHref } from "../model/projectLinks";
 import type { ProjectJob } from "../types/collection";
 import { textLink } from "./collectionStyles";
@@ -51,8 +51,10 @@ export function RecentProjectTasks({
             >
               <div className="grid gap-1">
                 <p className="m-0 text-body-sm">
-                  {job.type.replaceAll("_", " ").toLowerCase()} ·{" "}
-                  {statusLabel(collectionResultStatus(job))}
+                  {job.changeResult
+                    ? changeKindLabel(job.changeResult.kind)
+                    : job.type.replaceAll("_", " ").toLowerCase()}{" "}
+                  · {taskResultLabel(job)}
                 </p>
                 <p className={muted}>{readableDate(job.createdAt)}</p>
               </div>
