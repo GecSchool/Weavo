@@ -50,7 +50,8 @@ export { dashboardHref } from "./projectLinks";
 export function useProjectDashboard(
   projectId: string,
   view: DashboardView,
-  userId?: string,
+  userId: string | undefined,
+  checkingAccount: boolean,
 ) {
   const projectService = useProjectService();
   const { start, startAndNavigate } = useInitialAnalysisStart(
@@ -60,6 +61,8 @@ export function useProjectDashboard(
   const service = useCollectionService();
   const client = useQueryClient();
   const rootKey = projectScopeKey(projectId);
+  const showTask = !!view.jobId && !view.sourceId;
+  const showOverview = !view.jobId && !view.sourceId;
   const { project } = useProjectPageContext();
   const source = project.data?.sources.find(
     (item) => item.id === view.sourceId,
@@ -71,12 +74,12 @@ export function useProjectDashboard(
   );
   const activeVersion = useActiveProjectVersion(
     projectId,
-    project.isSuccess,
+    project.isSuccess && !showTask,
     true,
   );
   const jobs = useQuery({
     ...collectionJobsOptions(service, projectId, view.sourceId),
-    enabled: project.isSuccess && (!view.sourceId || !!source),
+    enabled: project.isSuccess && (showOverview || !!source),
   });
   const historyUnavailable = isHttpStatus(jobs.error, 401, 403, 404);
   const sourceHistoryUnavailable = !!view.sourceId && historyUnavailable;
@@ -117,7 +120,7 @@ export function useProjectDashboard(
   const recheckUnavailable =
     job.error instanceof ApiError && job.error.status === 404;
   const initialAnalysis =
-    project.data && canStartInitialAnalysis(project.data)
+    showOverview && project.data && canStartInitialAnalysis(project.data)
       ? { pending: start.isPending, start: () => startAndNavigate(projectId) }
       : undefined;
   const recheckView = {
@@ -140,6 +143,7 @@ export function useProjectDashboard(
           jobs: visibleJobs,
           failed: jobs.isError,
           loading: jobs.isPending,
+          checkingAccount,
           retry: () => void jobs.refetch(),
           request: () => recheck.mutate(source.id),
           requestFailed: recheck.isError && recheckErrorForSource,
@@ -157,7 +161,7 @@ export function useProjectDashboard(
         }
       : undefined;
   const taskPanel =
-    current && view.jobId
+    current && showTask
       ? {
           projectId,
           job: job.data,
@@ -166,33 +170,35 @@ export function useProjectDashboard(
           retry: () => void job.refetch(),
         }
       : undefined;
-  const overviewPanel = current
-    ? {
-        project: current,
-        jobs: visibleJobs,
-        loadingJobs: jobs.isPending,
-        failedJobs: jobs.isError,
-        retryJobs: () => void jobs.refetch(),
-        version: activeVersion.isError
-          ? "Unavailable"
-          : version != null
-            ? `v${version}`
-            : "—",
-        collecting: collect.isPending,
-        collect: (id?: string) => collect.mutate(id),
-        collectionUnconfirmed:
-          !initialAnalysis && requestUnconfirmed(collect.error),
-        refreshActivity,
-        refreshingActivity,
-        initialAnalysis,
-        failure: initialAnalysis ? start.error : collect.error,
-        ...projectOverviewState(
-          current,
-          visibleJobs,
-          initialAnalysis ? start.error : collect.error,
-        ),
-      }
-    : undefined;
+  const overviewPanel =
+    current && showOverview
+      ? {
+          project: current,
+          jobs: visibleJobs,
+          loadingJobs: jobs.isPending,
+          failedJobs: jobs.isError,
+          retryJobs: () => void jobs.refetch(),
+          loadingVersion: activeVersion.isPending,
+          version: activeVersion.isError
+            ? "Unavailable"
+            : version != null
+              ? `v${version}`
+              : "—",
+          collecting: collect.isPending,
+          collect: (id?: string) => collect.mutate(id),
+          collectionUnconfirmed:
+            !initialAnalysis && requestUnconfirmed(collect.error),
+          refreshActivity,
+          refreshingActivity,
+          initialAnalysis,
+          failure: initialAnalysis ? start.error : collect.error,
+          ...projectOverviewState(
+            current,
+            visibleJobs,
+            initialAnalysis ? start.error : collect.error,
+          ),
+        }
+      : undefined;
 
   return {
     projectFailed: project.isError,

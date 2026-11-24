@@ -1,6 +1,6 @@
 "use client";
 
-import { LoadingNotice } from "@/shared/components/LoadingNotice";
+import { LoadingTable } from "@/shared/components/LoadingTable";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import {
   dashboardTitle,
@@ -23,7 +23,7 @@ import { linkStyle, textLink } from "./collectionStyles";
 import { StatusText } from "./StatusText";
 
 export function CollectionTask() {
-  const { taskPanel } = useProjectActivityContext();
+  const taskPanel = useProjectActivityContext("taskPanel");
   if (!taskPanel) return null;
   const { projectId, job, sources, failed, retry } = taskPanel;
   const { finished, waiting } = collectionTaskProgress(job);
@@ -106,7 +106,7 @@ export function CollectionTask() {
           </section>
         </>
       ) : (
-        <LoadingNotice>Loading task…</LoadingNotice>
+        <LoadingTable label="Loading task…" columns={2} />
       )}
       <Link href={dashboardHref(projectId)} className={linkStyle}>
         Back to dashboard
