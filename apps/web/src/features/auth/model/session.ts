@@ -1,4 +1,5 @@
 import { createStore } from "zustand/vanilla";
+import { isHttpStatus } from "@/shared/model/apiFailure";
 import { ApiError } from "@/shared/types/ApiError";
 import type {
   Credentials,
@@ -9,9 +10,7 @@ import type {
 } from "../types/session";
 
 function isDefinitiveSessionFailure(error: unknown) {
-  return (
-    error instanceof ApiError && (error.status === 401 || error.status === 403)
-  );
+  return isHttpStatus(error, 401, 403);
 }
 
 function isUncertainRefresh(error: unknown) {

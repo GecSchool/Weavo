@@ -40,11 +40,14 @@ export function createSessionService(client: AxiosInstance): SessionService {
       const response = await client.post<unknown>(
         "/auth/v1/login",
         credentials,
+        { withCredentials: true },
       );
       return readTokens(responseBody(response, 200));
     },
     async readCsrf() {
-      const response = await client.get<unknown>("/auth/v1/csrf");
+      const response = await client.get<unknown>("/auth/v1/csrf", {
+        withCredentials: true,
+      });
       return readToken(responseBody(response, 200), "csrf_token");
     },
     async refresh(csrfToken) {
@@ -52,6 +55,7 @@ export function createSessionService(client: AxiosInstance): SessionService {
         "/auth/v1/refresh",
         undefined,
         {
+          withCredentials: true,
           headers: { "X-CSRF-Token": csrfToken },
         },
       );
@@ -62,6 +66,7 @@ export function createSessionService(client: AxiosInstance): SessionService {
         "/auth/v1/logout",
         undefined,
         {
+          withCredentials: true,
           headers: { "X-CSRF-Token": csrfToken },
         },
       );

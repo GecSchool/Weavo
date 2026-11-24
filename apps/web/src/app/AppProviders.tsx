@@ -8,24 +8,24 @@ import { createAccountService } from "@/features/auth/services/accountService";
 import { authorizeClient } from "@/features/auth/services/authorizeClient";
 import { createSessionService } from "@/features/auth/services/sessionService";
 import { QueryProvider } from "@/shared/providers/QueryProvider";
-import { createWeavoClients } from "@/shared/services/apiClients";
+import { createWeavoClient } from "@/shared/services/apiClients";
 
 function AppServices({ children }: { children: ReactNode }) {
   const queries = useQueryClient();
   const [runtime] = useState(() => {
-    const clients = createWeavoClients((client, service) =>
+    const client = createWeavoClient((transport) =>
       authorizeClient(
-        client,
+        transport,
         () => session,
-        (path) => service !== "auth" || path === "/auth/v1/me",
+        (path) => !path?.startsWith("/auth/v1/") || path === "/auth/v1/me",
       ),
     );
     const session: AuthSession = createSession(
-      createSessionService(clients.auth),
+      createSessionService(client),
       () => queries.clear(),
     );
     return {
-      auth: { session, account: createAccountService(clients.auth) },
+      auth: { session, account: createAccountService(client) },
     };
   });
   return <AuthProvider value={runtime.auth}>{children}</AuthProvider>;

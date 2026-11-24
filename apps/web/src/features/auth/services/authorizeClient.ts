@@ -5,7 +5,7 @@ import axios, {
 import { sessionChanged, type AuthSession } from "../model/session";
 import type { SessionTicket } from "../types/session";
 
-type SessionRequest = InternalAxiosRequestConfig & {
+type AuthenticatedRequest = InternalAxiosRequestConfig & {
   weavoSession?: SessionTicket & { replayed?: boolean };
 };
 
@@ -14,7 +14,7 @@ export function authorizeClient(
   getSession: () => AuthSession,
   protectedPath: (url: string | undefined) => boolean,
 ) {
-  function currentTicket(config?: SessionRequest) {
+  function readRequestSession(config?: AuthenticatedRequest) {
     const current = getSession().ticket();
     if (
       config?.weavoSession &&
@@ -26,10 +26,10 @@ export function authorizeClient(
   }
 
   client.interceptors.request.use(
-    (config: SessionRequest) => {
+    (config: AuthenticatedRequest) => {
       if (!protectedPath(config.url)) return config;
 
-      const current = currentTicket(config);
+      const current = readRequestSession(config);
       if (current) {
         config.headers.set("Authorization", `Bearer ${current.accessToken}`);
         config.weavoSession = {
@@ -45,13 +45,13 @@ export function authorizeClient(
 
   client.interceptors.response.use(
     (response) => {
-      currentTicket(response.config);
+      readRequestSession(response.config);
       return response;
     },
     async (error: unknown) => {
       if (!axios.isAxiosError(error)) throw error;
-      const config: SessionRequest | undefined = error.config;
-      currentTicket(config);
+      const config: AuthenticatedRequest | undefined = error.config;
+      readRequestSession(config);
       const previous = config?.weavoSession;
       if (
         error.response?.status !== 401 ||
@@ -69,10 +69,11 @@ export function authorizeClient(
       }
 
       const current = await session.renew(previous);
-      return client.request({
+      const retry: AuthenticatedRequest = {
         ...config,
         weavoSession: { ...current, replayed: true },
-      } as SessionRequest);
+      };
+      return client.request(retry);
     },
   );
 }

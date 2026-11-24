@@ -16,11 +16,11 @@ vi.mock("@/shared/services/apiClients", async (importOriginal) => {
     await importOriginal<typeof import("@/shared/services/apiClients")>();
   return {
     ...actual,
-    createWeavoClients(
-      configure?: Parameters<typeof actual.createWeavoClients>[0],
+    createWeavoClient(
+      configure?: Parameters<typeof actual.createWeavoClient>[0],
     ) {
-      return actual.createWeavoClients((client, service) => {
-        configure?.(client, service);
+      return actual.createWeavoClient((client) => {
+        configure?.(client);
         client.defaults.adapter = async (
           config: InternalAxiosRequestConfig,
         ) => {
