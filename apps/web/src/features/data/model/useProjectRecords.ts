@@ -12,24 +12,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ActiveSchema } from "@/features/analysis/types/analysis";
 import type { ProjectDetails } from "@/features/projects/types/projectApi";
-import type {
-  RecordsCriteria,
-  RecordsFilter,
-  RecordsSort,
-} from "../types/records";
+import { useRecordCriteria } from "./useRecordCriteria";
 import { sourceIdFilter } from "./recordFilters";
-
-const defaultCriteria: RecordsCriteria = {
-  filters: [],
-  sort: { field: "record_id", direction: "asc" },
-  fields: [],
-  cursor: null,
-};
-
-type RecordsRequest = {
-  criteria: RecordsCriteria;
-  restartAt?: number;
-};
 
 const refreshInterval = 8_000;
 
@@ -43,9 +27,8 @@ export function useProjectRecords(
   const cache = useQueryClient();
   const version = schema.schema_version;
   const service = records(projectId, version);
-  const [{ criteria, restartAt }, setRequest] = useState<RecordsRequest>({
-    criteria: defaultCriteria,
-  });
+  const { criteria, restartAt, restart, setCursor, filters, sort, fields } =
+    useRecordCriteria();
   const [recordId, setRecordId] = useState<number>();
   const [confirmedRevision, setConfirmedRevision] = useState<number>();
   const key = datasetKey(projectId, version);
@@ -61,10 +44,7 @@ export function useProjectRecords(
       currentJobId && state.status === "success" ? refreshInterval : false,
   });
   if (criteria.cursor !== null && isHttpStatus(visible.error, 409)) {
-    setRequest({
-      criteria: { ...criteria, cursor: null },
-      restartAt: visible.errorUpdatedAt,
-    });
+    restart(visible.errorUpdatedAt);
   }
   const observedRevision = visible.isSuccess
     ? visible.data.revision
@@ -116,24 +96,9 @@ export function useProjectRecords(
       });
     }
   }, [cache, currentJobId, sourceUpdates, projectId, version]);
-  function updateCriteria(changes: Partial<Omit<RecordsCriteria, "cursor">>) {
-    setRequest(({ criteria }) => ({
-      criteria: { ...criteria, ...changes, cursor: null },
-    }));
-  }
-  function filters(filters: RecordsFilter[]) {
-    updateCriteria({ filters });
-  }
-  function sort(sort: RecordsSort) {
-    updateCriteria({ sort });
-  }
-  function fields(fields: string[]) {
-    updateCriteria({ fields });
-  }
   function next() {
     const cursor = visible.data?.nextCursor;
-    if (cursor && visible.isSuccess && !visible.isFetching)
-      setRequest((old) => ({ ...old, criteria: { ...old.criteria, cursor } }));
+    if (cursor && visible.isSuccess && !visible.isFetching) setCursor(cursor);
   }
   const sourceFilter = detail.isSuccess
     ? sourceIdFilter(detail.data.sourceId)
@@ -163,6 +128,7 @@ export function useProjectRecords(
   const hasRecords = !!visible.data?.records.length;
   const showControls =
     hasRecords ||
+    (visible.isPending && confirmedRevision !== undefined) ||
     criteria.filters.length > 0 ||
     criteria.fields.length > 0 ||
     criteria.sort.field !== "record_id" ||

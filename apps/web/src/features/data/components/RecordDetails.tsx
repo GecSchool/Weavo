@@ -1,3 +1,5 @@
+import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { recordDetailLinks } from "../model/recordDetail";
 import { muted } from "@/shared/components/workspaceStyles";
 import { readableDate } from "@/shared/model/readableDate";
@@ -78,7 +80,8 @@ export function RecordDetails({
       }}
       title="Record details"
       description={`Record ID ${id}`}
-      className="top-0 right-0 bottom-0 left-auto m-0 box-border h-dvh max-h-dvh w-record-drawer max-w-full rounded-none border-0 border-l backdrop:bg-transparent md:top-workspace-header md:h-[calc(100dvh-var(--spacing-workspace-header))] [box-shadow:none]"
+      placement="drawer"
+      className="w-record-drawer rounded-none md:top-workspace-header md:h-[calc(100dvh-var(--spacing-workspace-header))] shadow-none"
     >
       {notices && <div className="mt-4">{notices}</div>}
       {unavailable ? (
@@ -90,9 +93,16 @@ export function RecordDetails({
           <RetryNotice text="We couldn’t load the record." retry={retry} />
         </div>
       ) : !record ? (
-        <p className={`${muted} mt-4`} role="status">
-          Loading record…
-        </p>
+        <LoadingPlaceholder label="Loading record…" className="mt-6">
+          <div className="grid gap-6">
+            {Array.from({ length: 3 }, (_, index) => (
+              <div key={index} className="grid gap-1">
+                <Skeleton className="h-4 w-1/3" />
+                <Skeleton className="h-4 w-3/4" />
+              </div>
+            ))}
+          </div>
+        </LoadingPlaceholder>
       ) : (
         <dl className="m-0 mt-6 grid gap-6">
           {details.map(([name, value], index) => (
