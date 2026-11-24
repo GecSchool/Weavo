@@ -337,7 +337,10 @@ export function connectorChange(
   };
 }
 
-export function validationMatches(snapshot: AnalysisSnapshot) {
+export function validationMatches(
+  snapshot: AnalysisSnapshot,
+  allowEmptyRemoval = false,
+) {
   if (
     snapshot.status !== "READY" ||
     snapshot.validation_status !== "PASSED" ||
@@ -351,7 +354,7 @@ export function validationMatches(snapshot: AnalysisSnapshot) {
       !candidate.excluded_project_source_ids.includes(rule.project_source_id),
   );
   return (
-    included.length > 0 &&
+    (included.length > 0 || allowEmptyRemoval) &&
     included.every(({ project_source_id }) => {
       const result = snapshot.sources.find(
         (source) => source.project_source_id === project_source_id,

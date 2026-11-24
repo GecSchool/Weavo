@@ -355,6 +355,22 @@ def main():
     sample["fields"][0]["status"] = "UNKNOWN"
     assert not Draft202012Validator(sample_schema).is_valid(sample), "정의되지 않은 샘플 상태 허용"
     assert {"202", "409", "422"} <= set(control["/control/v1/projects/{p}/analyses/{a}/approve"]["post"]["responses"])
+    preview_schema = control["/control/v1/projects/{p}/analyses/{a}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]["properties"]["source_removal_preview"]
+    preview = {
+        "revision": 2,
+        "removal_only": True,
+        "sources": [{
+            "project_source_id": "95f7d7de-ec00-4fbe-b430-fa3a79763c18",
+            "status": "READY",
+            "record_count": 0,
+        }],
+    }
+    preview_validator = Draft202012Validator(preview_schema)
+    assert preview_validator.is_valid(None) and preview_validator.is_valid(preview)
+    preview["sources"][0]["status"] = "UNAVAILABLE"
+    assert not preview_validator.is_valid(preview)
+    preview["sources"][0]["record_count"] = None
+    assert preview_validator.is_valid(preview)
     project["source_urls"] = [f"https://example.com/{i}" for i in range(30)]
     assert Draft202012Validator(project_request).is_valid(project), "출처 수에 제품 상한이 들어감"
     assert "requestBody" not in auth_api["paths"]["/auth/v1/me"]["delete"], "탈퇴 시 별도 비밀번호/확인값 요청"

@@ -51,6 +51,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
     pending,
     editBlocked,
     impactSourceIds,
+    removalImpact,
     canApprove,
     showStatus,
     save,
@@ -261,7 +262,8 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             snapshot={snapshot}
             candidate={candidate}
             sources={sources}
-            impactSourceIds={impactSourceIds}
+            removalImpact={removalImpact}
+            retryRemovalImpact={review.reloadAnalysis}
             canApprove={canApprove}
             saving={review.approving}
             checkingJobs={review.retryRunning}

@@ -1095,6 +1095,108 @@ describe("analysis review", () => {
       screen.getByRole("button", { name: "Approve change" }),
     ).toBeDisabled();
   });
+  it.each([true, false])(
+    "retries the current preview and approves removal of the last source (published: %s)",
+    async (published) => {
+      let impact = "unavailable";
+      const approve = vi.fn();
+      adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+        if (config.url?.endsWith("/schema")) {
+          if (published)
+            return response(config, 200, {
+              schema_version: 1,
+              fields: [initialField],
+            });
+          throw new AxiosError(
+            "Not published",
+            undefined,
+            config,
+            undefined,
+            response(config, 404, {}),
+          );
+        }
+        if (config.url?.endsWith("/analyses/draft")) {
+          const draft = successfulDraft(2);
+          return response(config, 200, {
+            ...draft,
+            candidate: {
+              ...draft.candidate,
+              source_rules: [],
+              excluded_project_source_ids: ["source"],
+            },
+            sources: [],
+            source_removal_preview: {
+              revision: impact === "stale" ? 1 : 2,
+              removal_only: true,
+              sources: [
+                {
+                  project_source_id: "source",
+                  status: impact === "unavailable" ? "UNAVAILABLE" : "READY",
+                  record_count: impact === "unavailable" ? null : 0,
+                },
+              ],
+            },
+          });
+        }
+        if (config.url?.endsWith("/approve")) {
+          approve(JSON.parse(String(config.data)));
+          return response(config, 202, { job_id: "remove-last-source" });
+        }
+        expect(config.url).toBe("/control/v1/projects/project");
+        return response(config, 200, {
+          project_id: "project",
+          name: "Notices",
+          purpose: "Collect notices",
+          status: "AWAITING_APPROVAL",
+          email_enabled: false,
+          current_analysis_id: "draft",
+          current_job_id: null,
+          sources: [source],
+        });
+      });
+      render(
+        <QueryProvider>
+          <AnalysisReviewFixture projectId="project" analysisId="draft" />
+        </QueryProvider>,
+      );
+      await screen.findByRole("heading", {
+        name: published ? "Edit collection settings" : "Review analysis",
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "5 Review & approve" }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Approve change" }),
+      ).toBeDisabled();
+
+      impact = "stale";
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry impact check" }),
+      );
+      await screen.findByText("Affected records: unavailable");
+      expect(approve).not.toHaveBeenCalled();
+
+      impact = "ready";
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry impact check" }),
+      );
+      await screen.findByText("Affected records: 0");
+      const approveButton = screen.getByRole("button", {
+        name: "Approve change",
+      });
+      expect(approveButton).toBeEnabled();
+      fireEvent.click(approveButton);
+      const dialog = screen.getByRole("alertdialog", {
+        name: "Approve this draft?",
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+      await screen.findByRole("heading", { name: "Approval received" });
+      expect(approve).toHaveBeenCalledExactlyOnceWith({
+        candidate_revision: 2,
+      });
+    },
+  );
+
   it("lets the reviewer exclude a confirmed draft-only addition and approve after reopening", async () => {
     const newUrl = "https://example.test/new";
     let revision = 1;

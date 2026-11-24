@@ -1,5 +1,7 @@
 import { ResponseComparison } from "./ResponseComparison";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
+import { RemovalImpactSection } from "./RemovalImpactSection";
+import type { sourceRemovalImpact } from "../model/sourceRemovalImpact";
 import { Button } from "@/shared/components/ui/Button";
 import { Table } from "@/shared/components/ui/Table";
 import { useState } from "react";
@@ -22,7 +24,8 @@ type ApprovalProps = {
   snapshot: AnalysisSnapshot;
   candidate: Candidate;
   sources: ProjectSource[];
-  impactSourceIds: string[];
+  removalImpact: ReturnType<typeof sourceRemovalImpact>;
+  retryRemovalImpact: () => void;
   onApprove: () => void;
   onReviewRule: (selection: ConnectorSelection) => void;
   ruleEditingDisabled: boolean;
@@ -37,11 +40,13 @@ export function ApprovalSection({
   snapshot,
   candidate,
   sources,
-  impactSourceIds,
+  removalImpact,
+  retryRemovalImpact,
   onApprove,
   onReviewRule,
   ruleEditingDisabled,
 }: ApprovalProps) {
+  const { sources: removals, removalOnly } = removalImpact;
   const [compare, setCompare] = useState(false);
   const {
     published,
@@ -94,7 +99,12 @@ export function ApprovalSection({
                 ? "Passed"
                 : (snapshot.validation_status ?? "Unavailable"),
             ],
-            ["After approval", "Initial collection begins"],
+            [
+              "After approval",
+              removalOnly
+                ? "Source removal begins"
+                : "Initial collection begins",
+            ],
           ].map(([label, value]) => (
             <div
               key={label}
@@ -182,27 +192,18 @@ export function ApprovalSection({
         <div className="grid gap-2">
           <h3 className="m-0 text-body-sm font-semibold">What happens next</h3>
           <p className={muted}>
-            Approval starts initial collection. Data and API access become
-            available after collection and processing complete.
+            {removalOnly
+              ? "The selected sources are removed once the change is applied."
+              : "Approval starts initial collection. Data and API access become available after collection and processing complete."}
           </p>
         </div>
       )}
-      {impactSourceIds.length > 0 && (
-        <section className="grid gap-2" aria-label="Source removal impact">
-          <h3 className={heading}>Source removal impact</h3>
-          {impactSourceIds.map((id) => (
-            <p key={id} className="m-0 break-all text-body-sm">
-              {sourceName(id, sources, candidate)}
-            </p>
-          ))}
-          <p role="alert" className={muted}>
-            Affected records: unavailable. Approval is unavailable until the
-            impact can be checked.
-          </p>
-          <p className={muted}>
-            Records are removed only after the change is approved and applied.
-          </p>
-        </section>
+      {!!removals.length && (
+        <RemovalImpactSection
+          impact={removalImpact}
+          sourceLabel={(id) => sourceName(id, sources, candidate)}
+          retry={retryRemovalImpact}
+        />
       )}
       {active && (
         <Button
@@ -213,7 +214,7 @@ export function ApprovalSection({
           Compare sample responses
         </Button>
       )}
-      {!canApprove && impactSourceIds.length === 0 && (
+      {!canApprove && removalImpact.ready && (
         <p role="status" className={muted}>
           {checkingJobs
             ? "Check the source jobs on the Sources step before approval."
@@ -227,7 +228,7 @@ export function ApprovalSection({
       >
         {saving
           ? "Submitting…"
-          : active === null
+          : active === null && !removalOnly
             ? "Approve & start collection"
             : "Approve change"}
       </Button>

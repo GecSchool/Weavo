@@ -360,7 +360,8 @@ Control은 Data 측 공개 스키마와 Control의 프로젝트별 커넥터를 
 | 2 | Control → Ingestion / 내부 HTTP deletion-preview | project_id, project_source_id | 16.1 — 내부 HTTP 형식 | 삭제 대상 건수 조회. 이 시점에는 레코드 삭제 안 함 |
 | 3a | Ingestion → Control / HTTP 200 | project_source_id, record_count | 16.1 — 내부 HTTP 형식 | Control이 최종 설정과 삭제 영향 표시 |
 | 3b | Ingestion → Control / HTTP 오류 | 조회 실패 error | 16.1, 1.4 — 내부 HTTP 형식 | 0건 삭제로 오인하지 않고 표시·재조회. 영향 정보 확인 전 승인을 보류한다 |
-| 4 | 웹 → Control / HTTP approve | candidate_revision | 12.2, 15.12 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 현재 검증·후보·삭제 승인 조건 확인 |
+| 3c | 웹 → Control / HTTP GET 현재 분석 후보 | source_removal_preview.revision·removal_only·sources | 19.9 | 같은 GET으로 영향 재조회; 현재 revision의 모든 삭제 대상 조회 성공 전에는 승인 불가 |
+| 4 | 웹 → Control / HTTP approve | candidate_revision | 12.2, 15.12, 19.9 | 현재 검증·후보·삭제 승인 조건 확인; 삭제 전용 후보의 마지막 출처도 허용 |
 | 4-BEGIN | Control → Ingestion / SQS dataset.apply BEGIN_CHANGE | 승인 대상·버전 | 10.5 | OPEN 기록 |
 | 4-OPEN | Ingestion → Control / SQS dataset.applied | 시작 결과 | 10.5 | 성공 확인 후 삭제 |
 | 5 | Control → Ingestion / SQS dataset.apply | operation=UPDATE_SOURCES, prepared_results=[], delete_project_source_ids | 10.3 — 메시지 형식 | 남은 출처 재수집 없이 삭제. 프로젝트 쓰기 차단·멱등 적용 |

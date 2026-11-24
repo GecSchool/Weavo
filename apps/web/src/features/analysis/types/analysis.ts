@@ -109,6 +109,16 @@ export type AnalysisSource = {
   error: AnalysisError | null;
 };
 
+export type SourceRemovalImpact =
+  | { project_source_id: string; status: "READY"; record_count: number }
+  | { project_source_id: string; status: "UNAVAILABLE"; record_count: null };
+
+export type SourceRemovalPreview = {
+  revision: number;
+  removal_only: boolean;
+  sources: SourceRemovalImpact[];
+};
+
 export type AnalysisSnapshot = {
   analysis_id: string;
   status: "RUNNING" | "READY" | "FAILED" | "CANCELLED";
@@ -117,6 +127,7 @@ export type AnalysisSnapshot = {
   validation_status: string | null;
   candidate: Candidate | null;
   sources: AnalysisSource[];
+  source_removal_preview?: SourceRemovalPreview | null;
 };
 
 export type CandidateChanges = {

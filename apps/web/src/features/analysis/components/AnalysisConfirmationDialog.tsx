@@ -15,6 +15,7 @@ export function AnalysisConfirmationDialog({
     review,
     revisionChanged,
     confirmationBlocked,
+    removalImpact,
     commitConfirmation,
   } = useAnalysisReviewContext();
   return (
@@ -27,7 +28,9 @@ export function AnalysisConfirmationDialog({
       }
       description={
         confirmation?.action === "approve"
-          ? `Validated revision ${confirmation.revision} will be submitted for collection and ingestion.`
+          ? removalImpact.removalOnly
+            ? `Validated revision ${confirmation.revision} will be submitted to apply the selected source removals.`
+            : `Validated revision ${confirmation.revision} will be submitted for collection and ingestion.`
           : "The draft will be discarded. Active collection settings, if any, remain available."
       }
       onOpenChange={(open) => {

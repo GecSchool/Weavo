@@ -718,7 +718,7 @@ Control Service ─ 적재 작업 큐 ─ Ingestion Service ─ RDS PostgreSQL
 | POST | `/control/v1/projects/{p}/sources` | list_url, analysis_id, expected_revision | 기존 변경 후보에 등록·연결, 201 project_source_id·candidate_revision·job_id; 기존 설정 적용 전, revision 충돌 409 |
 | DELETE | `/control/v1/projects/{p}/sources/{s}` | query: analysis_id, expected_revision | 해당 분석에 삭제 후보 표시; 최종 승인 전 실제 데이터 유지 |
 | POST | `/control/v1/projects/{p}/analyses` | project_source_ids, mode | 202 analysis_id·job_id; 최초·수정 분석 시작 |
-| GET | `/control/v1/projects/{p}/analyses/{a}` | 없음 | 진행 상태·후보 revision·필드·출처별 규칙·검증 결과·샘플 |
+| GET | `/control/v1/projects/{p}/analyses/{a}` | 없음 | 진행 상태·후보 revision·필드·출처별 규칙·검증 결과·샘플·삭제 영향 |
 | POST | `/control/v1/projects/{p}/analyses/{a}/sources/{s}/retry` | 없음 | 202 job_id; 실패한 해당 출처만 재분석 |
 | PATCH | `/control/v1/projects/{p}/analyses/{a}/candidate` | expected_revision, fields, source_rules, excluded_project_source_ids | 후보 수정; 필요한 검증은 서버가 시작; revision 충돌 409 |
 | POST | `/control/v1/projects/{p}/analyses/{a}/approve` | candidate_revision | 202 job_id; 검증된 최신 후보 승인·적용 시작 |
@@ -887,7 +887,7 @@ Control Service ─ 적재 작업 큐 ─ Ingestion Service ─ RDS PostgreSQL
 - Control은 SQS DLQ를 전담 소비하고 command의 job_id로 작업 원장을 확인한다. 한 사본의 DLQ 도착만으로 유효한 다른 실행을 종료하지 않으며 실행이 없으면 재발행 또는 최종 실패·확인 필요를 판단한다. 시작 기한이 지나면 새 시도는 시작하지 않되 이미 시작한 시도는 유효 lease·작업 상태·별도 실행 종료 기한을 확인한다. SQS 재전달·DLQ 보존 기간은 환경 설정이며 결과·수신 기록은 해당 재처리 가능 기간보다 짧게 지우지 않는다. Control의 주기 정리 작업은 실제 실행·참조·재처리 종료를 확인하고 S3 삭제 대상 확정과 새 참조를 직렬화한다. 기존 7일 고아 검사와 승인 샘플·최신 스냅샷 유지 규칙을 따른다.
 - 삭제 중 프로젝트는 새 작업과 늦은 쓰기를 차단한다. 데이터·키·연결·전용 S3 및 공유 참조 정리를 모두 끝낸 뒤 완료한다. 사용자용 삭제 작업 상세는 제공하지 않는다. 진행 중 복구와 중복 처리에 필요한 최소 기술 원장은 재처리 기간 이후 정리한다. 다른 프로젝트가 사용하는 공유 출처·객체는 유지한다.
 
-- 출처 삭제 영향 건수 조회 실패는 0건이 아니라 확인 불가이며 재조회에 성공하기 전 승인을 보류한다. S3 객체 생성은 채택이 아니며 Control DB가 유효한 Analysis·Crawler 시도를 채택한다. 미완료 lease 만료 시 Control이 시작 기한 내 동일 job을 재발행하고 채택되지 않은 시도 객체는 참조·실행 종료를 확인해 정리한다. 중복 사이트·LLM 실행 가능성은 허용한다.
+- 출처 삭제 영향은 현재 분석 후보 GET의 source_removal_preview로 제공한다. 실제 삭제 대상별 READY 건수(0 포함)와 UNAVAILABLE(null)을 구분한다. 같은 GET으로 재조회하고, Control은 승인 시 현재 후보 revision과 삭제 영향 확인 조건을 다시 검증한다. 삭제 전용 후보는 마지막 출처를 삭제할 때도 승인할 수 있다. S3 객체 생성은 채택이 아니며 Control DB가 유효한 Analysis·Crawler 시도를 채택한다. 미완료 lease 만료 시 Control이 시작 기한 내 동일 job을 재발행하고 채택되지 않은 시도 객체는 참조·실행 종료를 확인해 정리한다. 중복 사이트·LLM 실행 가능성은 허용한다.
 
 ### 인증·API 키·이동 규칙
 

@@ -3,6 +3,7 @@ import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
 import { dashboardHref } from "@/features/projects/model/projectLinks";
 import { useUnsavedChanges } from "@/shared/model/useUnsavedChanges";
 import { useState } from "react";
+import { sourceRemovalImpact } from "./sourceRemovalImpact";
 import { validationMatches } from "../model/analysisRules";
 import { useAnalysisReview } from "../model/useAnalysisReview";
 import type {
@@ -71,20 +72,23 @@ export function useAnalysisReviewFlow({
           (id) => !review.addedSourceIds.includes(id),
         )
       : [];
-  const impactSourceIds = [
-    ...new Set([...review.requestedRemovals, ...unclassifiedExclusions]),
-  ];
+  const removalImpact = sourceRemovalImpact(
+    snapshot,
+    [...new Set([...review.requestedRemovals, ...unclassifiedExclusions])],
+    review.analysis.isFetching,
+  );
+  const impactSourceIds = removalImpact.sources.map(({ sourceId }) => sourceId);
   const canApprove =
     review.receiptReady &&
     review.schema.isSuccess &&
     review.project.isSuccess &&
     !refreshUnavailable &&
-    impactSourceIds.length === 0 &&
+    removalImpact.ready &&
     !pending &&
     !review.retryRunning &&
     !review.busy &&
     !!snapshot &&
-    validationMatches(snapshot);
+    validationMatches(snapshot, removalImpact.removalOnly);
 
   function save(
     changes: CandidateChanges,
@@ -242,6 +246,7 @@ export function useAnalysisReviewFlow({
     editBlocked,
     revisionChanged,
     impactSourceIds,
+    removalImpact,
     canApprove,
     draftClosed,
     notReady,
