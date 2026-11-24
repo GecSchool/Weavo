@@ -445,7 +445,7 @@ describe("published records", () => {
     ).toBeVisible();
     expect(queries).toEqual(beforeRetry);
     expect(drawer.getByText("Replacement")).toBeVisible();
-    fireEvent.click(drawer.getByRole("button", { name: "닫기" }));
+    fireEvent.click(drawer.getByRole("button", { name: "Close" }));
 
     projectStatus = 503;
     await act(() =>
@@ -548,7 +548,7 @@ describe("published records", () => {
       drawer.queryByRole("link", { name: second.source_url }),
     ).not.toBeInTheDocument();
     expect(detailRevisions).toEqual([1, 2]);
-    fireEvent.click(drawer.getByRole("button", { name: "닫기" }));
+    fireEvent.click(drawer.getByRole("button", { name: "Close" }));
     expect(
       await screen.findByRole("button", { name: "Open record 101" }),
     ).toBeVisible();
