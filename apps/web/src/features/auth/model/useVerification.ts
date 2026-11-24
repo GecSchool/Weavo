@@ -1,5 +1,6 @@
 "use client";
 
+import { isRejectedRequest } from "@/shared/model/apiFailure";
 import { isVerificationCode } from "./verificationCode";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
@@ -14,17 +15,6 @@ export const passwordRule =
   "Use at least 10 characters, including a letter, a number, and a special character.";
 
 const emptyValues = { email: "", code: "", password: "", confirmation: "" };
-
-function codeConfirmationWasRejected(error: unknown) {
-  return (
-    error instanceof ApiError &&
-    error.kind === "http" &&
-    error.status !== undefined &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408
-  );
-}
 
 export function useVerification(purpose: VerificationPurpose) {
   const { account, session } = useAuthRuntime();
@@ -93,98 +83,102 @@ export function useVerification(purpose: VerificationPurpose) {
     setStep("code");
   }
 
+  async function submitEmail() {
+    const email = values.email.trim();
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
+      setError({ field: "email", text: "Enter a valid email address." });
+      return;
+    }
+    await sendCode(email);
+  }
+
+  async function submitCode() {
+    if (mustResend || !isVerificationCode(values.code)) {
+      setError({
+        field: "code",
+        text: mustResend
+          ? "Request a new code to continue."
+          : "Enter the 6-digit code.",
+      });
+      return;
+    }
+    try {
+      setProof(
+        await verify.mutateAsync({
+          email: values.email,
+          code: values.code,
+        }),
+      );
+      setValues((previous) => ({ ...previous, code: "" }));
+      setStep("password");
+    } catch (failure) {
+      if (isRejectedRequest(failure)) {
+        setError({
+          field: "code",
+          text: "The code couldn’t be verified. Check it or request a new code.",
+        });
+      } else {
+        requireNewCode();
+        setError({
+          text: "Verification could not be confirmed. Request a new code before trying again.",
+        });
+      }
+    } finally {
+      verify.reset();
+    }
+  }
+
+  async function submitPassword() {
+    const { email, password, confirmation } = values;
+    const strong =
+      password.length >= 10 &&
+      /[A-Za-z]/.test(password) &&
+      /[0-9]/.test(password) &&
+      /[!-/:-@\[-`{-~]/.test(password);
+    if (!strong) {
+      setError({ field: "password", text: passwordRule });
+      return;
+    }
+    if (password !== confirmation) {
+      setError({ field: "confirmation", text: "Passwords don’t match." });
+      return;
+    }
+    try {
+      await finish.mutateAsync({ email, password, proof });
+      setProof("");
+      setValues(emptyValues);
+      setStep("complete");
+      if (purpose === "reset") session.forget();
+    } catch (failure) {
+      if (
+        failure instanceof ApiError &&
+        failure.status === 422 &&
+        failure.code === "INVALID_PASSWORD"
+      ) {
+        setError({
+          field: "password",
+          text: "Choose another password that meets the requirements.",
+        });
+      } else {
+        requireNewCode();
+        setError({
+          text:
+            purpose === "signup"
+              ? "We couldn’t confirm account creation. Sign in if your account is ready, or request a new code."
+              : "We couldn’t confirm the password update. Request a new code before trying again.",
+        });
+      }
+    } finally {
+      finish.reset();
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await attempt(async () => {
-      if (step === "email") {
-        const email = values.email.trim();
-        if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
-          setError({ field: "email", text: "Enter a valid email address." });
-          return;
-        }
-        await sendCode(email);
-      }
-
-      if (step === "code") {
-        if (mustResend || !isVerificationCode(values.code)) {
-          setError({
-            field: "code",
-            text: mustResend
-              ? "Request a new code to continue."
-              : "Enter the 6-digit code.",
-          });
-          return;
-        }
-        try {
-          setProof(
-            await verify.mutateAsync({
-              email: values.email,
-              code: values.code,
-            }),
-          );
-          setValues((previous) => ({ ...previous, code: "" }));
-          setStep("password");
-        } catch (failure) {
-          if (codeConfirmationWasRejected(failure)) {
-            setError({
-              field: "code",
-              text: "The code couldn’t be verified. Check it or request a new code.",
-            });
-          } else {
-            requireNewCode();
-            setError({
-              text: "Verification could not be confirmed. Request a new code before trying again.",
-            });
-          }
-        } finally {
-          verify.reset();
-        }
-      }
-
-      if (step === "password") {
-        const { email, password, confirmation } = values;
-        const strong =
-          password.length >= 10 &&
-          /[A-Za-z]/.test(password) &&
-          /[0-9]/.test(password) &&
-          /[!-/:-@\[-`{-~]/.test(password);
-        if (!strong) {
-          setError({ field: "password", text: passwordRule });
-          return;
-        }
-        if (password !== confirmation) {
-          setError({ field: "confirmation", text: "Passwords don’t match." });
-          return;
-        }
-        try {
-          await finish.mutateAsync({ email, password, proof });
-          setProof("");
-          setValues(emptyValues);
-          setStep("complete");
-          if (purpose === "reset") session.forget();
-        } catch (failure) {
-          if (
-            failure instanceof ApiError &&
-            failure.status === 422 &&
-            failure.code === "INVALID_PASSWORD"
-          ) {
-            setError({
-              field: "password",
-              text: "Choose another password that meets the requirements.",
-            });
-          } else {
-            requireNewCode();
-            setError({
-              text:
-                purpose === "signup"
-                  ? "We couldn’t confirm account creation. Sign in if your account is ready, or request a new code."
-                  : "We couldn’t confirm the password update. Request a new code before trying again.",
-            });
-          }
-        } finally {
-          finish.reset();
-        }
-      }
+      if (step === "email") await submitEmail();
+      else if (step === "code") await submitCode();
+      else if (step === "password") await submitPassword();
     });
   }
 

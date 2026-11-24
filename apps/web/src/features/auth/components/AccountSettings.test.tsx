@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { accountKey } from "../model/accountQueries";
 import {
   fireEvent,
   render,
@@ -33,7 +35,7 @@ vi.mock("../model/AuthProvider", () => ({
   useSessionState: () => "signedIn",
   useAuthRuntime: () => ({
     account: { getAccount, updateName, withdraw },
-    session: { forget },
+    session: { forget, ticket: () => ({ generation: 1, accessToken: "test" }) },
   }),
 }));
 
@@ -61,6 +63,48 @@ describe("account settings", () => {
   });
 
   beforeEach(() => vi.clearAllMocks());
+
+  it("shows a pending name in the shared account cache and restores it on rejection", async () => {
+    const profile = {
+      userId: "user",
+      email: "user@example.test",
+      name: "Original",
+    };
+    const response = Promise.withResolvers<typeof profile>();
+    getAccount.mockResolvedValue(profile);
+    updateName.mockReturnValue(response.promise);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <AccountSettingsPage />
+      </QueryClientProvider>,
+    );
+    const name = await screen.findByLabelText("Name");
+    await waitFor(() => expect(name).toHaveValue("Original"));
+    fireEvent.change(name, { target: { value: "Pending name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() =>
+      expect(client.getQueryData(accountKey)).toEqual({
+        ...profile,
+        name: "Pending name",
+      }),
+    );
+    response.reject(
+      new ApiError({
+        kind: "http",
+        status: 422,
+        code: "INVALID_NAME",
+        message: "Name rejected.",
+        retryable: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(client.getQueryData(accountKey)).toEqual(profile),
+    );
+    expect(name).toHaveValue("Pending name");
+  });
 
   it.each([
     ["a lost response", { kind: "network", code: "NETWORK_ERROR" }],

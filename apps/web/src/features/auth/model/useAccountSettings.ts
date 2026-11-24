@@ -1,17 +1,19 @@
 "use client";
 
 import { useUnsavedChanges } from "@/shared/model/useUnsavedChanges";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ApiError } from "@/shared/types/ApiError";
 import { useAuthRuntime } from "./AuthProvider";
-import { accountKey } from "./accountQueries";
+import { useUpdateAccountName } from "./useUpdateAccountName";
+import {
+  isCanceledRequest,
+  isRejectedRequest,
+} from "@/shared/model/apiFailure";
 import { useCurrentAccount } from "./useCurrentAccount";
 
 export function useAccountSettings() {
   const { account, session } = useAuthRuntime();
-  const queryClient = useQueryClient();
   const router = useRouter();
   const [draft, setDraft] = useState<string>();
   const [saved, setSaved] = useState(false);
@@ -20,14 +22,7 @@ export function useAccountSettings() {
     "idle" | "uncertain" | "accepted"
   >("idle");
   const profile = useCurrentAccount(withdrawal === "idle");
-  const save = useMutation({
-    mutationFn: (name: string) => account.updateName(name),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(accountKey, updated);
-      setDraft(undefined);
-      setSaved(true);
-    },
-  });
+  const save = useUpdateAccountName();
   const logout = useMutation({
     mutationFn: () => session.logout(),
     onSuccess: () => router.replace("/login"),
@@ -40,13 +35,7 @@ export function useAccountSettings() {
       session.forget();
     },
     onError: (error) => {
-      if (
-        !(error instanceof ApiError) ||
-        error.kind !== "http" ||
-        error.status === undefined ||
-        error.status === 408 ||
-        error.status >= 500
-      ) {
+      if (!isCanceledRequest(error) && !isRejectedRequest(error)) {
         setWithdrawal("uncertain");
         setConfirming(false);
       }
@@ -86,7 +75,12 @@ export function useAccountSettings() {
     submitName(event: FormEvent<HTMLFormElement>) {
       event.preventDefault();
       if (valid && normalized !== profile.data?.name && !busy) {
-        save.mutate(normalized);
+        save.mutate(normalized, {
+          onSuccess: () => {
+            setDraft(undefined);
+            setSaved(true);
+          },
+        });
       }
     },
     signOut() {
