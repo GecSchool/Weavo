@@ -6,8 +6,16 @@ import { ProjectEmailPreference } from "./ProjectEmailPreference";
 import { useProjectSettingsContext } from "../model/projectSettingsContext";
 
 export function ProjectNotificationSettings() {
-  const { emailsEnabled, busy, changeEmail, canSaveEmail, submitEmail, save } =
-    useProjectSettingsContext();
+  const {
+    emailsEnabled,
+    busy,
+    changeEmail,
+    canSaveEmail,
+    submitEmail,
+    saving,
+    error,
+    saved,
+  } = useProjectSettingsContext("notifications");
   return (
     <section
       className="grid justify-items-start gap-3"
@@ -20,16 +28,14 @@ export function ProjectNotificationSettings() {
         onChange={changeEmail}
       />
       <Button variant="outline" onClick={submitEmail} disabled={!canSaveEmail}>
-        {save.isPending && save.variables?.emailEnabled !== undefined
-          ? "Saving…"
-          : "Save notifications"}
+        {saving ? "Saving…" : "Save notifications"}
       </Button>
-      {save.variables?.emailEnabled !== undefined && save.isError && (
+      {error && (
         <p className="m-0 text-body-sm text-destructive" role="alert">
-          {save.error.message}
+          {error}
         </p>
       )}
-      {save.variables?.emailEnabled !== undefined && save.isSuccess && (
+      {saved && (
         <p className={muted} role="status">
           Notification preference saved.
         </p>

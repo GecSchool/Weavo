@@ -12,14 +12,16 @@ import { useProjectSettingsContext } from "../model/projectSettingsContext";
 
 export function ProjectSourcesSettings() {
   const {
-    project,
+    sources,
     sourceId,
-    draft,
+    draftKind,
+    draftFailed,
+    draftPending,
     draftAction,
     checkingDraft,
     canManageSources,
     openDraft,
-  } = useProjectSettingsContext();
+  } = useProjectSettingsContext("sources");
   return (
     <section className="grid gap-3" aria-label="Sources">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -31,7 +33,7 @@ export function ProjectSourcesSettings() {
         >
           {checkingDraft
             ? "Checking…"
-            : draft.isPending
+            : draftPending
               ? "Opening draft…"
               : draftAction === "check"
                 ? "Check for draft"
@@ -41,8 +43,8 @@ export function ProjectSourcesSettings() {
       <p className={muted}>
         Source additions and removals are reviewed before they are applied.
       </p>
-      <DraftStartNotice kind={draft.data?.kind} failed={draft.isError} />
-      {project.sources.map((source) => (
+      <DraftStartNotice kind={draftKind} failed={draftFailed} />
+      {sources.map((source) => (
         <div
           key={source.id}
           className={`${divider} flex flex-wrap items-center justify-between gap-3 py-3`}
@@ -51,7 +53,7 @@ export function ProjectSourcesSettings() {
           {sourceId === source.id && <StatusText status={source.status} />}
         </div>
       ))}
-      {!project.sources.length && (
+      {!sources.length && (
         <p className={muted}>No sources are connected yet.</p>
       )}
     </section>

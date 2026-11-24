@@ -6,6 +6,8 @@ import {
   sectionTitle,
 } from "@/shared/components/workspaceStyles";
 import { readableDate } from "@/shared/model/readableDate";
+import { LoadingTable } from "@/shared/components/LoadingTable";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { Table } from "@/shared/components/ui/Table";
 import Link from "next/link";
@@ -37,9 +39,15 @@ export function CollectionSettings({ projectId }: { projectId: string }) {
           retry={retryProject}
         />
       ) : !info ? (
-        <p className={muted} role="status">
-          Loading collection settings…
-        </p>
+        <LoadingTable
+          label="Loading collection settings…"
+          columns={[
+            "Source",
+            "Status",
+            "API version",
+            "Last successful result",
+          ]}
+        />
       ) : (
         <>
           <section className="grid gap-3">
@@ -83,7 +91,18 @@ export function CollectionSettings({ projectId }: { projectId: string }) {
                         <StatusText status={source.status} />
                       </td>
                       <td className="px-2 py-5">
-                        {version == null ? "—" : `v${version}`}
+                        {activeVersion.isPending ? (
+                          <>
+                            <span className="sr-only">
+                              Loading API version…
+                            </span>
+                            <Skeleton className="w-12" />
+                          </>
+                        ) : version == null ? (
+                          "—"
+                        ) : (
+                          `v${version}`
+                        )}
                       </td>
                       <td className="px-2 py-5">
                         {readableDate(source.lastSuccessAt)}

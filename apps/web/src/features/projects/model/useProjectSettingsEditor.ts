@@ -56,37 +56,65 @@ export function useProjectSettingsEditor(projectId: string, sourceId?: string) {
   function requestDeletion() {
     if (!checkRequired) remove.reset();
   }
+  const updatingName = save.variables?.name !== undefined;
+  const updatingEmail = save.variables?.emailEnabled !== undefined;
   return {
     project,
-    sourceId,
-    projectQuery: settings.project,
+    projectFailed: settings.project.isError,
     retryProject: settings.retryProject,
     onNavigate: unsaved.onNavigate,
-    currentName,
-    emailsEnabled,
-    busy,
-    save,
-    canSaveName,
-    canSaveEmail,
-    changeName: (name: string) => setEdits((current) => ({ ...current, name })),
-    changeEmail: (email: boolean) =>
-      setEdits((current) => ({ ...current, email })),
-    submitName: () => {
-      if (canSaveName) saveName();
+    sections: {
+      general: {
+        purpose: project?.purpose,
+        currentName,
+        busy,
+        canSaveName,
+        changeName: (name: string) =>
+          setEdits((current) => ({ ...current, name })),
+        submitName: () => {
+          if (canSaveName) saveName();
+        },
+        saving: updatingName && save.isPending,
+        saved: updatingName && save.isSuccess,
+        error: updatingName && save.isError ? save.error.message : undefined,
+      },
+      notifications: {
+        emailsEnabled,
+        busy,
+        canSaveEmail,
+        changeEmail: (email: boolean) =>
+          setEdits((current) => ({ ...current, email })),
+        submitEmail: () => {
+          if (canSaveEmail) saveEmail();
+        },
+        saving: updatingEmail && save.isPending,
+        saved: updatingEmail && save.isSuccess,
+        error: updatingEmail && save.isError ? save.error.message : undefined,
+      },
+      sources: {
+        sources: project?.sources ?? [],
+        sourceId,
+        draftKind: draft.data?.kind,
+        draftFailed: draft.isError,
+        draftPending: draft.isPending,
+        draftAction,
+        checkingDraft,
+        canManageSources,
+        openDraft,
+      },
+      deletion: {
+        busy,
+        deletionBusy,
+        checkRequired,
+        checking,
+        pending: remove.isPending,
+        stillAvailable:
+          remove.data?.kind === "checked" && remove.data.available,
+        failed: remove.isError,
+        requestDeletion,
+        confirmDeletion: () =>
+          remove.mutate(checkRequired ? "check" : "delete"),
+      },
     },
-    submitEmail: () => {
-      if (canSaveEmail) saveEmail();
-    },
-    draft,
-    checkingDraft,
-    draftAction,
-    canManageSources,
-    openDraft,
-    deletionBusy,
-    checkRequired,
-    checking,
-    remove,
-    requestDeletion,
-    confirmDeletion: () => remove.mutate(checkRequired ? "check" : "delete"),
   };
 }

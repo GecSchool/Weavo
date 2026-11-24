@@ -10,13 +10,15 @@ export function ProjectDeletion() {
   const [confirm, setConfirm] = useState(false);
   const {
     busy,
-    remove,
+    pending,
+    stillAvailable,
+    failed,
     deletionBusy,
     checkRequired,
     checking,
     requestDeletion,
     confirmDeletion,
-  } = useProjectSettingsContext();
+  } = useProjectSettingsContext("deletion");
   return (
     <>
       {" "}
@@ -68,7 +70,7 @@ export function ProjectDeletion() {
                 ? "Checking…"
                 : checkRequired
                   ? "Check project status"
-                  : remove.isPending
+                  : pending
                     ? "Requesting…"
                     : "Delete project"}
             </Button>
@@ -84,13 +86,13 @@ export function ProjectDeletion() {
             status before submitting another request.
           </p>
         )}
-        {remove.data?.kind === "checked" && remove.data.available && (
+        {stillAvailable && (
           <p role="status" className={muted}>
             The project is still listed as available. You can submit another
             deletion request.
           </p>
         )}
-        {remove.isError && (
+        {failed && (
           <p role="alert" className="m-0 text-body-sm text-destructive">
             We couldn’t request project deletion. Check the project and try
             again.

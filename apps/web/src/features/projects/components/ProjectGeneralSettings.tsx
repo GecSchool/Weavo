@@ -7,14 +7,16 @@ import { useProjectSettingsContext } from "../model/projectSettingsContext";
 
 export function ProjectGeneralSettings() {
   const {
-    project,
+    purpose,
     currentName,
     busy,
     changeName,
     canSaveName,
     submitName,
-    save,
-  } = useProjectSettingsContext();
+    saving,
+    saved,
+    error,
+  } = useProjectSettingsContext("general");
   return (
     <section
       className="grid justify-items-start gap-3"
@@ -42,14 +44,14 @@ export function ProjectGeneralSettings() {
           disabled={busy}
         />
         <Button type="submit" variant="outline" disabled={!canSaveName}>
-          Save name
+          {saving ? "Saving…" : "Save name"}
         </Button>
-        {save.variables?.name !== undefined && save.isError && (
+        {error && (
           <p className="m-0 text-body-sm text-destructive" role="alert">
-            {save.error.message}
+            {error}
           </p>
         )}
-        {save.variables?.name !== undefined && save.isSuccess && (
+        {saved && (
           <p className={muted} role="status">
             Project name saved.
           </p>
@@ -59,7 +61,7 @@ export function ProjectGeneralSettings() {
         <p className={muted}>
           Collection purpose is set at creation and cannot be changed.
         </p>
-        <p className="m-0 break-words text-body-sm">{project.purpose}</p>
+        <p className="m-0 break-words text-body-sm">{purpose}</p>
       </div>
     </section>
   );
