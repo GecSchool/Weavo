@@ -1,12 +1,24 @@
 "use client";
 
-import { useWebRuntime } from "@/features/auth/model/AuthProvider";
+import { analysisKeys } from "@/features/analysis/model/analysisQueries";
+import {
+  activeVersionOptions,
+  collectionJobOptions,
+  collectionJobsOptions,
+  collectionKeys,
+} from "./collectionQueries";
+import { useCollectionService } from "./collectionServices";
+import {
+  projectDetailKey,
+  projectRecordsKey,
+  projectScopeKey,
+} from "./projectQueries";
+import { useProjectService } from "./projectServices";
+
 import { ApiError } from "@/shared/types/ApiError";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { createCollectionService } from "../services/collectionService";
-import { createProjectService } from "../services/projectService";
 import type { ProjectJob } from "../types/collection";
 import type { ProjectDetails } from "../types/projectApi";
 import { jobFinished, sourceAttention } from "./collectionStatus";
@@ -40,13 +52,12 @@ export function useProjectDashboard(
   view: DashboardView,
   userId?: string,
 ) {
-  const { clients } = useWebRuntime();
-  const projectService = createProjectService(clients.control);
+  const projectService = useProjectService();
   const { start } = useInitialAnalysisStart(projectService, userId);
-  const service = createCollectionService(clients.control);
+  const service = useCollectionService();
   const client = useQueryClient();
   const router = useRouter();
-  const rootKey = ["projects", projectId] as const;
+  const rootKey = projectScopeKey(projectId);
   const project = useProjectDetails(projectId, ({ state }) =>
     state.status === "error" ? false : 8_000,
   );
@@ -59,30 +70,21 @@ export function useProjectDashboard(
     userId,
   );
   const activeVersion = useQuery({
-    queryKey: [...rootKey, "active-version"],
-    queryFn: ({ signal }) => service.activeVersion(projectId, signal),
+    ...activeVersionOptions(service, projectId),
     enabled: project.isSuccess,
     refetchInterval: (query) =>
       query.state.status === "error" ? false : 8_000,
   });
   const jobs = useQuery({
-    queryKey: [...rootKey, "jobs", view.sourceId ?? null],
-    queryFn: ({ signal }) => service.listJobs(projectId, view.sourceId, signal),
+    ...collectionJobsOptions(service, projectId, view.sourceId),
     enabled: project.isSuccess && (!view.sourceId || !!source),
-    refetchInterval: (query) =>
-      query.state.status === "error" ? false : 8_000,
   });
   const historyUnavailable = resourceUnavailable(jobs.error);
   const sourceHistoryUnavailable = !!view.sourceId && historyUnavailable;
   const jobId = view.jobId ?? receipt?.jobId;
   const job = useQuery({
-    queryKey: [...rootKey, "job-detail", jobId],
-    queryFn: ({ signal }) => service.getJob(projectId, jobId!, signal),
+    ...collectionJobOptions(service, projectId, jobId),
     enabled: project.isSuccess && !sourceHistoryUnavailable && !!jobId,
-    refetchInterval: (query) => {
-      const { data, status } = query.state;
-      return status === "error" || (data && jobFinished(data)) ? false : 1_500;
-    },
   });
   const refresh = () => client.invalidateQueries({ queryKey: rootKey });
   const refreshActivity = () => {
@@ -115,22 +117,22 @@ export function useProjectDashboard(
     if (!finished || !jobId || refreshedJobs.current.has(jobId)) return;
     refreshedJobs.current.add(jobId);
     void client.invalidateQueries({
-      queryKey: ["projects", projectId, "detail"],
+      queryKey: projectDetailKey(projectId),
     });
     void client.invalidateQueries({
-      queryKey: ["projects", projectId, "jobs"],
+      queryKey: collectionKeys.jobs(projectId),
     });
     void client.invalidateQueries({
-      queryKey: ["projects", projectId, "active-version"],
+      queryKey: collectionKeys.activeVersion(projectId),
     });
     void client.invalidateQueries({
-      queryKey: ["projects", projectId, "schema"],
+      queryKey: analysisKeys.activeSchema(projectId),
     });
     void client.invalidateQueries({
-      queryKey: ["projects", projectId, "records"],
+      queryKey: projectRecordsKey(projectId),
     });
     void client.invalidateQueries({
-      queryKey: ["projects", projectId, "published-samples"],
+      queryKey: analysisKeys.samples(projectId),
     });
   }, [client, finished, jobId, projectId]);
   const recheckUnavailable =

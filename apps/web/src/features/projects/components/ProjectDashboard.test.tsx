@@ -1,3 +1,5 @@
+import { createCollectionService } from "@/features/projects/services/collectionService";
+import { createProjectService } from "@/features/projects/services/projectService";
 import { ProjectOverview } from "./ProjectOverview";
 import { SourceCollectionDetails } from "./SourceCollectionDetails";
 import { CollectionTask } from "./CollectionTask";
@@ -38,8 +40,12 @@ const { adapter, push, viewer } = vi.hoisted(() => ({
   viewer: { userId: "owner" },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-vi.mock("@/features/auth/model/AuthProvider", () => ({
-  useWebRuntime: () => ({ clients: { control: createApiClient({ adapter }) } }),
+vi.mock("@/features/projects/model/collectionServices", () => ({
+  useCollectionService: () =>
+    createCollectionService(createApiClient({ adapter })),
+}));
+vi.mock("@/features/projects/model/projectServices", () => ({
+  useProjectService: () => createProjectService(createApiClient({ adapter })),
 }));
 vi.mock("@/features/auth/model/useCurrentAccount", () => ({
   useCurrentAccount: () => ({ data: { name: "Alex", userId: viewer.userId } }),
