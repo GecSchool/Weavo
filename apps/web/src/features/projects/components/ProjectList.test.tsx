@@ -27,7 +27,7 @@ describe("ProjectList", () => {
     ]);
     renderProjectList();
     fireEvent.change(
-      await screen.findByRole("searchbox", { name: "프로젝트 이름 검색" }),
+      await screen.findByRole("searchbox", { name: "Search by project name" }),
       {
         target: { value: "채용" },
       },
@@ -42,13 +42,13 @@ describe("ProjectList", () => {
     ]);
     renderProjectList();
     fireEvent.change(
-      await screen.findByRole("searchbox", { name: "프로젝트 이름 검색" }),
+      await screen.findByRole("searchbox", { name: "Search by project name" }),
       {
         target: { value: "없는 프로젝트" },
       },
     );
     expect(screen.getByRole("status")).toHaveTextContent(
-      "조건에 맞는 프로젝트가 없습니다.",
+      "No projects match your search.",
     );
   });
 
@@ -56,7 +56,7 @@ describe("ProjectList", () => {
     vi.mocked(getExampleProjects).mockRejectedValueOnce(new Error("조회 실패"));
     renderProjectList();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "프로젝트를 불러오지 못했습니다.",
+      "Could not load projects.",
     );
   });
 
@@ -65,8 +65,6 @@ describe("ProjectList", () => {
       () => new Promise(() => {}),
     );
     renderProjectList();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "프로젝트를 불러오는 중입니다.",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("Loading projects…");
   });
 });

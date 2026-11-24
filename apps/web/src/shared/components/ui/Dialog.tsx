@@ -95,7 +95,7 @@ export function Dialog({
           variant={placement === "drawer" ? "outline" : "ghost"}
           className={placement === "drawer" ? styles.drawerClose : styles.close}
           icon="close"
-          label="닫기"
+          label="Close"
           onClick={() => onOpenChange(false)}
         />
       )}
