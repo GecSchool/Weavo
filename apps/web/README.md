@@ -13,15 +13,21 @@ npm run build
 
 기본 주소는 http://localhost:3000 이며 `/example`에서 프로젝트 목록 예시를 볼 수 있습니다. 이 화면은 고정 샘플을 조회하며 실제 API와 연결되지 않습니다.
 
-## API connection
+## API 연결 환경
 
-During development, use the Next.js origin (http://localhost:3000 by default) for all API requests. Next.js proxies `/auth/v1/*`, `/control/v1/*`, and `/api/projects/*` to the local Spring services on ports 8081, 8082, and 8083. Start the services required by the screen you are testing.
+개발 서버의 기본 API 주소는 Auth `http://localhost:8081`, Control `http://localhost:8082`, Data `http://localhost:8083`입니다. 개발 환경은 `.env.local`에서, 운영 환경은 빌드 시 아래 공개 환경 변수로 지정할 수 있습니다.
 
-For a production build, set `NEXT_PUBLIC_API_BASE_URL` to the HTTPS origin of the ALB. The ALB forwards requests by path. If the web origin differs, the API must allow that origin and permit credentialed Auth requests.
+```dotenv
+NEXT_PUBLIC_AUTH_API_URL=http://localhost:8081
+NEXT_PUBLIC_CONTROL_API_URL=http://localhost:8082
+NEXT_PUBLIC_DATA_API_URL=http://localhost:8083
+```
+
+운영에서 주소를 비워 두는 경우 웹과 같은 origin에서 각 API 경로를 제공해야 합니다. 서비스 origin이 분리되어 있으면 백엔드가 웹 origin의 CORS 요청을 허용해야 하며, Auth 요청에는 쿠키 자격 증명이 포함됩니다. 제품 화면의 실제 동작을 확인하려면 해당 브랜치 또는 배포 서버가 Auth·Control·Data의 공개 HTTP 경로를 제공해야 합니다. 프론트 테스트는 해당 HTTP 계약을 구현한 테스트 대역을 사용할 수 있습니다.
 
 ## 제품 라우트
 
-화면의 역할과 사용자 흐름은 [화면 및 사용자 경험 기획안](../../docs/ui-ux-screen-plan.md)을 따릅니다. 현재 제품 라우트에는 홈 초안과 화면별 제목 골격이 있습니다.
+홈, 인증·계정, 프로젝트 운영, 분석, 데이터 조회 및 API 키 관리를 다음 주소에서 이용합니다. 각 화면의 역할과 사용자 흐름은 [화면 및 사용자 경험 기획안](../../docs/ui-ux-screen-plan.md)을 따릅니다.
 
 | 주소 | 화면 및 역할 |
 | --- | --- |
