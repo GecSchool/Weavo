@@ -192,6 +192,7 @@ export async function createMockApi({ test = false } = {}) {
         fault.times--;
         if (fault.delay)
           await new Promise((resolve) => setTimeout(resolve, fault.delay));
+        if (fault.after && fault.status) await route.handle(ctx);
         result = fault.status
           ? failure(
               fault.status,
