@@ -20,9 +20,14 @@ export type BlockedProject = Omit<ProjectSummary, "status"> & {
 
 export type ProjectListItem = AvailableProject | BlockedProject;
 
+export type RecheckReceipt = { jobId: string; analysisId: string };
+export type SourceIssue = { code: string; recheckAllowed: boolean };
+
 export type ProjectSource = {
   id: string;
   listUrl: string;
+  currentIssue?: SourceIssue | null;
+  currentRecheck?: RecheckReceipt | null;
   status: string;
   lastSuccessAt: string | null;
   nextScheduledAt: string | null;

@@ -813,4 +813,95 @@ describe("project dashboard", () => {
       expect(observed).toEqual(new Set(["get"]));
     },
   );
+  it("restores the active recheck on a fresh source tab and keeps the issue independently of history", async () => {
+    const cache = new QueryClient();
+    let current = {
+      job_id: "recheck-job",
+      analysis_id: "recheck-analysis",
+    } as {
+      job_id: string;
+      analysis_id: string;
+    } | null;
+    const queriedJobs: string[] = [];
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url === root)
+        return response(config, 200, {
+          ...project,
+          current_job_id: "another-source-job",
+          current_analysis_id: "another-draft",
+          sources: [
+            {
+              ...metrics,
+              list_url: sourceUrl,
+              current_issue: { code: "EMPTY_LIST", recheck_allowed: true },
+              current_recheck: current,
+            },
+          ],
+        });
+      if (config.url === `${root}/schema`)
+        return response(config, 200, { schema_version: 1, fields: [] });
+      if (config.url === `${root}/jobs`)
+        return response(config, 200, { jobs: [] });
+      if (config.url === "/control/v1/jobs/recheck-job") {
+        queriedJobs.push(config.url);
+        return response(config, 200, result("SUCCEEDED", [], "recheck-job"));
+      }
+      throw new Error(`Unexpected request ${config.url}`);
+    });
+    render(
+      <QueryClientProvider client={cache}>
+        <ProjectDashboardFixture
+          projectId="project"
+          view={{ sourceId: "notices" }}
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queriedJobs).not.toHaveLength(0));
+    expect(
+      await screen.findByText("Recheck · Analysis finished"),
+    ).toBeVisible();
+    expect(screen.getByText("No collections yet.")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Recheck requested" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("link", { name: "View analysis" })).toHaveAttribute(
+      "href",
+      "/projects/project/analyses/recheck-analysis",
+    );
+    current = null;
+    await act(() =>
+      cache.invalidateQueries({ queryKey: ["projects", "project", "detail"] }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "No list items found" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Recheck source" }),
+    ).toBeEnabled();
+  });
+
+  it("shows a held source removal and the confirmed active API on the approved task", async () => {
+    contract((config) => {
+      expect(config.url).toBe("/control/v1/jobs/order");
+      return response(config, 200, {
+        ...result("PARTIAL"),
+        change_result: {
+          kind: "SOURCE_CHANGE",
+          state: "HELD",
+          active_schema_version: 1,
+          deletion_held: true,
+        },
+      });
+    });
+    render(screenFor({ jobId: "order" }));
+    expect(
+      await screen.findByRole("heading", { name: "Change application" }),
+    ).toBeVisible();
+    expect(screen.getByText("Application on hold")).toBeVisible();
+    expect(screen.getByText("Active API v1")).toBeVisible();
+    expect(screen.getByText(/Source removal is on hold/)).toBeVisible();
+    expect(
+      screen.queryByText(/Manual requests do not change/),
+    ).not.toBeInTheDocument();
+  });
 });

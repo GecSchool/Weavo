@@ -1,10 +1,8 @@
 "use client";
 
-import { LoadingTable } from "@/shared/components/LoadingTable";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { Button } from "@/shared/components/ui/Button";
 import { Icon } from "@/shared/components/ui/Icon";
-import { Table } from "@/shared/components/ui/Table";
 import {
   dashboardTitle,
   divider,
@@ -18,13 +16,12 @@ import {
   issueTitle,
   jobFinished,
   recheckStatus,
-  sourceCollectionDetailState,
-  sourceResultStatus,
   statusLabel,
 } from "../model/collectionStatus";
 import { useProjectActivityContext } from "../model/projectActivityContext";
 import { dashboardHref } from "../model/useProjectDashboard";
 import { analysisHref } from "../model/useProjects";
+import { SourceCollectionHistory } from "./SourceCollectionHistory";
 import { BackToDashboard } from "./BackToDashboard";
 import { linkStyle, textLink } from "./collectionStyles";
 import { Metrics } from "./Metrics";
@@ -37,9 +34,8 @@ export function SourceCollectionDetails() {
   const {
     projectId,
     source,
-    jobs,
+    details,
     loading,
-    checkingAccount,
     failed,
     retry,
     request,
@@ -62,15 +58,9 @@ export function SourceCollectionDetails() {
     issue,
     overviewStatus,
     requiresRecheck,
+    canRequest,
     mayRequest,
-  } = sourceCollectionDetailState(
-    jobs,
-    source,
-    recheckJob,
-    recheckPending,
-    failed,
-    checkingAccount,
-  );
+  } = details;
   const projectPath = `/projects/${encodeURIComponent(projectId)}`;
   return (
     <div className="grid gap-8">
@@ -127,7 +117,7 @@ export function SourceCollectionDetails() {
             <p className={muted}>This project has no published data yet.</p>
           ) : null)}
         <div className="flex flex-wrap gap-2">
-          {requiresRecheck && (
+          {(canRequest || recheckPending) && (
             <Button disabled={!mayRequest || rechecking} onClick={request}>
               {rechecking
                 ? "Requesting…"
@@ -181,7 +171,7 @@ export function SourceCollectionDetails() {
                   source is working again.
                 </p>
               )}
-              {(!recheckJob || !jobFinished(recheckJob)) && (
+              {(recheckPending || !recheckJob || !jobFinished(recheckJob)) && (
                 <p className={muted}>
                   The current issue remains visible while the request is
                   processed.
@@ -231,65 +221,12 @@ export function SourceCollectionDetails() {
           ]}
         />
       </section>
-      <section
-        className={`${divider} grid gap-3 pt-6`}
-        aria-label="Recent collections"
-      >
-        <h2 className={sectionTitle}>Recent collections</h2>
-        <p className={muted}>
-          Counts reflect each collection and do not establish why a result is
-          empty.
-        </p>
-        {failed ? (
-          <RetryNotice
-            text="We couldn’t load the collection history."
-            retry={retry}
-          />
-        ) : loading ? (
-          <LoadingTable
-            label="Loading collections…"
-            columns={[
-              "Collection time",
-              "List items",
-              "Successful extractions",
-              "Result",
-            ]}
-          />
-        ) : history.length ? (
-          <Table variant="plain">
-            <thead className="text-body-xs text-muted-foreground">
-              <tr>
-                {[
-                  "Collection time",
-                  "List items",
-                  "Successful extractions",
-                  "Result",
-                ].map((label) => (
-                  <th className="px-2 py-3 font-normal" key={label}>
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {history.map(({ job, result }) => (
-                <tr key={job.id} className={divider}>
-                  <td className="p-2">{readableDate(job.createdAt)}</td>
-                  <td className="p-2">{result.listItemCount ?? "—"}</td>
-                  <td className="p-2">
-                    {result.normalExtractedRecordCount ?? "—"}
-                  </td>
-                  <td className="p-2">
-                    <StatusText status={sourceResultStatus(result)} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        ) : (
-          <p className={muted}>No collections yet.</p>
-        )}
-      </section>
+      <SourceCollectionHistory
+        history={history}
+        loading={loading}
+        failed={failed}
+        retry={retry}
+      />
     </div>
   );
 }

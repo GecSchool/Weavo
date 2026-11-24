@@ -7,6 +7,7 @@ import type {
   JobSource,
   ProjectJob,
 } from "../types/collection";
+import { changeKinds, changeStates } from "../types/collection";
 import { parseProjectSourceMetrics } from "./projectService";
 
 function invalid() {
@@ -51,6 +52,30 @@ function jobSource(value: unknown): JobSource {
   };
 }
 
+function changeResult(value: unknown): ProjectJob["changeResult"] {
+  if (value == null) return value;
+  const body = object(value);
+  const kind = changeKinds.find((kind) => kind === body.kind);
+  const state = changeStates.find((state) => state === body.state);
+  const version = body.active_schema_version;
+  if (
+    !kind ||
+    !state ||
+    typeof body.deletion_held !== "boolean" ||
+    (version !== null &&
+      (typeof version !== "number" ||
+        !Number.isSafeInteger(version) ||
+        version < 1))
+  )
+    throw invalid();
+  return {
+    kind,
+    state,
+    activeSchemaVersion: version,
+    deletionHeld: body.deletion_held,
+  };
+}
+
 function job(value: unknown): ProjectJob {
   const body = object(value);
   return {
@@ -59,6 +84,7 @@ function job(value: unknown): ProjectJob {
     status: string(body.status),
     createdAt: string(body.created_at),
     sources: list(body.sources, jobSource),
+    changeResult: changeResult(body.change_result),
   };
 }
 

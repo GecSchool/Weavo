@@ -68,7 +68,7 @@ function projectItem(value: unknown): ProjectListItem {
 
 export function parseProjectSourceMetrics(
   value: unknown,
-): Omit<ProjectSource, "listUrl"> {
+): Omit<ProjectSource, "listUrl" | "currentIssue" | "currentRecheck"> {
   const body = asRecord(value);
   return {
     id: asString(body.project_source_id),
@@ -83,11 +83,30 @@ export function parseProjectSourceMetrics(
   };
 }
 
+function currentIssue(value: unknown) {
+  if (value == null) return value;
+  const issue = asRecord(value);
+  if (typeof issue.recheck_allowed !== "boolean")
+    throw invalidProjectResponse();
+  return { code: asString(issue.code), recheckAllowed: issue.recheck_allowed };
+}
+
+function currentRecheck(value: unknown) {
+  if (value == null) return value;
+  const receipt = asRecord(value);
+  return {
+    jobId: asString(receipt.job_id),
+    analysisId: asString(receipt.analysis_id),
+  };
+}
+
 function projectSource(value: unknown): ProjectSource {
   const body = asRecord(value);
   return {
     ...parseProjectSourceMetrics(body),
     listUrl: asString(body.list_url),
+    currentIssue: currentIssue(body.current_issue),
+    currentRecheck: currentRecheck(body.current_recheck),
   };
 }
 
