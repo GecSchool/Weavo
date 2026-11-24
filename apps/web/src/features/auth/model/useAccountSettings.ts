@@ -5,11 +5,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "@/shared/types/ApiError";
-import { useWebRuntime } from "./AuthProvider";
-import { accountKey, useCurrentAccount } from "./useCurrentAccount";
+import { useAuthRuntime } from "./AuthProvider";
+import { accountKey } from "./accountQueries";
+import { useCurrentAccount } from "./useCurrentAccount";
 
 export function useAccountSettings() {
-  const { account, session } = useWebRuntime();
+  const { account, session } = useAuthRuntime();
   const queryClient = useQueryClient();
   const router = useRouter();
   const [draft, setDraft] = useState<string>();

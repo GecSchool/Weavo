@@ -5,7 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { ApiError } from "@/shared/types/ApiError";
 import type { VerificationPurpose } from "../types/account";
-import { useWebRuntime } from "./AuthProvider";
+import { useAuthRuntime } from "./AuthProvider";
 
 type Step = "email" | "code" | "password" | "complete";
 type Field = "email" | "code" | "password" | "confirmation";
@@ -27,7 +27,7 @@ function codeConfirmationWasRejected(error: unknown) {
 }
 
 export function useVerification(purpose: VerificationPurpose) {
-  const { account, session } = useWebRuntime();
+  const { account, session } = useAuthRuntime();
   const [values, setValues] = useState(emptyValues);
   const [proof, setProof] = useState("");
   const [step, setStep] = useState<Step>("email");

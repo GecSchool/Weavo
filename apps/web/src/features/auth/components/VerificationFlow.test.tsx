@@ -13,7 +13,7 @@ const { sendCode, confirmCode, submitPassword, forget } = vi.hoisted(() => ({
 }));
 
 vi.mock("../model/AuthProvider", () => ({
-  useWebRuntime: () => ({
+  useAuthRuntime: () => ({
     account: { sendCode, confirmCode, submitPassword },
     session: { forget },
   }),
