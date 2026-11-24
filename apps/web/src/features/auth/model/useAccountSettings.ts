@@ -47,7 +47,9 @@ export function useAccountSettings() {
   const busy = save.isPending || logout.isPending || withdraw.isPending;
 
   const unsaved = useUnsavedChanges(
-    withdrawal === "idle" && !!profile.data && normalized !== profile.data.name,
+    withdrawal === "idle" &&
+      !!profile.data &&
+      (normalized !== profile.data.name || save.isPending),
   );
 
   return {
