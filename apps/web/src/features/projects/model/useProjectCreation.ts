@@ -1,10 +1,9 @@
 "use client";
 
+import { useProjectService } from "./projectServices";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { useWebRuntime } from "@/features/auth/model/AuthProvider";
-import { createProjectService } from "../services/projectService";
 import type { NewProject } from "../types/projectApi";
 import {
   creationStorage,
@@ -15,7 +14,8 @@ import {
   writeCreationAttempt,
   type CreationAttempt,
 } from "./projectCreation";
-import { analysisHref, projectsKey } from "./useProjects";
+import { analysisHref } from "./projectLinks";
+import { projectsKey } from "./projectQueries";
 
 const empty: NewProject = {
   name: "",
@@ -53,8 +53,7 @@ function validate(input: NewProject): FieldErrors {
 }
 
 export function useProjectCreation(userId: string) {
-  const { clients } = useWebRuntime();
-  const service = createProjectService(clients.control);
+  const service = useProjectService();
   const queryClient = useQueryClient();
   const router = useRouter();
   const [attempt, setAttempt] = useState(() =>

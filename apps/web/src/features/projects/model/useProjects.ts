@@ -1,12 +1,11 @@
 "use client";
 
+import { useProjectService } from "./projectServices";
 import { analysisHref } from "./projectLinks";
 import { projectListRow } from "./projectListState";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useWebRuntime } from "@/features/auth/model/AuthProvider";
 import { ApiError } from "@/shared/types/ApiError";
-import { createProjectService } from "../services/projectService";
 import type { ProjectService } from "../types/projectApi";
 import {
   creationStorage,
@@ -15,7 +14,7 @@ import {
   writeCreationAttempt,
 } from "./projectCreation";
 
-export const projectsKey = ["projects"] as const;
+import { projectListOptions, projectsKey } from "./projectQueries";
 
 export { analysisHref } from "./projectLinks";
 
@@ -44,24 +43,9 @@ export function useInitialAnalysisStart(
 }
 
 export function useProjects(userId?: string) {
-  const { clients } = useWebRuntime();
-  const service = createProjectService(clients.control);
+  const service = useProjectService();
   const launch = useInitialAnalysisStart(service, userId);
-  const projects = useQuery({
-    queryKey: projectsKey,
-    queryFn: ({ signal }) => service.list(signal),
-    refetchInterval: ({ state }) =>
-      state.status !== "error" &&
-      state.data?.some(
-        (item) =>
-          item.status === "DELETING" ||
-          (item.kind === "available" &&
-            (!!item.currentJobId ||
-              (item.status === "ANALYZING" && !!item.currentAnalysisId))),
-      )
-        ? 5_000
-        : false,
-  });
+  const projects = useQuery(projectListOptions(service));
   const accessDenied =
     projects.error instanceof ApiError &&
     (projects.error.status === 401 || projects.error.status === 403);

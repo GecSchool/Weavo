@@ -1,7 +1,7 @@
+import { useProjectService } from "./projectServices";
 import { ApiError } from "@/shared/types/ApiError";
 import { useQuery, type Query } from "@tanstack/react-query";
-import { useWebRuntime } from "@/features/auth/model/AuthProvider";
-import { createProjectService } from "../services/projectService";
+import { projectDetailsOptions, type projectDetailKey } from "./projectQueries";
 import type { ProjectDetails } from "../types/projectApi";
 
 export function useProjectDetails(
@@ -11,15 +11,13 @@ export function useProjectDetails(
       ProjectDetails,
       Error,
       ProjectDetails,
-      readonly ["projects", string, "detail"]
+      ReturnType<typeof projectDetailKey>
     >,
   ) => number | false,
 ) {
-  const { clients } = useWebRuntime();
-  const service = createProjectService(clients.control);
+  const service = useProjectService();
   return useQuery({
-    queryKey: ["projects", projectId, "detail"] as const,
-    queryFn: ({ signal }) => service.get(projectId, signal),
+    ...projectDetailsOptions(service, projectId),
     refetchInterval,
   });
 }
