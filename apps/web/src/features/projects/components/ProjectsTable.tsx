@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Button, buttonClasses } from "@/shared/components/ui/Button";
 import { Table } from "@/shared/components/ui/Table";
+import { ProjectLinkProgress } from "./ProjectLinkProgress";
 import type { ProjectListRow } from "../model/projectListState";
 
 const statusLabels: Record<string, string> = {
@@ -149,6 +150,7 @@ export function ProjectsTable({
                   }
                 >
                   {action.label}
+                  <ProjectLinkProgress />
                 </Link>
               ) : action?.kind === "start" ? (
                 <Button
