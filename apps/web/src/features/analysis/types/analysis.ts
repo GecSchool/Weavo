@@ -152,6 +152,10 @@ export type AnalysisDraftService = {
     revision: number,
     changes: CandidateChanges,
   ) => Promise<{ revision: number; validation: "PASSED" | "PENDING" }>;
+  changeSource: (
+    revision: number,
+    change: SourceChange,
+  ) => Promise<SourceChangeReceipt>;
 
   approve: (revision: number) => Promise<string>;
   retry: (sourceId: string) => Promise<string>;

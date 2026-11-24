@@ -16,7 +16,11 @@ import {
   publishedSamplesOptions,
 } from "./analysisQueries";
 import { useAnalysisServices } from "./analysisServices";
-import type { CandidateChanges, CandidateIssue } from "../types/analysis";
+import type {
+  CandidateChanges,
+  CandidateIssue,
+  SourceChange,
+} from "../types/analysis";
 import { useDraftReceipt } from "./useDraftReceipt";
 
 export const reviewSteps = [
@@ -66,6 +70,7 @@ export function useAnalysisReview(
   const queryClient = useQueryClient();
   const service = services.draft(projectId, analysisId);
   const draftOptions = analysisDraftOptions(service, projectId, analysisId);
+
   const [step, setStep] = useState(0);
   const draftReceipt = useDraftReceipt(userId, projectId, analysisId);
   const { receipt, update, ready: receiptReady } = draftReceipt;
@@ -152,6 +157,46 @@ export function useAnalysisReview(
       refreshConflict(error, revision);
     },
   });
+  const changeSource = useMutation({
+    mutationFn: ({
+      revision,
+      change,
+    }: {
+      revision: number;
+      change: SourceChange;
+    }) => service.changeSource(revision, change),
+    onSuccess: (receipt) => {
+      if (receipt.kind === "add") {
+        trackJob(receipt.sourceId, receipt.jobId, {
+          addition: receipt.revision,
+        });
+        setNotice("Source added to the draft. Waiting for analysis.");
+      } else {
+        update((previous) => ({
+          ...previous,
+          minRevision: Math.max(previous.minRevision, receipt.revision),
+          removals: [...new Set([...previous.removals, receipt.sourceId])],
+        }));
+        setNotice(
+          "Source removal added to the draft. Published data is unchanged.",
+        );
+      }
+      refreshProject();
+    },
+    onError: (error, { revision }) => {
+      if (error instanceof ApiError && error.code === "REVISION_CONFLICT") {
+        refreshConflict(error, revision);
+        setNotice(
+          "The draft changed. Review the latest revision and submit the source change again.",
+        );
+      } else {
+        setNotice(
+          "The source change could not be confirmed. Check the draft before trying again.",
+        );
+      }
+      refreshProject();
+    },
+  });
   const retry = useMutation({
     mutationFn: ({ sourceId }: { sourceId: string; revision: number }) =>
       service.retry(sourceId),
@@ -210,6 +255,7 @@ export function useAnalysisReview(
     retries,
     save,
     issues: candidateIssues(save.error),
+    changeSource,
     addedSourceIds,
     requestedRemovals,
     retry,
@@ -217,12 +263,17 @@ export function useAnalysisReview(
     cancel,
     busy:
       save.isPending ||
+      changeSource.isPending ||
       retry.isPending ||
       approve.isPending ||
       cancel.isPending,
     retryRunning: sourceJobs.length > 0,
     draftCurrent: revisionIsCurrent,
     hasError:
-      save.isError || retry.isError || approve.isError || cancel.isError,
+      save.isError ||
+      changeSource.isError ||
+      retry.isError ||
+      approve.isError ||
+      cancel.isError,
   };
 }

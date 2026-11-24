@@ -16,6 +16,7 @@ import { CommonFieldsSection } from "./CommonFieldsSection";
 import { SamplesSection } from "./SamplesSection";
 import { SourcesSection } from "./SourcesSection";
 import { CandidateIssueList } from "./CandidateIssueList";
+import { SourceDraftChanges } from "./SourceDraftChanges";
 import { muted, titleClass } from "./reviewStyles";
 
 import type { ReactNode } from "react";
@@ -25,13 +26,19 @@ import { AnalysisConfirmationDialog } from "./AnalysisConfirmationDialog";
 export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
   const {
     projectId,
+    manageSources,
+    selectedSource,
     viewer,
     review,
     editor,
     closeEditor,
     confirmation,
+    sourceUrl,
+    setSourceUrl,
+    unsaved,
     selectStep,
     snapshot,
+    project,
     name,
     candidate,
     refreshUnavailable,
@@ -49,6 +56,8 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
     addField,
     editField,
     retrySource,
+    changeSource,
+    canChangeSources,
     retryAccount,
     retryProject,
     retrySchema,
@@ -94,6 +103,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       name={name}
       section="Collection settings"
       viewer={viewer.data?.name}
+      onNavigate={unsaved.onNavigate}
     >
       <div className="grid max-w-workspace-content gap-8">
         {!editor && !confirmation && refreshNotices}
@@ -186,6 +196,23 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             removalIds={impactSourceIds}
             onRetry={retrySource}
             onSave={save}
+          />
+        )}
+        {manageSources && review.step === 0 && project && candidate && (
+          <SourceDraftChanges
+            sources={sources}
+            selectedSource={selectedSource}
+            input={sourceUrl}
+            setInput={setSourceUrl}
+            excluded={candidate.excluded_project_source_ids}
+            removed={review.requestedRemovals}
+            revision={snapshot.candidate_revision}
+            requestError={
+              review.changeSource.isError ? review.notice : undefined
+            }
+            requestPending={review.changeSource.isPending}
+            disabled={!canChangeSources}
+            onChange={changeSource}
           />
         )}
         {candidate && review.step === 1 && (

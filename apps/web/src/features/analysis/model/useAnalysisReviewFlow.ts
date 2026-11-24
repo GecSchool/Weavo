@@ -1,20 +1,29 @@
 import { isTransientReadError } from "@/shared/model/apiFailure";
 import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
 import { dashboardHref } from "@/features/projects/model/projectLinks";
+import { useUnsavedChanges } from "@/shared/model/useUnsavedChanges";
 import { useState } from "react";
 import { validationMatches } from "../model/analysisRules";
 import { useAnalysisReview } from "../model/useAnalysisReview";
-import type { AnalysisField, CandidateChanges } from "../types/analysis";
+import type {
+  AnalysisField,
+  CandidateChanges,
+  SourceChange,
+} from "../types/analysis";
 import { type EditorSelection } from "../types/analysisEditor";
 
 export type AnalysisReviewProps = {
   projectId: string;
   analysisId: string;
+  manageSources?: boolean;
+  selectedSource?: string;
 };
 
 export function useAnalysisReviewFlow({
   projectId,
   analysisId,
+  manageSources = false,
+  selectedSource,
 }: AnalysisReviewProps) {
   const viewer = useCurrentAccount();
   const review = useAnalysisReview(projectId, analysisId, viewer.data?.userId);
@@ -23,7 +32,13 @@ export function useAnalysisReviewFlow({
     action: "approve" | "cancel";
     revision: number;
   }>();
-  const selectStep = review.setStep;
+  const [sourceUrl, setSourceUrl] = useState("");
+  const unsaved = useUnsavedChanges(!!sourceUrl);
+  function selectStep(step: number) {
+    if (step === review.step || !unsaved.confirmNavigation()) return;
+    setSourceUrl("");
+    review.setStep(step);
+  }
   const snapshot = review.analysis.data;
   const project = review.project.data;
   const projectUrl = dashboardHref(projectId);
@@ -50,11 +65,12 @@ export function useAnalysisReviewFlow({
   const revisionChanged =
     confirmation !== undefined &&
     confirmation.revision !== snapshot?.candidate_revision;
-  const unclassifiedExclusions = active
-    ? (candidate?.excluded_project_source_ids ?? []).filter(
-        (id) => !review.addedSourceIds.includes(id),
-      )
-    : [];
+  const unclassifiedExclusions =
+    active || manageSources
+      ? (candidate?.excluded_project_source_ids ?? []).filter(
+          (id) => !review.addedSourceIds.includes(id),
+        )
+      : [];
   const impactSourceIds = [
     ...new Set([...review.requestedRemovals, ...unclassifiedExclusions]),
   ];
@@ -153,8 +169,19 @@ export function useAnalysisReviewFlow({
       review.retry.mutate({ sourceId, revision: snapshot.candidate_revision });
   }
 
+  function changeSource(change: SourceChange, afterSave: () => void) {
+    if (snapshot) {
+      review.changeSource.mutate(
+        { change, revision: snapshot.candidate_revision },
+        { onSuccess: afterSave },
+      );
+    }
+  }
+
   return {
     projectId,
+    manageSources,
+    selectedSource,
     viewer,
     review,
     editor,
@@ -164,6 +191,9 @@ export function useAnalysisReviewFlow({
     confirmationBlocked,
     commitConfirmation,
     beginConfirmation,
+    sourceUrl,
+    setSourceUrl,
+    unsaved,
     selectStep,
     snapshot,
     project,
@@ -188,6 +218,12 @@ export function useAnalysisReviewFlow({
     addField,
     editField,
     retrySource,
+    changeSource,
+    canChangeSources:
+      !editBlocked &&
+      !review.retryRunning &&
+      !pending &&
+      snapshot?.status === "READY",
     retryAccount: () => void viewer.refetch(),
     retryProject: () => void review.project.refetch(),
     retrySchema: () => void review.schema.refetch(),

@@ -5,13 +5,21 @@ import { muted } from "@/features/analysis/components/reviewStyles";
 
 export default async function ProjectAnalysisPage({
   params,
+  searchParams,
 }: PageProps<"/projects/[projectId]/analyses/[analysisId]">) {
-  const { projectId, analysisId } = await params;
+  const [{ projectId, analysisId }, query] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   return (
     <AnalysisReview
       key={`${projectId}:${analysisId}`}
       projectId={projectId}
       analysisId={analysisId}
+      manageSources={query.manage === "sources"}
+      selectedSource={
+        typeof query.source === "string" ? query.source : undefined
+      }
     >
       <AnalysisReviewStatus />
       <AnalysisDraftReview>
