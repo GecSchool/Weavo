@@ -92,41 +92,36 @@ export function createApiClient(
   return client;
 }
 
-export function createWeavoClients(
-  configure?: (
-    client: AxiosInstance,
-    service: "auth" | "control" | "data",
-  ) => void,
-) {
-  const local = process.env.NODE_ENV === "development";
+export type ApiService = "auth" | "control" | "data";
 
+export function resolveApiOrigins(): Record<ApiService, string> {
+  const local = process.env.NODE_ENV === "development";
   return {
-    auth: createApiClient(
-      {
-        baseURL:
-          process.env.NEXT_PUBLIC_AUTH_API_URL ??
-          (local ? "http://localhost:8081" : ""),
-        withCredentials: true,
-      },
-      (client) => configure?.(client, "auth"),
-    ),
-    control: createApiClient(
-      {
-        baseURL:
-          process.env.NEXT_PUBLIC_CONTROL_API_URL ??
-          (local ? "http://localhost:8082" : ""),
-      },
-      (client) => configure?.(client, "control"),
-    ),
-    data: createApiClient(
-      {
-        baseURL:
-          process.env.NEXT_PUBLIC_DATA_API_URL ??
-          (local ? "http://localhost:8083" : ""),
-      },
-      (client) => configure?.(client, "data"),
-    ),
+    auth:
+      process.env.NEXT_PUBLIC_AUTH_API_URL ??
+      (local ? "http://localhost:8081" : ""),
+    control:
+      process.env.NEXT_PUBLIC_CONTROL_API_URL ??
+      (local ? "http://localhost:8082" : ""),
+    data:
+      process.env.NEXT_PUBLIC_DATA_API_URL ??
+      (local ? "http://localhost:8083" : ""),
   };
 }
 
-export type WeavoClients = ReturnType<typeof createWeavoClients>;
+export function createWeavoClients(
+  configure?: (client: AxiosInstance, service: ApiService) => void,
+  origins = resolveApiOrigins(),
+) {
+  function create(service: ApiService) {
+    return createApiClient(
+      { baseURL: origins[service], withCredentials: service === "auth" },
+      (client) => configure?.(client, service),
+    );
+  }
+  return {
+    auth: create("auth"),
+    control: create("control"),
+    data: create("data"),
+  };
+}
