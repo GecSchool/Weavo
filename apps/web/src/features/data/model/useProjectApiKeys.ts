@@ -1,9 +1,14 @@
 "use client";
 
+import {
+  isCanceledRequest,
+  isHttpStatus,
+  isRejectedRequest,
+} from "@/shared/model/apiFailure";
 import { apiKeyListOptions, projectApiKeysKey } from "./apiKeyQueries";
 import { useDataServices } from "./dataServices";
 
-import { useProjectDetails } from "@/features/projects/model/useProjectDetails";
+import { useProjectPageContext } from "@/features/projects/model/projectPageContext";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/types/ApiError";
@@ -12,13 +17,7 @@ import type { ProjectApiKey } from "../types/apiKeys";
 type RevocationResult = "revoked" | "listed" | "absent" | "unconfirmed";
 
 function mayHaveApplied(error: unknown) {
-  return (
-    !(error instanceof ApiError) ||
-    (error.kind !== "canceled" &&
-      (error.status === undefined ||
-        error.status === 408 ||
-        error.status >= 500))
-  );
+  return !isCanceledRequest(error) && !isRejectedRequest(error);
 }
 
 export function useProjectApiKeyList(projectId: string, enabled: boolean) {
@@ -30,19 +29,19 @@ export function useProjectApiKeyList(projectId: string, enabled: boolean) {
   });
 }
 
-export function useProjectApiKeyActions(
+function useProjectApiKeyActions(
   projectId: string,
   refreshKeys: () => Promise<ProjectApiKey[] | undefined>,
+  revealSecret: (secret: string) => void,
 ) {
   const { keys } = useDataServices();
   const service = keys(projectId);
   const query = useQueryClient();
   const key = projectApiKeysKey(projectId);
-  const [secret, setSecret] = useState<string>();
   const create = useMutation({
     mutationFn: async (name: string) => {
       const result = await service.create(name);
-      setSecret(result.secret);
+      revealSecret(result.secret);
       return result.id;
     },
     onSettled: (_, error) =>
@@ -76,7 +75,7 @@ export function useProjectApiKeyActions(
         if (!data) return "unconfirmed";
         return data.some((entry) => entry.id === id) ? "listed" : "absent";
       } catch (error) {
-        if (error instanceof ApiError && error.kind === "canceled") throw error;
+        if (isCanceledRequest(error)) throw error;
         return "unconfirmed";
       }
     },
@@ -94,25 +93,18 @@ export function useProjectApiKeyActions(
     create,
     createUnconfirmed: create.isError && mayHaveApplied(create.error),
     revoke,
-    secret,
-    discardSecret: () => setSecret(undefined),
   };
 }
 
-function keyAccessLost(error: unknown) {
-  return (
-    error instanceof ApiError &&
-    (error.status === 401 || error.status === 403 || error.status === 404)
-  );
-}
-
 export function useProjectApiKeyAccess(projectId: string) {
-  const project = useProjectDetails(projectId);
+  const { project } = useProjectPageContext();
   const keys = useProjectApiKeyList(projectId, project.isSuccess);
   return {
     keys,
     visible: project.isSuccess,
-    blocked: keyAccessLost(project.error) || keyAccessLost(keys.error),
+    blocked:
+      isHttpStatus(project.error, 401, 403, 404) ||
+      isHttpStatus(keys.error, 401, 403, 404),
   };
 }
 
@@ -120,10 +112,15 @@ export function useProjectApiKeyManagement(
   projectId: string,
   keys: ReturnType<typeof useProjectApiKeyList>,
 ) {
-  const api = useProjectApiKeyActions(projectId, async () => {
-    const { data } = await keys.refetch({ throwOnError: true });
-    return data;
-  });
+  const [secret, setSecret] = useState<string>();
+  const api = useProjectApiKeyActions(
+    projectId,
+    async () => {
+      const { data } = await keys.refetch({ throwOnError: true });
+      return data;
+    },
+    setSecret,
+  );
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ProjectApiKey>();
   const [keyNotice, setKeyNotice] = useState("");
@@ -134,7 +131,7 @@ export function useProjectApiKeyManagement(
   };
   const closeCreate = () => {
     setCreating(false);
-    api.discardSecret();
+    setSecret(undefined);
   };
   const openRevoke = (key: ProjectApiKey) => {
     if (!revocationUnconfirmed || api.revoke.variables?.id !== key.id)
@@ -178,7 +175,7 @@ export function useProjectApiKeyManagement(
     closeCreate,
     openRevoke,
     closeRevoke: () => setRevoking(undefined),
-    secret: api.secret,
+    secret,
     createKey: (name: string) => api.create.mutate(name),
     createPending: api.create.isPending,
     createFailed: api.create.isError,

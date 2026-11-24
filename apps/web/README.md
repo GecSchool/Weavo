@@ -13,17 +13,11 @@ npm run build
 
 기본 주소는 http://localhost:3000 이며 `/example`에서 프로젝트 목록 예시를 볼 수 있습니다. 이 화면은 고정 샘플을 조회하며 실제 API와 연결되지 않습니다.
 
-## API 연결 환경
+## API connection
 
-개발 서버의 기본 API 주소는 Auth `http://localhost:8081`, Control `http://localhost:8082`, Data `http://localhost:8083`입니다. 개발 환경은 `.env.local`에서, 운영 환경은 빌드 시 아래 공개 환경 변수로 지정할 수 있습니다.
+During development, use the Next.js origin (http://localhost:3000 by default) for all API requests. Next.js proxies `/auth/v1/*`, `/control/v1/*`, and `/api/projects/*` to the local Spring services on ports 8081, 8082, and 8083. Start the services required by the screen you are testing.
 
-```dotenv
-NEXT_PUBLIC_AUTH_API_URL=http://localhost:8081
-NEXT_PUBLIC_CONTROL_API_URL=http://localhost:8082
-NEXT_PUBLIC_DATA_API_URL=http://localhost:8083
-```
-
-운영에서 주소를 비워 두는 경우 웹과 같은 origin에서 각 API 경로를 제공해야 합니다. 서비스 origin이 분리되어 있으면 백엔드가 웹 origin의 CORS 요청을 허용해야 하며, Auth 요청에는 쿠키 자격 증명이 포함됩니다. 제품 화면의 실제 동작을 확인하려면 해당 브랜치 또는 배포 서버가 Auth·Control·Data의 공개 HTTP 경로를 제공해야 합니다. 프론트 테스트는 해당 HTTP 계약을 구현한 테스트 대역을 사용할 수 있습니다.
+For a production build, set `NEXT_PUBLIC_API_BASE_URL` to the HTTPS origin of the ALB. The ALB forwards requests by path. If the web origin differs, the API must allow that origin and permit credentialed Auth requests.
 
 ## 제품 라우트
 
@@ -84,11 +78,11 @@ src/
 - 예시의 `services`는 샘플 데이터만 반환합니다. 실제 API를 연결할 때 HTTP 상태·응답 형태 검증과 로딩·빈 결과·오류 처리를 구현합니다.
 - 컴포넌트 파일과 타입은 PascalCase, 함수와 변수는 camelCase, 테스트 파일은 `대상명.test.tsx`를 사용합니다. 스타일은 Tailwind CSS 유틸리티와 전역 토큰을 사용합니다. 기존 화면의 브라우저 기본 스타일을 유지하기 위해 Tailwind Preflight는 사용하지 않습니다.
 
-## API 의존성
+## API dependencies
 
-`app/AppProviders.tsx`에서 웹 앱 인스턴스마다 Auth·Control·Data용 Axios 인스턴스를 각각 생성하고, 인증 인터셉터와 도메인 서비스 구현을 연결합니다. 인증 상태와 Query 캐시는 앱 인스턴스에 귀속됩니다.
+The app assembles one Axios client, the authentication session, and the domain services in `app/AppProviders.tsx`. Feature models depend on service contracts. The shared provider can receive test doubles.
 
-도메인 훅은 `types`의 서비스 계약을 `model`의 Provider를 통해 받습니다. `services`가 HTTP 요청과 응답 변환을 맡고, `model`의 쿼리 옵션과 훅이 캐시 키, 조회 조건, Mutation 후 갱신을 관리합니다. 테스트에서는 같은 서비스 계약의 대역을 연결할 수 있습니다.
+Services issue HTTP requests and validate responses. Query keys, mutation cache rules, and feature hooks live in `model`.
 
 ## 예시 흐름
 

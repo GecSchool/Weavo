@@ -1,14 +1,17 @@
 "use client";
 
+import { useWebServices } from "@/features/webServices";
 import type { ProjectKeyService } from "../types/apiKeys";
-import { createServiceContext } from "@/shared/model/createServiceContext";
 import type { RecordService } from "../types/records";
 
-export const { Provider: DataServicesProvider, useService: useDataServices } =
-  createServiceContext<DataServices>("DataServices");
-
 export type DataServices = {
+  records: (projectId: string, version: number) => RecordService;
   keys: (projectId: string) => ProjectKeyService;
   origin: string;
-  records: (projectId: string, version: number) => RecordService;
 };
+
+export function useDataServices() {
+  const { data } = useWebServices();
+  if (!data) throw new Error("Data service is required.");
+  return data;
+}

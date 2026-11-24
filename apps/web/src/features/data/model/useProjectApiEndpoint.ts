@@ -1,10 +1,13 @@
 import { useDataServices } from "./dataServices";
-import { useProjectDataset } from "./useProjectRecords";
+import { useProjectDataset } from "./useProjectDataset";
 
 export function useProjectApiEndpoint(projectId: string) {
   const result = useProjectDataset(projectId);
   const { project } = result;
-  const { origin: base } = useDataServices();
+  const { origin } = useDataServices();
+  const base =
+    origin ||
+    (typeof window === "undefined" ? undefined : window.location.origin);
   const changing =
     !!project.data?.currentAnalysisId ||
     (!!project.data &&

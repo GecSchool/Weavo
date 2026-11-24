@@ -1,5 +1,6 @@
 "use client";
 
+import { createApiKeyService } from "@/features/data/services/apiKeyService";
 import { createRecordService } from "@/features/data/services/recordService";
 import type { DataServices } from "@/features/data/model/dataServices";
 import { createCollectionService } from "@/features/projects/services/collectionService";
@@ -9,7 +10,7 @@ import {
   loadPublishedSamples,
 } from "@/features/analysis/services/analysisService";
 import type { AnalysisServices } from "@/features/analysis/types/analysis";
-import { WebServicesProvider } from "@/features/webServices";
+import { WebServicesProvider, type WebServices } from "@/features/webServices";
 import { createProjectService } from "@/features/projects/services/projectService";
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -38,6 +39,8 @@ function AppServices({ children }: { children: ReactNode }) {
     return {
       services: {
         data: {
+          keys: (projectId) => createApiKeyService(client, projectId),
+          origin: client.defaults.baseURL ?? "",
           records: (projectId, version) =>
             createRecordService(client, projectId, version),
         } satisfies DataServices,
@@ -51,7 +54,7 @@ function AppServices({ children }: { children: ReactNode }) {
             loadPublishedSamples(client, projectId, version, signal),
         } satisfies AnalysisServices,
         projects: createProjectService(client),
-      },
+      } satisfies WebServices,
       auth: { session, account: createAccountService(client) },
     };
   });
