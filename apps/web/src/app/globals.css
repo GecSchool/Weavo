@@ -44,11 +44,46 @@
   --color-black-6: #0001;
   --color-black-13: #0002;
   --color-black-20: #0003;
+  --color-dialog-scrim: rgb(0 0 0 / 32%);
   --color-black-53: #0008;
   --color-showcase-shadow: #222a3508;
   /* Figma spacing/1, /2, /3, /4, /6 and /8. */
   --spacing: 4px;
   --spacing-brand: 9px;
+  /* Figma: Weavo / Template / Authentication shell (25:83). */
+  --spacing-auth-brand: 7.65px;
+  --spacing-auth-brand-mark: 20.4px;
+  --spacing-auth-brand-x: 64px;
+  --spacing-auth-brand-y: 48px;
+  --spacing-auth-invalid-gap: 40px;
+  --spacing-auth-back: 48px;
+  --spacing-auth-code-cell: 60px;
+  --container-auth-code: 376px;
+  /* Figma: Weavo / Project workspace and Account settings (125:5071). */
+  --spacing-workspace-sidebar: 240px;
+  --spacing-workspace-header: 72px;
+  --spacing-workspace-inset: 64px;
+  /* Figma: Dashboard application content (125:3195). */
+  --spacing-workspace-content: 1000px;
+  /* Figma: Data record details (125:3348). */
+  --spacing-record-drawer: 400px;
+  /* Figma: Collection rule settings drawer (140:2150). */
+  --spacing-rule-drawer: 448px;
+  --container-profile-name: 640px;
+  /* Figma: Projects list (125:2740) and Create project (125:2779). */
+  --container-project-list: 1000px;
+  --spacing-project-list-heading: 90px;
+  --spacing-project-list-row: 97px;
+  --spacing-project-list-empty: 300px;
+  --container-project-create: 640px;
+  --spacing-project-purpose: 112px;
+  --spacing-project-source-area: 190px;
+  --spacing-project-notice-area: 64px;
+  --spacing-auth-top: clamp(112px, 22.222dvh, 200px);
+  --container-auth-form: 440px;
+  --text-auth-brand: 20.4px;
+  --text-auth-heading: 28px;
+  --leading-auth-heading: 36px;
   --spacing-1: 4px;
   --spacing-2: 8px;
   --spacing-3: 12px;
@@ -122,6 +157,7 @@
   --shadow-ui-input: 0 1px 3px var(--color-black-6);
   --shadow-ui-popover: 0 4px 12px var(--color-black-13);
   --shadow-ui-dialog: 0 12px 30px var(--color-black-20);
+  --shadow-ui-drawer: -5px 0 18px rgb(0 0 0 / 12%);
   --shadow-showcase-panel: 0 2px 8px var(--color-showcase-shadow);
   --size-showcase-header-height: 68px;
   --size-showcase-content-width: 1180px;
@@ -206,6 +242,9 @@
 
 * {
   box-sizing: border-box;
+}
+html:has(dialog[data-placement="drawer"][open]) {
+  overflow: hidden;
 }
 body {
   margin: 0;

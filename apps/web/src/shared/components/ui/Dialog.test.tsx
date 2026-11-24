@@ -1,15 +1,16 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AlertDialog } from "./index";
 
 describe("Dialog", () => {
-  it("확인 대화상자는 취소 요청을 부모에 전달한다", () => {
+  const close = vi.fn(function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+  });
+  beforeEach(() => {
+    close.mockClear();
     const showModal = vi.fn(function (this: HTMLDialogElement) {
       this.setAttribute("open", "");
-    });
-    const close = vi.fn(function (this: HTMLDialogElement) {
-      this.removeAttribute("open");
     });
     Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
       configurable: true,
@@ -19,6 +20,13 @@ describe("Dialog", () => {
       configurable: true,
       value: close,
     });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  });
+
+  it("확인 대화상자는 취소 요청을 부모에 전달한다", () => {
     function Example() {
       const [open, setOpen] = useState(true);
       return (
@@ -38,7 +46,28 @@ describe("Dialog", () => {
       new Event("cancel", { bubbles: false, cancelable: true }),
     );
     expect(close).toHaveBeenCalled();
-    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
-    Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  });
+
+  it("이미 다시 열린 대화상자는 늦게 도착한 닫힘 이벤트를 무시한다", () => {
+    const onOpenChange = vi.fn();
+    const dialogElement = (open: boolean) => (
+      <AlertDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title="삭제할까요?"
+      />
+    );
+    const { rerender } = render(dialogElement(true));
+    const dialog = screen.getByRole("alertdialog");
+    rerender(dialogElement(false));
+    rerender(dialogElement(true));
+
+    fireEvent(dialog, new Event("close"));
+    expect(dialog).toHaveAttribute("open");
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    dialog.removeAttribute("open");
+    fireEvent(dialog, new Event("close"));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

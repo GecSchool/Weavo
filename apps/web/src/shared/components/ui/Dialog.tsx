@@ -1,18 +1,24 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { Button } from "./Button";
-import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
+import { classes } from "./classNames";
 
 const styles = {
   dialog:
-    "fixed [width:min(var(--size-dialog-max-width),_calc(100%_-_var(--size-dialog-viewport-inset)))] [max-height:calc(100%_-_var(--size-dialog-viewport-inset))] m-auto p-6 [border:var(--border-width-ui)_solid_var(--color-border)] rounded-md bg-background text-foreground [box-shadow:var(--shadow-ui-dialog)] backdrop:bg-black-53 [min-height:var(--size-dialog-min-height)] [&[open]]:flex [&[open]]:flex-col font-ui",
+    "fixed bg-background text-foreground [&[open]]:flex [&[open]]:flex-col font-ui",
+  centered:
+    "[width:min(var(--size-dialog-max-width),_calc(100%_-_var(--size-dialog-viewport-inset)))] [max-height:calc(100%_-_var(--size-dialog-viewport-inset))] m-auto p-6 [border:var(--border-width-ui)_solid_var(--color-border)] rounded-md [box-shadow:var(--shadow-ui-dialog)] backdrop:bg-black-53 [min-height:var(--size-dialog-min-height)]",
+  drawer:
+    "inset-y-0 right-0 left-auto m-0 box-border h-dvh max-h-dvh w-rule-drawer max-w-full overflow-y-auto overscroll-contain border-0 border-l border-solid border-border p-6 shadow-ui-drawer backdrop:bg-transparent sm:p-8",
   dialogTitle:
     "mt-0 mr-8 mb-0 ml-0 text-[length:var(--text-title-lg)] [line-height:var(--leading-title-lg)] font-semibold",
   dialogDescription:
     "mt-3 mx-0 mb-0 text-muted-foreground text-[length:var(--text-body-sm)] [line-height:var(--leading-body-sm)]",
   close: "absolute top-3 right-3 text-[length:var(--text-showcase-icon)]",
+  drawerClose: "absolute top-6 right-6 sm:top-8 sm:right-8",
   actions: "flex flex-wrap justify-end gap-2 mt-auto pt-8",
+  flat: "backdrop:bg-dialog-scrim [box-shadow:none]",
 };
 
 type DialogProps = {
@@ -23,6 +29,9 @@ type DialogProps = {
   children?: ReactNode;
   actions?: ReactNode;
   kind?: "dialog" | "alertdialog";
+  placement?: "centered" | "drawer";
+  appearance?: "default" | "flat";
+  className?: string;
 };
 export function Dialog({
   open,
@@ -32,6 +41,9 @@ export function Dialog({
   children,
   actions,
   kind = "dialog",
+  placement = "centered",
+  appearance = "default",
+  className,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -46,18 +58,31 @@ export function Dialog({
     <dialog
       ref={ref}
       role={kind}
+      data-placement={placement === "drawer" ? placement : undefined}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      className={styles.dialog}
+      className={classes(
+        styles.dialog,
+        styles[placement],
+        appearance === "flat" && styles.flat,
+        className,
+      )}
       onCancel={(event) => {
         event.preventDefault();
         onOpenChange(false);
       }}
-      onClose={() => {
-        if (open) onOpenChange(false);
+      onClose={(event) => {
+        if (open && !event.currentTarget.open) onOpenChange(false);
       }}
     >
-      <h2 id={titleId} className={styles.dialogTitle}>
+      <h2
+        id={titleId}
+        className={
+          placement === "drawer"
+            ? "my-0 mr-10 flex min-h-size-control-default items-center text-title-lg font-semibold"
+            : styles.dialogTitle
+        }
+      >
         {title}
       </h2>
       {description && (
@@ -66,15 +91,13 @@ export function Dialog({
         </p>
       )}
       {kind === "dialog" && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className={styles.close}
-          aria-label="닫기"
+        <IconButton
+          variant={placement === "drawer" ? "outline" : "ghost"}
+          className={placement === "drawer" ? styles.drawerClose : styles.close}
+          icon="close"
+          label="닫기"
           onClick={() => onOpenChange(false)}
-        >
-          <Icon name="close" />
-        </Button>
+        />
       )}
       {children}
       {actions && <div className={styles.actions}>{actions}</div>}

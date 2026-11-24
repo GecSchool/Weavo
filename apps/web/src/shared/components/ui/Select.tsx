@@ -1,7 +1,7 @@
 "use client";
 
 import * as SelectPrimitive from "@radix-ui/react-select";
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 import { overlayOffset } from "./ui-metrics";
 
@@ -56,6 +56,11 @@ export function Select({
   className,
   ...aria
 }: SelectProps) {
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  // Keep the menu in the trigger's modal top layer so its options accept input.
+  const captureTrigger = useCallback((trigger: HTMLButtonElement | null) => {
+    if (trigger) setDialog(trigger.closest("dialog"));
+  }, []);
   return (
     <SelectPrimitive.Root
       name={name}
@@ -66,6 +71,7 @@ export function Select({
       required={required}
     >
       <SelectPrimitive.Trigger
+        ref={captureTrigger}
         id={id}
         className={twMerge(
           [styles.selectTrigger, size === "sm" && styles.selectSmall, className]
@@ -79,7 +85,7 @@ export function Select({
           ⌄
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
-      <SelectPrimitive.Portal>
+      <SelectPrimitive.Portal container={dialog ?? undefined}>
         <SelectPrimitive.Content
           className={styles.selectContent}
           position="popper"
