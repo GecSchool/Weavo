@@ -5,25 +5,21 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function httpErrorBody(
-  value: unknown,
-  status: number,
-): Record<string, unknown> {
+function httpErrorBody(value: unknown): Record<string, unknown> {
   if (!isObject(value)) return {};
   if (isObject(value.error)) return value.error;
-  const { code, current_revision, errors } = value;
-  if (status === 409 && code === "REVISION_CONFLICT") {
-    return {
-      code,
-      details: Number.isSafeInteger(current_revision)
-        ? { current_revision }
+  if (typeof value.code !== "string") return {};
+  const { code, message, retryable, details, ...context } = value;
+  return {
+    code,
+    message,
+    retryable,
+    details: isObject(details)
+      ? details
+      : Object.keys(context).length
+        ? context
         : undefined,
-    };
-  }
-  if (status === 422 && code === "INVALID_CANDIDATE") {
-    return { code, details: Array.isArray(errors) ? { errors } : undefined };
-  }
-  return status === 409 && code === "NO_ACTIVE_SOURCES" ? { code } : {};
+  };
 }
 
 export function normalizeApiError(error: unknown): unknown {
@@ -33,7 +29,7 @@ export function normalizeApiError(error: unknown): unknown {
 
   if (error.response) {
     const { data, status } = error.response;
-    const body = httpErrorBody(data, status);
+    const body = httpErrorBody(data);
 
     return new ApiError({
       kind: "http",
@@ -92,36 +88,9 @@ export function createApiClient(
   return client;
 }
 
-export type ApiService = "auth" | "control" | "data";
-
-export function resolveApiOrigins(): Record<ApiService, string> {
-  const local = process.env.NODE_ENV === "development";
-  return {
-    auth:
-      process.env.NEXT_PUBLIC_AUTH_API_URL ??
-      (local ? "http://localhost:8081" : ""),
-    control:
-      process.env.NEXT_PUBLIC_CONTROL_API_URL ??
-      (local ? "http://localhost:8082" : ""),
-    data:
-      process.env.NEXT_PUBLIC_DATA_API_URL ??
-      (local ? "http://localhost:8083" : ""),
-  };
-}
-
-export function createWeavoClients(
-  configure?: (client: AxiosInstance, service: ApiService) => void,
-  origins = resolveApiOrigins(),
-) {
-  function create(service: ApiService) {
-    return createApiClient(
-      { baseURL: origins[service], withCredentials: service === "auth" },
-      (client) => configure?.(client, service),
-    );
-  }
-  return {
-    auth: create("auth"),
-    control: create("control"),
-    data: create("data"),
-  };
+export function createWeavoClient(configure?: (client: AxiosInstance) => void) {
+  return createApiClient(
+    { baseURL: process.env.NEXT_PUBLIC_API_BASE_URL ?? "" },
+    configure,
+  );
 }

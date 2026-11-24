@@ -1,6 +1,6 @@
 import { AxiosError, CanceledError } from "axios";
 import { describe, expect, it, vi } from "vitest";
-import { createApiClient, createWeavoClients } from "./apiClients";
+import { createApiClient, createWeavoClient } from "./apiClients";
 
 describe("createApiClient", () => {
   it("keeps the configured service origin and credential policy", async () => {
@@ -125,20 +125,31 @@ describe("createApiClient", () => {
   });
 });
 
-describe("createWeavoClients", () => {
-  it("limits cookie requests to Auth and applies the three public URLs", () => {
-    vi.stubEnv("NEXT_PUBLIC_AUTH_API_URL", "https://auth.example.test");
-    vi.stubEnv("NEXT_PUBLIC_CONTROL_API_URL", "https://control.example.test");
-    vi.stubEnv("NEXT_PUBLIC_DATA_API_URL", "https://data.example.test");
-
+describe("createWeavoClient", () => {
+  it("uses the same configured origin for every API path", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.test");
     try {
-      const { auth, control, data } = createWeavoClients();
-      expect(auth.defaults.baseURL).toBe("https://auth.example.test");
-      expect(control.defaults.baseURL).toBe("https://control.example.test");
-      expect(data.defaults.baseURL).toBe("https://data.example.test");
-      expect(auth.defaults.withCredentials).toBe(true);
-      expect(control.defaults.withCredentials).not.toBe(true);
-      expect(data.defaults.withCredentials).not.toBe(true);
+      const client = createWeavoClient();
+      for (const path of [
+        "/auth/v1/csrf",
+        "/control/v1/projects",
+        "/api/projects/p/keys",
+      ]) {
+        expect(client.getUri({ url: path })).toBe(
+          `https://api.example.test${path}`,
+        );
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("uses relative paths for the local proxy", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", undefined);
+    try {
+      expect(createWeavoClient().getUri({ url: "/auth/v1/csrf" })).toBe(
+        "/auth/v1/csrf",
+      );
     } finally {
       vi.unstubAllEnvs();
     }

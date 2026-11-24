@@ -13,17 +13,11 @@ npm run build
 
 기본 주소는 http://localhost:3000 이며 `/example`에서 프로젝트 목록 예시를 볼 수 있습니다. 이 화면은 고정 샘플을 조회하며 실제 API와 연결되지 않습니다.
 
-## API 연결 환경
+## API connection
 
-개발 서버의 기본 API 주소는 Auth `http://localhost:8081`, Control `http://localhost:8082`, Data `http://localhost:8083`입니다. 개발 환경은 `.env.local`에서, 운영 환경은 빌드 시 아래 공개 환경 변수로 지정할 수 있습니다.
+During development, use the Next.js origin (http://localhost:3000 by default) for all API requests. Next.js proxies `/auth/v1/*`, `/control/v1/*`, and `/api/projects/*` to the local Spring services on ports 8081, 8082, and 8083. Start the services required by the screen you are testing.
 
-```dotenv
-NEXT_PUBLIC_AUTH_API_URL=http://localhost:8081
-NEXT_PUBLIC_CONTROL_API_URL=http://localhost:8082
-NEXT_PUBLIC_DATA_API_URL=http://localhost:8083
-```
-
-운영에서 주소를 비워 두는 경우 웹과 같은 origin에서 각 API 경로를 제공해야 합니다. 서비스 origin이 분리되어 있으면 백엔드가 웹 origin의 CORS 요청을 허용해야 하며, Auth 요청에는 쿠키 자격 증명이 포함됩니다.
+For a production build, set `NEXT_PUBLIC_API_BASE_URL` to the HTTPS origin of the ALB. The ALB forwards requests by path. If the web origin differs, the API must allow that origin and permit credentialed Auth requests.
 
 ## 제품 라우트
 

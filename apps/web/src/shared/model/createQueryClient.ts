@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { isTransientReadError } from "./apiFailure";
 import { ApiError } from "@/shared/types/ApiError";
 
 export function createQueryClient() {
@@ -9,9 +10,7 @@ export function createQueryClient() {
           failureCount === 0 &&
           error instanceof ApiError &&
           error.retryable &&
-          (error.kind === "network" ||
-            error.kind === "timeout" ||
-            (error.status !== undefined && error.status >= 500)),
+          isTransientReadError(error),
       },
       mutations: { retry: false },
     },
