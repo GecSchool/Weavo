@@ -1160,7 +1160,7 @@ describe("analysis review", () => {
         </QueryProvider>,
       );
       await screen.findByRole("heading", {
-        name: published ? "Edit collection settings" : "Review analysis",
+        name: "Edit collection settings",
       });
       fireEvent.click(
         screen.getByRole("button", { name: "5 Review & approve" }),
