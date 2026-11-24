@@ -42,6 +42,8 @@ export type NewProject = {
 
 export type AnalysisMode = "initial" | "schema_revision" | "source_attachment";
 
+export type ProjectSettingsChange = { name?: string; emailEnabled?: boolean };
+
 export type ProjectService = {
   list: (signal?: AbortSignal) => Promise<ProjectListItem[]>;
   get: (id: string, signal?: AbortSignal) => Promise<ProjectDetails>;
@@ -49,6 +51,11 @@ export type ProjectService = {
     input: NewProject,
     requestKey: string,
   ) => Promise<{ projectId: string }>;
+  update: (
+    id: string,
+    changes: ProjectSettingsChange,
+  ) => Promise<ProjectDetails>;
+  remove: (id: string) => Promise<{ jobId: string }>;
   listSources: (id: string, signal?: AbortSignal) => Promise<ProjectSource[]>;
   beginAnalysis: (
     id: string,

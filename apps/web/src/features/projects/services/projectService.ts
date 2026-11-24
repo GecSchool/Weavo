@@ -128,6 +128,20 @@ export function createProjectService(client: AxiosInstance): ProjectService {
       if (response.status !== 201) throw invalidProjectResponse();
       return { projectId: asString(asRecord(response.data).project_id) };
     },
+    async update(id, changes) {
+      const { data } = await client.patch<unknown>(pathFor(id), {
+        name: changes.name,
+        email_enabled: changes.emailEnabled,
+      });
+      return projectDetails(data, id);
+    },
+    async remove(id) {
+      const response = await client.delete<unknown>(pathFor(id), {
+        params: { confirm: true },
+      });
+      if (response.status !== 202) throw invalidProjectResponse();
+      return { jobId: asString(asRecord(response.data).job_id) };
+    },
     async listSources(id, signal) {
       const { data } = await client.get<unknown>(`${pathFor(id)}/sources`, {
         signal,
