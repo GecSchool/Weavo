@@ -37,3 +37,16 @@ export function projectListOptions(service: ProjectService) {
 
 export const projectRecordsKey = (projectId: string) =>
   [...projectScopeKey(projectId), "records"] as const;
+
+export const activeSchemaKey = (projectId: string) =>
+  [...projectScopeKey(projectId), "schema"] as const;
+
+export function activeSchemaOptions(
+  service: ProjectService,
+  projectId: string,
+) {
+  return queryOptions({
+    queryKey: activeSchemaKey(projectId),
+    queryFn: ({ signal }) => service.activeSchema(projectId, signal),
+  });
+}

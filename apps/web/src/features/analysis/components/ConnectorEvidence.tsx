@@ -1,3 +1,4 @@
+import { analysisIssueText } from "../model/analysisFeedback";
 import { type AnalysisSource, type SampleField } from "../types/analysis";
 
 import type { EvidenceSelection } from "../types/analysisEditor";
@@ -65,7 +66,7 @@ export function ConnectorEvidence({
           )}
           {example.field.status === "FAILED" && (
             <p className="m-0 break-words text-body-sm text-destructive">
-              {example.field.error?.message ??
+              {analysisIssueText(example.field.error) ??
                 example.field.error?.code ??
                 "Extraction failed for this sample."}
             </p>

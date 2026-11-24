@@ -20,6 +20,7 @@ import {
 import { useProjectActivityContext } from "../model/projectActivityContext";
 import { dashboardHref } from "../model/useProjectDashboard";
 import { linkStyle, textLink } from "./collectionStyles";
+import { ChangeApplicationStatus } from "./ChangeApplicationStatus";
 import { StatusText } from "./StatusText";
 
 export function CollectionTask() {
@@ -27,11 +28,13 @@ export function CollectionTask() {
   if (!taskPanel) return null;
   const { projectId, job, sources, failed, retry } = taskPanel;
   const { finished, waiting } = collectionTaskProgress(job);
-  const heading = finished
-    ? "Collection results"
-    : waiting
-      ? "Collection requested"
-      : "Task progress";
+  const heading = job?.changeResult
+    ? "Change application"
+    : finished
+      ? "Collection results"
+      : waiting
+        ? "Collection requested"
+        : "Task progress";
   return (
     <div className="grid gap-8">
       <div className="grid gap-2">
@@ -47,19 +50,23 @@ export function CollectionTask() {
         />
       ) : job ? (
         <>
-          <section className="grid gap-3" aria-label="Task status">
-            <h2 className={sectionTitle}>Task status</h2>
-            <StatusText status={collectionResultStatus(job)} />
-            {!jobFinished(job) && (
+          {job.changeResult ? (
+            <ChangeApplicationStatus change={job.changeResult} />
+          ) : (
+            <section className="grid gap-3" aria-label="Task status">
+              <h2 className={sectionTitle}>Task status</h2>
+              <StatusText status={collectionResultStatus(job)} />
+              {!jobFinished(job) && (
+                <p className={muted}>
+                  Collection and processing may still be in progress. Each
+                  source result includes any required ingestion.
+                </p>
+              )}
               <p className={muted}>
-                Collection and processing may still be in progress. Each source
-                result includes any required ingestion.
+                Manual requests do not change the regular source schedule.
               </p>
-            )}
-            <p className={muted}>
-              Manual requests do not change the regular source schedule.
-            </p>
-          </section>
+            </section>
+          )}
           <section className="grid gap-3" aria-label="Source results">
             <h2 className={sectionTitle}>Source results</h2>
             {job.sources.length === 0 && (
@@ -78,7 +85,8 @@ export function CollectionTask() {
                     </p>
                     {result.issue && (
                       <p className={muted}>
-                        {issueExplanation(result) ?? issueTitle(result)}
+                        {issueExplanation(result.issue) ??
+                          issueTitle(result.issue)}
                       </p>
                     )}
                     {(result.listItemCount !== null ||

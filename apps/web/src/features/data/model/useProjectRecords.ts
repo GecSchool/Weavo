@@ -10,7 +10,7 @@ import {
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ActiveSchema } from "@/features/analysis/types/analysis";
+import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import type { ProjectDetails } from "@/features/projects/types/projectApi";
 import { useRecordCriteria } from "./useRecordCriteria";
 import { sourceIdFilter } from "./recordFilters";

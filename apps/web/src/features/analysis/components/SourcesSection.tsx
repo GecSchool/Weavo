@@ -1,3 +1,4 @@
+import { analysisIssueText } from "../model/analysisFeedback";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { Badge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
@@ -92,9 +93,7 @@ export function SourcesSection({
                 </Badge>
               </div>
               {source.error && (
-                <p className={muted}>
-                  {source.error.message ?? source.error.code}
-                </p>
+                <p className={muted}>{analysisIssueText(source.error)}</p>
               )}
               {retry && (
                 <p role="status" className={muted}>

@@ -1,20 +1,14 @@
 import { readProjectJob } from "@/features/projects/services/projectJobRequest";
 import type { AxiosInstance } from "axios";
-import { isHttpStatus } from "@/shared/model/apiFailure";
 import {
   array,
   integer,
   invalid,
   object,
-  parseActiveSchema,
   parseAnalysis,
   string,
 } from "./analysisResponse";
-import type {
-  ActiveSchema,
-  AnalysisDraftService,
-  CandidateChanges,
-} from "../types/analysis";
+import type { AnalysisDraftService, CandidateChanges } from "../types/analysis";
 
 export async function loadPublishedSamples(
   client: AxiosInstance,
@@ -29,23 +23,6 @@ export async function loadPublishedSamples(
   const response = object(data);
   if (object(response.meta).schema_version !== version) throw invalid();
   return array(response.data, object);
-}
-
-export async function loadActiveSchema(
-  client: AxiosInstance,
-  projectId: string,
-  signal?: AbortSignal,
-): Promise<ActiveSchema | null> {
-  const project = `/control/v1/projects/${encodeURIComponent(projectId)}`;
-  try {
-    const { data } = await client.get<unknown>(`${project}/schema`, {
-      signal,
-    });
-    return parseActiveSchema(data);
-  } catch (error) {
-    if (isHttpStatus(error, 404)) return null;
-    throw error;
-  }
 }
 
 export function createAnalysisService(

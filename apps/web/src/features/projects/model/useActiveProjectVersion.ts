@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { activeSchemaOptions } from "@/features/analysis/model/analysisQueries";
-import { useAnalysisServices } from "@/features/analysis/model/analysisServices";
+import { activeSchemaOptions } from "./projectQueries";
+import { useProjectService } from "./projectServices";
 
 export function useActiveProjectVersion(
   projectId: string,
   enabled: boolean,
   poll = false,
 ) {
-  const services = useAnalysisServices();
+  const services = useProjectService();
   return useQuery({
     ...activeSchemaOptions(services, projectId),
     select: (schema) => schema?.schema_version ?? null,

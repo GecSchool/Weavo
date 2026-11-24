@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import type { CollectionService, RecheckReceipt } from "../types/collection";
+import type { CollectionService } from "../types/collection";
+import type { RecheckReceipt } from "../types/projectApi";
 import { dashboardHref } from "./projectLinks";
 
 export function useCollectionRequests(

@@ -1,9 +1,4 @@
 import { createProjectService } from "@/features/projects/services/projectService";
-import {
-  createAnalysisService,
-  loadActiveSchema,
-  loadPublishedSamples,
-} from "@/features/analysis/services/analysisService";
 import { createApiKeyService } from "@/features/data/services/apiKeyService";
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import {
@@ -42,29 +37,6 @@ function ProjectApiAccessFixture({ projectId }: { projectId: string }) {
 const { adapter } = vi.hoisted(() => ({ adapter: vi.fn() }));
 vi.mock("@/features/projects/model/projectServices", () => ({
   useProjectService: () => createProjectService(createApiClient({ adapter })),
-}));
-vi.mock("@/features/analysis/model/analysisServices", () => ({
-  useAnalysisServices: () => ({
-    draft: (projectId: string, analysisId: string) =>
-      createAnalysisService(
-        createApiClient({ adapter }),
-        projectId,
-        analysisId,
-      ),
-    activeSchema: (projectId: string, signal?: AbortSignal) =>
-      loadActiveSchema(createApiClient({ adapter }), projectId, signal),
-    publishedSamples: (
-      projectId: string,
-      version: number,
-      signal?: AbortSignal,
-    ) =>
-      loadPublishedSamples(
-        createApiClient({ adapter }),
-        projectId,
-        version,
-        signal,
-      ),
-  }),
 }));
 vi.mock("@/features/data/model/dataServices", () => ({
   useDataServices: () => ({

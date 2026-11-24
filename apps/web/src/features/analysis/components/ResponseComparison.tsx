@@ -1,14 +1,11 @@
+import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import { LoadingTable } from "@/shared/components/LoadingTable";
 import { Button } from "@/shared/components/ui/Button";
 import { Table } from "@/shared/components/ui/Table";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { sampleText } from "../model/analysisReviewData";
 import type { useAnalysisApproval } from "../model/useAnalysisApproval";
-import type {
-  ActiveSchema,
-  AnalysisSnapshot,
-  Candidate,
-} from "../types/analysis";
+import type { AnalysisSnapshot, Candidate } from "../types/analysis";
 import type { ConnectorSelection } from "../types/analysisEditor";
 import { heading, muted, quiet } from "./reviewStyles";
 import { SamplesSection } from "./SamplesSection";

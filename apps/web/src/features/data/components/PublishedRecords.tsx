@@ -3,7 +3,7 @@ import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
 import { LoadingTable } from "@/shared/components/LoadingTable";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import type { ReactNode } from "react";
-import type { ActiveSchema } from "@/features/analysis/types/analysis";
+import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import type { ProjectDetails } from "@/features/projects/types/projectApi";
 import { Button } from "@/shared/components/ui/Button";
 import { Icon } from "@/shared/components/ui/Icon";

@@ -4,7 +4,7 @@ import {
   sectionTitle,
 } from "@/shared/components/workspaceStyles";
 import { Table } from "@/shared/components/ui/Table";
-import type { ActiveSchema } from "@/features/analysis/types/analysis";
+import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import { CopyAction } from "./CopyAction";
 import { apiGuide } from "../model/apiGuide";
 
