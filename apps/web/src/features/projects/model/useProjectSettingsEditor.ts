@@ -8,14 +8,16 @@ export function useProjectSettingsEditor(projectId: string, sourceId?: string) {
   const settings = useProjectSettings(projectId);
   const project = settings.project.data;
   const [edits, setEdits] = useState<SettingsEdits>({});
+  const save = settings.save;
   const unsaved = useUnsavedChanges(
     !!project &&
-      ((edits.name !== undefined && edits.name.trim() !== project.name) ||
+      ((edits.name !== undefined &&
+        (edits.name.trim() !== project.name ||
+          (save.isPending && save.variables?.name !== undefined))) ||
         (edits.email !== undefined && edits.email !== project.emailEnabled)),
   );
   const currentName = edits.name ?? project?.name ?? "";
   const emailsEnabled = edits.email ?? project?.emailEnabled ?? false;
-  const save = settings.save;
   const remove = settings.remove;
   const { draft, checkingDraft, draftAction } = settings;
   const checkRequired = remove.data?.kind === "unconfirmed";
