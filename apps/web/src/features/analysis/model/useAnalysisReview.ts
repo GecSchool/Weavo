@@ -7,14 +7,16 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import { useWebRuntime } from "@/features/auth/model/AuthProvider";
-import { projectsKey } from "@/features/projects/model/useProjects";
-import { createProjectService } from "@/features/projects/services/projectService";
+import { useProjectDetails } from "@/features/projects/model/useProjectDetails";
+import { projectsKey } from "@/features/projects/model/projectQueries";
 import { ApiError } from "@/shared/types/ApiError";
 import {
-  createAnalysisService,
-  loadPublishedSamples,
-} from "../services/analysisService";
+  activeSchemaOptions,
+  analysisDraftOptions,
+  analysisJobOptions,
+  publishedSamplesOptions,
+} from "./analysisQueries";
+import { useAnalysisServices } from "./analysisServices";
 import type { CandidateChanges, CandidateIssue } from "../types/analysis";
 import { useDraftReceipt } from "./useDraftReceipt";
 
@@ -38,15 +40,8 @@ export function usePublishedSamples(
   version: number | undefined,
   open: boolean,
 ) {
-  const { clients } = useWebRuntime();
-  return useQuery({
-    queryKey: ["projects", projectId, "published-samples", version],
-    enabled: open && version !== undefined,
-    queryFn: ({ signal }) =>
-      version === undefined
-        ? Promise.resolve([])
-        : loadPublishedSamples(clients.data, projectId, version, signal),
-  });
+  const services = useAnalysisServices();
+  return useQuery(publishedSamplesOptions(services, projectId, version, open));
 }
 
 function conflict(error: unknown) {
@@ -75,11 +70,10 @@ export function useAnalysisReview(
   analysisId: string,
   userId?: string,
 ) {
-  const { clients } = useWebRuntime();
+  const services = useAnalysisServices();
   const queryClient = useQueryClient();
-  const service = createAnalysisService(clients.control, projectId, analysisId);
-  const projectService = createProjectService(clients.control);
-  const queryKey = ["projects", projectId, "analysis", analysisId] as const;
+  const service = services.draft(projectId, analysisId);
+  const draftOptions = analysisDraftOptions(service, projectId, analysisId);
   const [step, setStep] = useState(0);
   const {
     receipt,
@@ -96,8 +90,7 @@ export function useAnalysisReview(
   const [notice, setNotice] = useState("");
 
   const analysis = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => service.get(signal),
+    ...draftOptions,
     refetchInterval: ({ state }) =>
       !approval &&
       !canceled &&
@@ -108,20 +101,14 @@ export function useAnalysisReview(
         ? 1_500
         : false,
   });
-  const project = useQuery({
-    queryKey: ["projects", projectId, "detail"],
-    queryFn: ({ signal }) => projectService.get(projectId, signal),
-  });
+  const project = useProjectDetails(projectId);
   const schema = useQuery({
-    queryKey: ["projects", projectId, "schema"],
-    queryFn: ({ signal }) => service.activeSchema(signal),
+    ...activeSchemaOptions(services, projectId),
     enabled: analysis.data?.status === "READY" && !!project.data,
   });
   const jobResults = useQueries({
     queries: sourceJobs.map(({ jobId }) => ({
-      queryKey: ["projects", projectId, "job", jobId],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        service.jobStatus(jobId, signal),
+      ...analysisJobOptions(service, projectId, jobId),
       refetchInterval: (query: {
         state: { data: string | undefined; status: string };
       }) =>

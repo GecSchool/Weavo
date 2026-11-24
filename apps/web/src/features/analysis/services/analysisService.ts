@@ -1,3 +1,4 @@
+import type { AnalysisDraftService } from "../types/analysis";
 import type { AxiosInstance } from "axios";
 import { ApiError } from "@/shared/types/ApiError";
 import {
@@ -328,7 +329,7 @@ export function createAnalysisService(
   client: AxiosInstance,
   projectId: string,
   analysisId: string,
-) {
+): AnalysisDraftService {
   const project = `/control/v1/projects/${encodeURIComponent(projectId)}`;
   const path = `${project}/analyses/${encodeURIComponent(analysisId)}`;
   return {
@@ -373,8 +374,6 @@ export function createAnalysisService(
       });
       if (response.status !== 204) throw invalid();
     },
-    activeSchema: (signal?: AbortSignal) =>
-      loadActiveSchema(client, projectId, signal),
     async jobStatus(jobId: string, signal?: AbortSignal) {
       const { data } = await client.get<unknown>(
         `/control/v1/jobs/${encodeURIComponent(jobId)}`,

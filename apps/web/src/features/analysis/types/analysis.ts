@@ -145,3 +145,29 @@ export type SourceChange =
 export type SourceChangeReceipt =
   | { kind: "add"; revision: number; sourceId: string; jobId: string }
   | { kind: "remove"; revision: number; sourceId: string };
+
+export type AnalysisDraftService = {
+  get: (signal?: AbortSignal) => Promise<AnalysisSnapshot>;
+  save: (
+    revision: number,
+    changes: CandidateChanges,
+  ) => Promise<{ revision: number; validation: "PASSED" | "PENDING" }>;
+
+  approve: (revision: number) => Promise<string>;
+  retry: (sourceId: string) => Promise<string>;
+  cancel: (revision: number) => Promise<void>;
+  jobStatus: (jobId: string, signal?: AbortSignal) => Promise<string>;
+};
+
+export type AnalysisServices = {
+  draft: (projectId: string, analysisId: string) => AnalysisDraftService;
+  activeSchema: (
+    projectId: string,
+    signal?: AbortSignal,
+  ) => Promise<ActiveSchema | null>;
+  publishedSamples: (
+    projectId: string,
+    version: number,
+    signal?: AbortSignal,
+  ) => Promise<Record<string, unknown>[]>;
+};
