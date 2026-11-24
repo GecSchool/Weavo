@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useContext } from "react";
 import { ProjectIndexAccount } from "../model/projectIndexAccount";
 import { Button, buttonClasses } from "@/shared/components/ui/Button";
-import { Skeleton } from "@/shared/components/ui/Skeleton";
+import { ProjectsListSkeleton } from "./ProjectsListSkeleton";
 import { useProjects } from "../model/useProjects";
 import { ProjectsTable } from "./ProjectsTable";
 
@@ -28,13 +28,7 @@ export function ProjectsList() {
   const hasProjects = rows.length > 0;
   return (
     <>
-      {projects.isPending && (
-        <div role="status" className="grid gap-4">
-          <span className="text-body-sm">Loading projects…</span>
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      )}
+      {projects.isPending && <ProjectsListSkeleton />}
       {projects.isError && (
         <section
           className={

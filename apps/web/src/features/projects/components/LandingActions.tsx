@@ -2,10 +2,22 @@
 
 import Link from "next/link";
 import { useSessionState } from "@/features/auth/model/AuthProvider";
+import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { buttonClasses } from "@/shared/components/ui/Button";
 
 export function LandingActions() {
   const state = useSessionState();
+  if (state === "checking") {
+    return (
+      <LoadingPlaceholder label="Checking your session…">
+        <div className="flex justify-center gap-3">
+          <Skeleton className="h-10 w-36" />
+          <Skeleton className="h-10 w-24" />
+        </div>
+      </LoadingPlaceholder>
+    );
+  }
   if (state === "signedIn") {
     return (
       <Link
