@@ -1,3 +1,4 @@
+import { LoadingTable } from "@/shared/components/LoadingTable";
 import { Button } from "@/shared/components/ui/Button";
 import { Table } from "@/shared/components/ui/Table";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
@@ -52,9 +53,10 @@ export function ResponseComparison({
           <h3 className={heading}>Current response</h3>
           <p className={muted}>Active API v{active.schema_version}</p>
           {published.isPending && (
-            <p role="status" className={muted}>
-              Loading published records…
-            </p>
+            <LoadingTable
+              label="Loading published records…"
+              columns={Math.max(1, active.fields.length)}
+            />
           )}
           {published.isError && (
             <div>
