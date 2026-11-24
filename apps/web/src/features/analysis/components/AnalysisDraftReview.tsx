@@ -58,6 +58,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
   } = useAnalysisReviewContext();
 
   if (showStatus || !snapshot) return null;
+  const announceValidation = pending && review.step !== 3;
   const title =
     snapshot.status === "FAILED"
       ? "Analysis needs review"
@@ -109,7 +110,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary px-5 py-4 text-body-sm">
           <span
             className="inline-flex flex-wrap items-center gap-2"
-            role={pending ? "status" : undefined}
+            role={announceValidation ? "status" : undefined}
           >
             <span>
               Draft · Revision {snapshot.candidate_revision} ·{" "}
@@ -117,13 +118,15 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
                 ? "Checking"
                 : (snapshot.validation_status ?? snapshot.status)}
             </span>
-            {pending && (
-              <span className="inline-flex items-center gap-2">
+            {announceValidation && (
+              <>
                 <Spinner decorative size="sm" />
-                {snapshot.validation_status === "PENDING"
-                  ? "Validating your draft…"
-                  : "Loading the latest draft…"}
-              </span>
+                <span className="sr-only">
+                  {snapshot.validation_status === "PENDING"
+                    ? "Validating your draft…"
+                    : "Loading the latest draft…"}
+                </span>
+              </>
             )}
           </span>
           {active && (
