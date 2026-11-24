@@ -1,6 +1,6 @@
+import { isTransientReadError } from "@/shared/model/apiFailure";
 import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
 import { dashboardHref } from "@/features/projects/model/projectLinks";
-import { ApiError } from "@/shared/types/ApiError";
 import { useState } from "react";
 import { validationMatches } from "../model/analysisRules";
 import { useAnalysisReview } from "../model/useAnalysisReview";
@@ -31,11 +31,7 @@ export function useAnalysisReviewFlow({
   const candidate = snapshot?.candidate;
   const refreshError = review.analysis.error;
   const refreshUnavailable =
-    review.analysis.isRefetchError &&
-    refreshError instanceof ApiError &&
-    (refreshError.kind === "network" ||
-      refreshError.kind === "timeout" ||
-      (refreshError.status !== undefined && refreshError.status >= 500));
+    review.analysis.isRefetchError && isTransientReadError(refreshError);
 
   const fields = [...(candidate?.fields ?? [])].sort(
     (left, right) => left.display_order - right.display_order,

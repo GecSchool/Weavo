@@ -1,8 +1,9 @@
+import { ResponseComparison } from "./ResponseComparison";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { Button } from "@/shared/components/ui/Button";
 import { Table } from "@/shared/components/ui/Table";
 import { useState } from "react";
-import { sampleText, sourceName } from "../model/analysisReviewData";
+import { sourceName } from "../model/analysisReviewData";
 import { useAnalysisApproval } from "../model/useAnalysisApproval";
 import type {
   ActiveSchema,
@@ -11,7 +12,6 @@ import type {
 } from "../types/analysis";
 import type { ConnectorSelection } from "../types/analysisEditor";
 import { heading, muted, quiet } from "./reviewStyles";
-import { SamplesSection } from "./SamplesSection";
 
 type ApprovalProps = {
   projectId: string;
@@ -54,94 +54,18 @@ export function ApprovalSection({
   } = useAnalysisApproval(projectId, active, candidate, compare);
   if (compare && active) {
     return (
-      <section className="grid gap-4">
-        <h2 className={heading}>Compare sample responses</h2>
-        <div className="grid gap-1">
-          <h3 className="m-0 text-body-sm font-semibold">
-            Automatic matching unavailable
-          </h3>
-          <p className={muted}>
-            These examples are shown independently. They may represent different
-            source records.
-          </p>
-        </div>
-        <div className="grid min-w-0 gap-6 md:grid-cols-2">
-          <section className="grid min-w-0 content-start gap-3">
-            <h3 className={heading}>Current response</h3>
-            <p className={muted}>Active API v{active.schema_version}</p>
-            {published.isPending && (
-              <p role="status" className={muted}>
-                Loading published records…
-              </p>
-            )}
-            {published.isError && (
-              <div>
-                <p role="alert" className={muted}>
-                  Published records are unavailable.
-                </p>
-                <Button variant="link" onClick={retryPublished}>
-                  Try again
-                </Button>
-              </div>
-            )}
-            {published.data?.length === 0 && (
-              <p className={muted}>No published records are available.</p>
-            )}
-            {!!published.data?.length && (
-              <Table variant="lined">
-                <thead>
-                  <tr>
-                    {active.fields.map((field) => (
-                      <th scope="col" key={field.field_id}>
-                        {field.api_name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {published.data.map((row, index) => (
-                    <tr key={index}>
-                      {active.fields.map((field) => {
-                        const value = row[field.api_name];
-                        const display =
-                          typeof value === "string" ||
-                          typeof value === "number" ||
-                          typeof value === "boolean" ||
-                          value === null
-                            ? sampleText(value)
-                            : "—";
-                        return (
-                          <td className="break-words" key={field.field_id}>
-                            {display}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            )}
-          </section>
-          <section className="grid min-w-0 content-start gap-3">
-            <h3 className={heading}>Draft response</h3>
-            <p className={muted}>Candidate API v{draftVersion}</p>
-            <SamplesSection
-              snapshot={snapshot}
-              fields={candidate.fields}
-              sources={sources}
-              onReviewRule={onReviewRule}
-              ruleEditingDisabled={ruleEditingDisabled}
-            />
-          </section>
-        </div>
-        <Button
-          variant="outline"
-          className={quiet}
-          onClick={() => setCompare(false)}
-        >
-          Back · Review changes
-        </Button>
-      </section>
+      <ResponseComparison
+        active={active}
+        draftVersion={draftVersion}
+        published={published}
+        retryPublished={retryPublished}
+        snapshot={snapshot}
+        candidate={candidate}
+        sources={sources}
+        onReviewRule={onReviewRule}
+        ruleEditingDisabled={ruleEditingDisabled}
+        onBack={() => setCompare(false)}
+      />
     );
   }
   return (

@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  readSessionValue,
+  storeSessionValue,
+} from "@/shared/model/sessionStorage";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 type SourceJobReceipt = {
@@ -26,12 +30,7 @@ const events = new EventTarget();
 const fallback = new Map<string, string>();
 
 function read(key: string) {
-  if (!key || typeof window === "undefined") return "";
-  try {
-    return fallback.get(key) ?? window.sessionStorage.getItem(key) ?? "";
-  } catch {
-    return fallback.get(key) ?? "";
-  }
+  return fallback.get(key) ?? readSessionValue(key);
 }
 
 function decode(value: string): DraftReceipt {
@@ -92,12 +91,8 @@ export function useDraftReceipt(
     (apply: (previous: DraftReceipt) => DraftReceipt) => {
       if (!key) return;
       const next = JSON.stringify(apply(decode(read(key))));
-      try {
-        window.sessionStorage.setItem(key, next);
-        fallback.delete(key);
-      } catch {
-        fallback.set(key, next);
-      }
+      if (storeSessionValue(key, next)) fallback.delete(key);
+      else fallback.set(key, next);
       events.dispatchEvent(new Event(key));
     },
     [key],

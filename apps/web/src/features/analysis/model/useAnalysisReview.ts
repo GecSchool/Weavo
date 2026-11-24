@@ -1,32 +1,24 @@
 "use client";
 
-import {
-  useMutation,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useDraftJobs } from "./useDraftJobs";
+import { isHttpStatus } from "@/shared/model/apiFailure";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useProjectDetails } from "@/features/projects/model/useProjectDetails";
-import { projectsKey } from "@/features/projects/model/projectQueries";
+import {
+  projectScopeKey,
+  projectsKey,
+} from "@/features/projects/model/projectQueries";
 import { ApiError } from "@/shared/types/ApiError";
 import {
   activeSchemaOptions,
   analysisDraftOptions,
-  analysisJobOptions,
   publishedSamplesOptions,
 } from "./analysisQueries";
 import { useAnalysisServices } from "./analysisServices";
 import type { CandidateChanges, CandidateIssue } from "../types/analysis";
 import { useDraftReceipt } from "./useDraftReceipt";
 
-const terminalJobs = new Set([
-  "SUCCEEDED",
-  "PARTIAL",
-  "FAILED",
-  "SKIPPED",
-  "CANCELLED",
-]);
 export const reviewSteps = [
   "Sources",
   "Common fields",
@@ -45,7 +37,7 @@ export function usePublishedSamples(
 }
 
 function conflict(error: unknown) {
-  return error instanceof ApiError && error.status === 409;
+  return isHttpStatus(error, 409);
 }
 
 function candidateIssues(error: unknown): CandidateIssue[] {
@@ -75,11 +67,8 @@ export function useAnalysisReview(
   const service = services.draft(projectId, analysisId);
   const draftOptions = analysisDraftOptions(service, projectId, analysisId);
   const [step, setStep] = useState(0);
-  const {
-    receipt,
-    update,
-    ready: receiptReady,
-  } = useDraftReceipt(userId, projectId, analysisId);
+  const draftReceipt = useDraftReceipt(userId, projectId, analysisId);
+  const { receipt, update, ready: receiptReady } = draftReceipt;
   const {
     approvalJobId: approval,
     sourceJobs,
@@ -106,86 +95,13 @@ export function useAnalysisReview(
     ...activeSchemaOptions(services, projectId),
     enabled: analysis.data?.status === "READY" && !!project.data,
   });
-  const jobResults = useQueries({
-    queries: sourceJobs.map(({ jobId }) => ({
-      ...analysisJobOptions(service, projectId, jobId),
-      refetchInterval: (query: {
-        state: { data: string | undefined; status: string };
-      }) =>
-        query.state.status === "error" ||
-        (query.state.data && terminalJobs.has(query.state.data))
-          ? false
-          : 1_500,
-    })),
-  });
-  const retries = sourceJobs.map((job, index) => {
-    const query = jobResults[index];
-    return {
-      ...job,
-      result: query.data,
-      error: query.isError,
-      settled: query.isSuccess && terminalJobs.has(query.data),
-      refresh: () => void query.refetch(),
-    };
-  });
-  const finished = retries.filter(({ settled }) => settled);
-  const terminal = JSON.stringify(finished.map(({ jobId }) => jobId));
-  const requiredRetryRevision = Math.max(
-    0,
-    ...finished.map(({ result, retryRevision }) =>
-      retryRevision !== undefined &&
-      (result === "SUCCEEDED" || result === "PARTIAL")
-        ? retryRevision + 1
-        : 0,
-    ),
-  );
-  const { refetch } = analysis;
-  const currentRevision = analysis.data?.candidate_revision ?? 0;
-  const revisionIsCurrent =
-    currentRevision >= Math.max(receipt.minRevision, requiredRetryRevision);
-  const reloadAnalysis = useCallback(() => {
-    const jobs = new Set<string>(JSON.parse(terminal));
-    void refetch().then(({ data, isSuccess }) => {
-      if (!isSuccess || !data || !jobs.size) return;
-      update((previous) =>
-        data.candidate_revision <
-        Math.max(previous.minRevision, requiredRetryRevision)
-          ? previous
-          : {
-              ...previous,
-              sourceJobs: previous.sourceJobs.filter(
-                ({ jobId }) => !jobs.has(jobId),
-              ),
-            },
-      );
-    });
-  }, [refetch, requiredRetryRevision, terminal, update]);
-  useEffect(() => {
-    if (terminal === "[]") return;
-    if (requiredRetryRevision > receipt.minRevision) {
-      update((previous) => ({
-        ...previous,
-        minRevision: Math.max(previous.minRevision, requiredRetryRevision),
-      }));
-      reloadAnalysis();
-    } else if (revisionIsCurrent) {
-      reloadAnalysis();
-    }
-  }, [
-    receipt.minRevision,
+  const {
+    retries,
     reloadAnalysis,
-    requiredRetryRevision,
+    requireRevision,
+    trackJob,
     revisionIsCurrent,
-    terminal,
-    update,
-  ]);
-
-  function requireRevision(revision: number) {
-    update((previous) => ({
-      ...previous,
-      minRevision: Math.max(previous.minRevision, revision),
-    }));
-  }
+  } = useDraftJobs(service, projectId, analysis, draftReceipt);
 
   function refreshConflict(error: unknown, revision: number) {
     if (error instanceof ApiError && error.code === "REVISION_CONFLICT") {
@@ -199,27 +115,11 @@ export function useAnalysisReview(
     reloadAnalysis();
   }
 
-  function trackJob(
-    sourceId: string,
-    jobId: string,
-    revisions: { addition?: number; retry?: number },
-  ) {
-    update((previous) => ({
-      ...previous,
-      minRevision: Math.max(previous.minRevision, revisions.addition ?? 0),
-      addedSourceIds:
-        revisions.addition === undefined
-          ? previous.addedSourceIds
-          : [...new Set([...previous.addedSourceIds, sourceId])],
-      sourceJobs: [
-        ...previous.sourceJobs.filter((item) => item.sourceId !== sourceId),
-        { sourceId, jobId, retryRevision: revisions.retry },
-      ],
-    }));
-  }
-
   function refreshProject() {
-    void queryClient.invalidateQueries({ queryKey: projectsKey });
+    void queryClient.invalidateQueries({ queryKey: projectsKey, exact: true });
+    void queryClient.invalidateQueries({
+      queryKey: projectScopeKey(projectId),
+    });
   }
 
   const save = useMutation({

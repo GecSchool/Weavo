@@ -1,9 +1,9 @@
 "use client";
 
-import { createServiceContext } from "@/shared/model/createServiceContext";
-import type { AnalysisServices } from "../types/analysis";
+import { useWebServices } from "@/features/webServices";
 
-export const {
-  Provider: AnalysisServicesProvider,
-  useService: useAnalysisServices,
-} = createServiceContext<AnalysisServices>("AnalysisServices");
+export function useAnalysisServices() {
+  const { analysis } = useWebServices();
+  if (!analysis) throw new Error("Analysis service is required.");
+  return analysis;
+}
