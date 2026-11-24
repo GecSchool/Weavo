@@ -8,8 +8,8 @@ import {
   sectionTitle,
 } from "@/shared/components/workspaceStyles";
 import { readableDate } from "@/shared/model/readableDate";
-import { LoadingNotice } from "@/shared/components/LoadingNotice";
-import { RetryNotice } from "@/shared/components/RetryNotice";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
+import { RecentProjectTasks } from "./RecentProjectTasks";
 import Link from "next/link";
 import { Button } from "@/shared/components/ui/Button";
 import {
@@ -80,12 +80,13 @@ function SourceRow({
 }
 
 export function ProjectOverview() {
-  const { overviewPanel } = useProjectActivityContext();
+  const overviewPanel = useProjectActivityContext("overviewPanel");
   if (!overviewPanel) return null;
   const {
     project,
     jobs,
     version,
+    loadingVersion,
     failedJobs,
     retryJobs,
     loadingJobs,
@@ -213,7 +214,10 @@ export function ProjectOverview() {
         <Metrics
           values={[
             ["Last successful update", readableDate(project.lastSuccessAt)],
-            ["Active API version", version],
+            [
+              "Active API version",
+              loadingVersion ? <Skeleton className="w-12" /> : version,
+            ],
             [
               "Recent activity",
               jobs[0] ? statusLabel(collectionResultStatus(jobs[0])) : "—",
@@ -253,50 +257,14 @@ export function ProjectOverview() {
           the schedule.
         </p>
       </section>
-      <section className="grid gap-3" aria-label="Recent activity">
-        <h2 className={sectionTitle}>Recent activity</h2>
-        {project.currentJobId && (
-          <Link
-            className={textLink}
-            href={dashboardHref(project.id, { jobId: project.currentJobId })}
-          >
-            View current task
-          </Link>
-        )}
-        {failedJobs ? (
-          <RetryNotice
-            text="We couldn’t load recent tasks."
-            retry={retryJobs}
-          />
-        ) : loadingJobs ? (
-          <LoadingNotice>Loading tasks…</LoadingNotice>
-        ) : jobs.length ? (
-          <ul className="m-0 list-none p-0">
-            {jobs.map((job) => (
-              <li
-                key={job.id}
-                className={`${divider} grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center`}
-              >
-                <div className="grid gap-1">
-                  <p className="m-0 text-body-sm">
-                    {job.type.replaceAll("_", " ").toLowerCase()} ·{" "}
-                    {statusLabel(collectionResultStatus(job))}
-                  </p>
-                  <p className={muted}>{readableDate(job.createdAt)}</p>
-                </div>
-                <Link
-                  className={textLink}
-                  href={dashboardHref(project.id, { jobId: job.id })}
-                >
-                  View task
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={muted}>No tasks have been recorded.</p>
-        )}
-      </section>
+      <RecentProjectTasks
+        projectId={project.id}
+        currentJobId={project.currentJobId}
+        jobs={jobs}
+        failed={failedJobs}
+        loading={loadingJobs}
+        retry={retryJobs}
+      />
     </div>
   );
 }
