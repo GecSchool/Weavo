@@ -1,5 +1,6 @@
 "use client";
 
+import { isHttpStatus } from "@/shared/model/apiFailure";
 import { useDataServices } from "./dataServices";
 import {
   datasetKey,
@@ -10,11 +11,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ActiveSchema } from "@/features/analysis/types/analysis";
-import { activeSchemaOptions } from "@/features/analysis/model/analysisQueries";
-import { useAnalysisServices } from "@/features/analysis/model/analysisServices";
-import { useProjectDetails } from "@/features/projects/model/useProjectDetails";
 import type { ProjectDetails } from "@/features/projects/types/projectApi";
-import { ApiError } from "@/shared/types/ApiError";
 import type {
   RecordsCriteria,
   RecordsFilter,
@@ -35,49 +32,6 @@ type RecordsRequest = {
 };
 
 const refreshInterval = 8_000;
-
-function canKeepDataset(error: unknown) {
-  return (
-    error === null ||
-    (error instanceof ApiError &&
-      (error.kind === "network" ||
-        error.kind === "timeout" ||
-        (error.status !== undefined && error.status >= 500)))
-  );
-}
-
-export function useProjectDataset(projectId: string) {
-  const analysis = useAnalysisServices();
-  const project = useProjectDetails(projectId, ({ state }) =>
-    state.status === "success" ? refreshInterval : false,
-  );
-  const schema = useQuery({
-    ...activeSchemaOptions(analysis, projectId),
-    enabled: project.isSuccess,
-    refetchInterval: ({ state }) =>
-      state.status === "success" ? refreshInterval : false,
-  });
-  const metadataFailed = project.isError || schema.isError;
-  const canShowConfirmedView =
-    metadataFailed &&
-    !!project.data &&
-    !!schema.data &&
-    canKeepDataset(project.error) &&
-    canKeepDataset(schema.error);
-  return {
-    project,
-    schema,
-    metadataFailed,
-    canShowConfirmedView,
-    retryMetadata: () =>
-      void (project.isError ? project.refetch() : schema.refetch()),
-    refreshSchema: () => void schema.refetch(),
-  };
-}
-
-function isStatus(error: unknown, status: number) {
-  return error instanceof ApiError && error.status === status;
-}
 
 export function useProjectRecords(
   projectId: string,
@@ -106,7 +60,7 @@ export function useProjectRecords(
     refetchInterval: ({ state }) =>
       currentJobId && state.status === "success" ? refreshInterval : false,
   });
-  if (criteria.cursor !== null && isStatus(visible.error, 409)) {
+  if (criteria.cursor !== null && isHttpStatus(visible.error, 409)) {
     setRequest({
       criteria: { ...criteria, cursor: null },
       restartAt: visible.errorUpdatedAt,
@@ -121,14 +75,14 @@ export function useProjectRecords(
   ) {
     setConfirmedRevision(observedRevision);
   }
-  const listDenied =
-    isStatus(visible.error, 401) || isStatus(visible.error, 403);
+  const listDenied = isHttpStatus(visible.error, 401, 403);
   const openRecordId = listDenied ? undefined : recordId;
   if (listDenied && recordId !== undefined) setRecordId(undefined);
   const detail = useQuery({
     ...recordDetailOptions(service, key, openRecordId, confirmedRevision),
   });
-  const obsolete = isStatus(visible.error, 410) || isStatus(detail.error, 410);
+  const obsolete =
+    isHttpStatus(visible.error, 410) || isHttpStatus(detail.error, 410);
   const refreshed = useRef(false);
   const previousPublication = useRef({
     currentJobId,
@@ -162,20 +116,19 @@ export function useProjectRecords(
       });
     }
   }, [cache, currentJobId, sourceUpdates, projectId, version]);
-  function filters(items: RecordsFilter[]) {
+  function updateCriteria(changes: Partial<Omit<RecordsCriteria, "cursor">>) {
     setRequest(({ criteria }) => ({
-      criteria: { ...criteria, filters: items, cursor: null },
+      criteria: { ...criteria, ...changes, cursor: null },
     }));
+  }
+  function filters(filters: RecordsFilter[]) {
+    updateCriteria({ filters });
   }
   function sort(sort: RecordsSort) {
-    setRequest(({ criteria }) => ({
-      criteria: { ...criteria, sort, cursor: null },
-    }));
+    updateCriteria({ sort });
   }
   function fields(fields: string[]) {
-    setRequest(({ criteria }) => ({
-      criteria: { ...criteria, fields, cursor: null },
-    }));
+    updateCriteria({ fields });
   }
   function next() {
     const cursor = visible.data?.nextCursor;
@@ -224,11 +177,10 @@ export function useProjectRecords(
     openRecordId: obsolete ? undefined : openRecordId,
     retryList: () => void visible.refetch({ cancelRefetch: false }),
     retryDetail: () => void detail.refetch(),
-    cannotFindRecord: isStatus(detail.error, 404),
+    cannotFindRecord: isHttpStatus(detail.error, 404),
     cursorRestarted: restartAt !== undefined && criteria.cursor === null,
     obsolete,
     detail,
-    recordId: openRecordId,
     setRecordId,
     criteria,
     filters,

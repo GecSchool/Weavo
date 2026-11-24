@@ -1,5 +1,7 @@
 "use client";
 
+import { createRecordService } from "@/features/data/services/recordService";
+import type { DataServices } from "@/features/data/model/dataServices";
 import { createCollectionService } from "@/features/projects/services/collectionService";
 import {
   createAnalysisService,
@@ -35,6 +37,10 @@ function AppServices({ children }: { children: ReactNode }) {
     );
     return {
       services: {
+        data: {
+          records: (projectId, version) =>
+            createRecordService(client, projectId, version),
+        } satisfies DataServices,
         collection: createCollectionService(client),
         analysis: {
           draft: (projectId, analysisId) =>

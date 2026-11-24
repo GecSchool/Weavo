@@ -2,7 +2,7 @@
 
 import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
 import { RetryNotice } from "@/shared/components/RetryNotice";
-import { useProjectDataset } from "../model/useProjectRecords";
+import { useProjectDataset } from "../model/useProjectDataset";
 import { PublishedRecords } from "./PublishedRecords";
 
 export function ProjectRecords({ projectId }: { projectId: string }) {
