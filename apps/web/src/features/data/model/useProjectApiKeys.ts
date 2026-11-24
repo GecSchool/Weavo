@@ -20,7 +20,7 @@ function mayHaveApplied(error: unknown) {
   return !isCanceledRequest(error) && !isRejectedRequest(error);
 }
 
-export function useProjectApiKeyList(projectId: string, enabled: boolean) {
+function useProjectApiKeyList(projectId: string, enabled: boolean) {
   const { keys } = useDataServices();
   const service = keys(projectId);
   return useQuery({
@@ -100,7 +100,14 @@ export function useProjectApiKeyAccess(projectId: string) {
   const { project } = useProjectPageContext();
   const keys = useProjectApiKeyList(projectId, project.isSuccess);
   return {
-    keys,
+    keys: {
+      data: keys.data,
+      ready: keys.isSuccess,
+      loading: keys.isPending,
+      failed: keys.isError,
+      retry: () => void keys.refetch(),
+      refresh: async () => (await keys.refetch({ throwOnError: true })).data,
+    },
     visible: project.isSuccess,
     blocked:
       isHttpStatus(project.error, 401, 403, 404) ||
@@ -110,17 +117,10 @@ export function useProjectApiKeyAccess(projectId: string) {
 
 export function useProjectApiKeyManagement(
   projectId: string,
-  keys: ReturnType<typeof useProjectApiKeyList>,
+  keys: ReturnType<typeof useProjectApiKeyAccess>["keys"],
 ) {
   const [secret, setSecret] = useState<string>();
-  const api = useProjectApiKeyActions(
-    projectId,
-    async () => {
-      const { data } = await keys.refetch({ throwOnError: true });
-      return data;
-    },
-    setSecret,
-  );
+  const api = useProjectApiKeyActions(projectId, keys.refresh, setSecret);
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ProjectApiKey>();
   const [keyNotice, setKeyNotice] = useState("");
@@ -167,7 +167,7 @@ export function useProjectApiKeyManagement(
 
   return {
     keys,
-    retryKeys: () => void keys.refetch(),
+    retryKeys: keys.retry,
     creating,
     revoking,
     keyNotice,

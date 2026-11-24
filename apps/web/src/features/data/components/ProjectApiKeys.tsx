@@ -6,12 +6,13 @@ import {
   sectionTitle,
 } from "@/shared/components/workspaceStyles";
 import { readableDate } from "@/shared/model/readableDate";
+import { LoadingTable } from "@/shared/components/LoadingTable";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { Table } from "@/shared/components/ui/Table";
 import { Button } from "@/shared/components/ui/Button";
 import {
   useProjectApiKeyManagement,
-  type useProjectApiKeyList,
+  type useProjectApiKeyAccess,
 } from "../model/useProjectApiKeys";
 import { CreateKeyDialog } from "./CreateKeyDialog";
 import { NewKeyDialog } from "./NewKeyDialog";
@@ -26,7 +27,7 @@ export function ProjectApiKeys({
   projectId: string;
   visible: boolean;
   blocked: boolean;
-  keys: ReturnType<typeof useProjectApiKeyList>;
+  keys: ReturnType<typeof useProjectApiKeyAccess>["keys"];
 }) {
   const management = useProjectApiKeyManagement(projectId, keys);
   const { creating, revoking, keyNotice, openCreate, closeCreate, openRevoke } =
@@ -39,7 +40,7 @@ export function ProjectApiKeys({
             <h2 className={sectionTitle}>API keys</h2>
             <Button
               variant="outline"
-              disabled={blocked || !keys.isSuccess}
+              disabled={blocked || !keys.ready}
               onClick={openCreate}
             >
               Create key
@@ -48,16 +49,17 @@ export function ProjectApiKeys({
           <p className={muted}>
             Read-only keys. Each key is limited to 60 requests per minute.
           </p>
-          {keys.isError ? (
+          {keys.failed ? (
             <RetryNotice
               text="We couldn’t load the API keys."
               retry={management.retryKeys}
             />
-          ) : keys.isPending ? (
-            <p className={muted} role="status">
-              Loading API keys…
-            </p>
-          ) : keys.data.length === 0 ? (
+          ) : keys.loading ? (
+            <LoadingTable
+              label="Loading API keys…"
+              columns={["Key name", "Last used", ""]}
+            />
+          ) : !keys.data?.length ? (
             <p className={muted}>No API keys have been created.</p>
           ) : (
             <Table variant="plain">

@@ -1,6 +1,8 @@
 "use client";
 
 import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
+import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { useProjectApiEndpoint } from "../model/useProjectApiEndpoint";
 import { ApiGuide } from "./ApiGuide";
@@ -18,9 +20,12 @@ export function ProjectApiEndpoint({ projectId }: { projectId: string }) {
   return project.isError ? (
     <RetryNotice text="We couldn’t load this project." retry={retryProject} />
   ) : project.isPending ? (
-    <p className={muted} role="status">
-      Loading project…
-    </p>
+    <LoadingPlaceholder label="Loading project…">
+      <div className="grid gap-3">
+        <Skeleton className="h-5 w-36" />
+        <Skeleton className="h-12 w-full" />
+      </div>
+    </LoadingPlaceholder>
   ) : (
     <>
       {schema.isError && (
@@ -34,9 +39,12 @@ export function ProjectApiEndpoint({ projectId }: { projectId: string }) {
         />
       )}
       {schema.isPending ? (
-        <p className={muted} role="status">
-          Loading endpoint…
-        </p>
+        <LoadingPlaceholder label="Loading endpoint…">
+          <div className="grid gap-3">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        </LoadingPlaceholder>
       ) : schema.data && (!schema.isError || canShowConfirmedView) ? (
         <ApiGuide
           projectId={projectId}
