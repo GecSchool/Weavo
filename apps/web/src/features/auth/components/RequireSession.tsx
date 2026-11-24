@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
+import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { Button } from "@/shared/components/ui/Button";
 import { useSessionState, useAuthRuntime } from "../model/AuthProvider";
 
@@ -34,8 +36,13 @@ export function RequireSession({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <p role="status" className="m-6 font-ui">
-      Checking your session…
-    </p>
+    <main className="mx-auto w-full max-w-project-list px-6 py-8">
+      <LoadingPlaceholder label="Checking your session…">
+        <div className="grid gap-4">
+          <Skeleton className="h-8 w-1/3" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      </LoadingPlaceholder>
+    </main>
   );
 }
