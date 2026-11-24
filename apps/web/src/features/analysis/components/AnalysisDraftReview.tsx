@@ -177,6 +177,11 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             snapshot={snapshot}
             sources={sources}
             retries={review.retries}
+            pendingExclusions={
+              review.save.isPending
+                ? review.save.variables.changes.excluded_project_source_ids
+                : undefined
+            }
             disabled={editBlocked}
             removalIds={impactSourceIds}
             onRetry={retrySource}

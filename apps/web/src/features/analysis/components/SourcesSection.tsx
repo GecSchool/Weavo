@@ -16,6 +16,7 @@ type SourcesProps = {
   retries: SourceRetryStatus[];
   disabled: boolean;
   removalIds?: string[];
+  pendingExclusions?: string[];
   onRetry: (source: string) => void;
   onSave: (change: CandidateChanges) => void;
 };
@@ -26,6 +27,7 @@ export function SourcesSection({
   retries,
   disabled,
   removalIds = [],
+  pendingExclusions,
   onRetry,
   onSave,
 }: SourcesProps) {
@@ -70,10 +72,14 @@ export function SourcesSection({
           retryDisabled,
           mayChangeInclusion,
         }) => {
+          const updating =
+            pendingExclusions !== undefined &&
+            pendingExclusions.includes(id) !== sourceExcluded;
           return (
             <div
               className="grid gap-3 rounded-md border border-solid border-border p-4"
               key={id}
+              aria-busy={updating}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <SourceName label={sourceName(id, sources, candidate)} />
@@ -120,7 +126,11 @@ export function SourcesSection({
                     disabled={disabled}
                     onClick={() => onSave(toggleExcludedSource(excluded, id))}
                   >
-                    {sourceExcluded ? "Include source" : "Exclude source"}
+                    {updating
+                      ? "Updating…"
+                      : sourceExcluded
+                        ? "Include source"
+                        : "Exclude source"}
                   </Button>
                 )}
               </div>
