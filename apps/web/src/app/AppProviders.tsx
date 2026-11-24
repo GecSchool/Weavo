@@ -1,5 +1,7 @@
 "use client";
 
+import { WebServicesProvider } from "@/features/webServices";
+import { createProjectService } from "@/features/projects/services/projectService";
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AuthProvider } from "@/features/auth/model/AuthProvider";
@@ -25,10 +27,19 @@ function AppServices({ children }: { children: ReactNode }) {
       () => queries.clear(),
     );
     return {
+      services: {
+        projects: createProjectService(client),
+      },
       auth: { session, account: createAccountService(client) },
     };
   });
-  return <AuthProvider value={runtime.auth}>{children}</AuthProvider>;
+  return (
+    <AuthProvider value={runtime.auth}>
+      <WebServicesProvider value={runtime.services}>
+        {children}
+      </WebServicesProvider>
+    </AuthProvider>
+  );
 }
 
 export function AppProviders({ children }: { children: ReactNode }) {

@@ -1,9 +1,9 @@
 "use client";
 
-import { createServiceContext } from "@/shared/model/createServiceContext";
-import type { ProjectService } from "../types/projectApi";
+import { useWebServices } from "@/features/webServices";
 
-export const {
-  Provider: ProjectServiceProvider,
-  useService: useProjectService,
-} = createServiceContext<ProjectService>("ProjectService");
+export function useProjectService() {
+  const { projects } = useWebServices();
+  if (!projects) throw new Error("Project service is required.");
+  return projects;
+}

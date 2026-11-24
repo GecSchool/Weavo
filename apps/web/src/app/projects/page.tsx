@@ -5,8 +5,7 @@ import { buttonClasses } from "@/shared/components/ui/Button";
 
 export default function ProjectsPage() {
   return (
-    <>
-      <ProjectIndexHeader />
+    <ProjectIndexHeader>
       <main className="mx-auto w-full max-w-project-list px-6 py-8 font-ui text-foreground lg:px-0 lg:py-workspace-header">
         <div className="mb-7 flex flex-wrap items-start justify-between gap-4 lg:min-h-project-list-heading">
           <div className="grid gap-2">
@@ -26,6 +25,6 @@ export default function ProjectsPage() {
         </div>
         <ProjectsList />
       </main>
-    </>
+    </ProjectIndexHeader>
   );
 }

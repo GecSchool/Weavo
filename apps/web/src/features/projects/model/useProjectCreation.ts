@@ -1,5 +1,7 @@
 "use client";
 
+import { publicListUrl } from "./projectSourceUrl";
+import { useStartInitialAnalysis } from "./useStartInitialAnalysis";
 import { useProjectService } from "./projectServices";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -10,7 +12,6 @@ import {
   isConfirmedCreationFailure,
   isCreationRetryExpired,
   readCreationAttempt,
-  startInitialAnalysis,
   writeCreationAttempt,
   type CreationAttempt,
 } from "./projectCreation";
@@ -35,19 +36,10 @@ function validate(input: NewProject): FieldErrors {
     name: input.name ? undefined : "Enter a project name.",
     purpose: input.purpose ? undefined : "Describe what you want to collect.",
     sourceUrls: input.sourceUrls.map((source) => {
-      try {
-        const url = new URL(source);
-        if (
-          !["http:", "https:"].includes(url.protocol) ||
-          url.username ||
-          url.password
-        )
-          throw new Error();
-        if (seen.has(url.href)) return "This URL is already listed.";
-        seen.add(url.href);
-      } catch {
-        return "Enter a public HTTP or HTTPS URL.";
-      }
+      const url = publicListUrl(source);
+      if (!url) return "Enter a public HTTP or HTTPS URL.";
+      if (seen.has(url)) return "This URL is already listed.";
+      seen.add(url);
     }),
   };
 }
@@ -68,10 +60,15 @@ export function useProjectCreation(userId: string) {
       current.projectId
         ? Promise.resolve({ projectId: current.projectId })
         : service.create(current.input, current.key),
+    onSuccess: (_result, current) => {
+      if (!current.projectId)
+        void queryClient.invalidateQueries({
+          queryKey: projectsKey,
+          exact: true,
+        });
+    },
   });
-  const analyze = useMutation({
-    mutationFn: (projectId: string) => startInitialAnalysis(service, projectId),
-  });
+  const analyze = useStartInitialAnalysis(service, userId);
 
   function remember(current: CreationAttempt | null) {
     writeCreationAttempt(creationStorage(), userId, current);
@@ -94,20 +91,19 @@ export function useProjectCreation(userId: string) {
       try {
         ({ projectId } = await create.mutateAsync(current));
       } catch (error) {
-        if (isConfirmedCreationFailure(error)) remember(null);
+        const rejected = isConfirmedCreationFailure(error);
+        if (rejected) remember(null);
         setMessage(
-          isConfirmedCreationFailure(error)
+          rejected
             ? "Control could not create the project. Check the details and try again."
             : "We couldn’t confirm project creation. Retry to check the same request.",
         );
         return;
       }
       remember({ ...current, projectId });
-      void queryClient.invalidateQueries({ queryKey: projectsKey });
       try {
         const analysisId = await analyze.mutateAsync(projectId);
         remember(null);
-        void queryClient.invalidateQueries({ queryKey: projectsKey });
         router.push(analysisHref(projectId, analysisId));
       } catch {
         setMessage(

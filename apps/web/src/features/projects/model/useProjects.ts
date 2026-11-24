@@ -1,20 +1,18 @@
 "use client";
 
+import {
+  clearResumedCreation,
+  useStartInitialAnalysis,
+} from "./useStartInitialAnalysis";
 import { useProjectService } from "./projectServices";
 import { analysisHref } from "./projectLinks";
 import { projectListRow } from "./projectListState";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@/shared/types/ApiError";
 import type { ProjectService } from "../types/projectApi";
-import {
-  creationStorage,
-  readCreationAttempt,
-  startInitialAnalysis,
-  writeCreationAttempt,
-} from "./projectCreation";
 
-import { projectListOptions, projectsKey } from "./projectQueries";
+import { projectListOptions } from "./projectQueries";
 
 export { analysisHref } from "./projectLinks";
 
@@ -23,23 +21,16 @@ export function useInitialAnalysisStart(
   userId?: string,
 ) {
   const router = useRouter();
-  const cache = useQueryClient();
-  function clearResumedCreation(projectId: string) {
-    if (!userId) return;
-    const storage = creationStorage();
-    if (readCreationAttempt(storage, userId)?.projectId === projectId) {
-      writeCreationAttempt(storage, userId, null);
-    }
-  }
-  const start = useMutation({
-    mutationFn: (project: string) => startInitialAnalysis(service, project),
-    onSuccess: (id, project) => {
-      clearResumedCreation(project);
-      void cache.invalidateQueries({ queryKey: projectsKey });
-      router.push(analysisHref(project, id));
-    },
-  });
-  return { start, clearResumedCreation };
+  const start = useStartInitialAnalysis(service, userId);
+  return {
+    start,
+    clearResumedCreation: (projectId: string) =>
+      clearResumedCreation(userId, projectId),
+    startAndNavigate: (projectId: string) =>
+      start.mutate(projectId, {
+        onSuccess: (id) => router.push(analysisHref(projectId, id)),
+      }),
+  };
 }
 
 export function useProjects(userId?: string) {
@@ -61,7 +52,7 @@ export function useProjects(userId?: string) {
       false,
     startFailed: launch.start.isError,
     starting: launch.start.isPending,
-    startAnalysis: (projectId: string) => launch.start.mutate(projectId),
+    startAnalysis: launch.startAndNavigate,
     retryList: () => void projects.refetch({ cancelRefetch: false }),
     clearResumedCreation: launch.clearResumedCreation,
   };

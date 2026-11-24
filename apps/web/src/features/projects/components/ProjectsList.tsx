@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
+import { useContext } from "react";
+import { ProjectIndexAccount } from "../model/projectIndexAccount";
 import { Button, buttonClasses } from "@/shared/components/ui/Button";
 import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { useProjects } from "../model/useProjects";
@@ -11,7 +12,7 @@ const listState =
   "flex min-h-project-list-empty flex-col items-center justify-center gap-3.5 px-4 py-8 text-center";
 
 export function ProjectsList() {
-  const viewer = useCurrentAccount();
+  const userId = useContext(ProjectIndexAccount);
   const {
     projects,
     rows,
@@ -23,7 +24,7 @@ export function ProjectsList() {
     retryList,
     startAnalysis,
     clearResumedCreation,
-  } = useProjects(viewer.data?.userId);
+  } = useProjects(userId);
   const hasProjects = rows.length > 0;
   return (
     <>
