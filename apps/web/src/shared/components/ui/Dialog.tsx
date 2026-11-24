@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { IconButton } from "./IconButton";
 import { classes } from "./classNames";
 
@@ -48,20 +48,45 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
+    if (!open || !dialog) return;
+
+    const document = dialog.ownerDocument;
+    const active = document.activeElement;
+    const opener =
+      active instanceof HTMLElement && active !== document.body
+        ? active
+        : undefined;
+    const region = opener?.closest("section, main");
+    if (!dialog.open) dialog.showModal();
+
+    return () => {
+      if (dialog.open) dialog.close();
+      queueMicrotask(() => {
+        if (dialog.open || document.activeElement !== document.body) return;
+        if (opener?.isConnected) opener.focus({ preventScroll: true });
+        if (document.activeElement !== document.body) return;
+
+        const heading =
+          region?.querySelector<HTMLElement>("h1, h2") ??
+          document.querySelector<HTMLElement>("main h1");
+        if (heading?.isConnected) {
+          if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+          heading.focus({ preventScroll: true });
+        }
+      });
+    };
   }, [open]);
   return (
     <dialog
       ref={ref}
       role={kind}
-      data-placement={placement === "drawer" ? placement : undefined}
+      data-placement={placement}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       className={classes(
+        "ui-dialog",
         styles.dialog,
         styles[placement],
         appearance === "flat" && styles.flat,
