@@ -2,7 +2,9 @@
 
 import { Fragment, type ReactNode } from "react";
 import { useProjectPageContext } from "../model/projectPageContext";
-import { LoadingNotice } from "@/shared/components/LoadingNotice";
+import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
+import { LoadingTable } from "@/shared/components/LoadingTable";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { dashboardTitle, muted } from "@/shared/components/workspaceStyles";
 import { ProjectActivityContext } from "../model/projectActivityContext";
@@ -26,11 +28,14 @@ export function ProjectActivity({
   task: ReactNode;
 }) {
   const { viewer } = useProjectPageContext();
-  const dashboard = useProjectDashboard(projectId, view, viewer.data?.userId);
+  const dashboard = useProjectDashboard(
+    projectId,
+    view,
+    viewer.data?.userId,
+    viewer.isPending,
+  );
   return (
-    <ProjectActivityContext.Provider
-      value={{ ...dashboard, checkingAccount: viewer.isPending }}
-    >
+    <ProjectActivityContext.Provider value={dashboard}>
       <div className="max-w-workspace-content">
         {dashboard.projectFailed ? (
           <RetryNotice
@@ -38,7 +43,19 @@ export function ProjectActivity({
             retry={dashboard.retryProject}
           />
         ) : !dashboard.projectReady ? (
-          <LoadingNotice>Loading project…</LoadingNotice>
+          <div className="grid gap-6">
+            <LoadingPlaceholder label="Loading project…">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Skeleton className="h-8 sm:col-span-3 sm:w-1/3" />
+                <Skeleton className="h-16" />
+                <Skeleton className="h-16" />
+                <Skeleton className="h-16" />
+              </div>
+            </LoadingPlaceholder>
+            <div aria-hidden="true">
+              <LoadingTable label="Loading source summary…" columns={4} />
+            </div>
+          </div>
         ) : dashboard.sourceUnavailable ? (
           <div className="grid gap-4">
             <BackToDashboard projectId={projectId} />

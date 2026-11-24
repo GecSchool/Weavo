@@ -5,6 +5,8 @@ import { ProjectsHeader } from "@/features/projects/components/ProjectsHeader";
 import { ProjectWorkspace } from "@/features/projects/components/ProjectWorkspace";
 import { Button, buttonClasses } from "@/shared/components/ui/Button";
 import { Icon } from "@/shared/components/ui/Icon";
+import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { Spinner } from "@/shared/components/ui/Spinner";
 import { heading, muted, titleClass, outlineLink } from "./reviewStyles";
 
@@ -14,7 +16,7 @@ export function AnalysisReviewStatus() {
   const {
     review,
     projectId,
-    viewer,
+    viewerName,
     name,
     projectUrl,
     project,
@@ -28,7 +30,7 @@ export function AnalysisReviewStatus() {
         projectId={projectId}
         name={name}
         section="Collection settings"
-        viewer={viewer.data?.name}
+        viewer={viewerName}
       >
         <div className="grid justify-items-start gap-4">
           <h1 className={titleClass}>
@@ -62,7 +64,7 @@ export function AnalysisReviewStatus() {
         projectId={projectId}
         name={name}
         section="Collection settings"
-        viewer={viewer.data?.name}
+        viewer={viewerName}
       >
         <div className="grid justify-items-start gap-4">
           <h1 className={titleClass}>Draft editing closed</h1>
@@ -96,7 +98,7 @@ export function AnalysisReviewStatus() {
   if (notReady) {
     return (
       <>
-        <ProjectsHeader name={viewer.data?.name} />
+        <ProjectsHeader name={viewerName} />
         <main className="mx-auto grid w-full max-w-project-create gap-8 px-6 py-8 font-ui text-foreground lg:px-0 lg:py-auth-back">
           <Link
             href="/projects"
@@ -104,7 +106,7 @@ export function AnalysisReviewStatus() {
           >
             <Icon name="back" size="sm" /> All projects
           </Link>
-          {review.analysis.isError ? (
+          {review.draftFailed ? (
             <div className="grid justify-items-start gap-3">
               <h1 className={titleClass}>Analysis unavailable</h1>
               <p className={muted} role="alert">
@@ -126,7 +128,7 @@ export function AnalysisReviewStatus() {
               <h1 className={titleClass}>
                 {snapshot ? "Analysis in progress" : "Loading analysis…"}
               </h1>
-              {snapshot && (
+              {snapshot ? (
                 <>
                   <p className={muted}>
                     We’re checking your sources and suggesting common fields.
@@ -140,13 +142,20 @@ export function AnalysisReviewStatus() {
                       className="flex items-center gap-2 text-body-sm text-muted-foreground"
                       role="status"
                     >
-                      <Spinner size="sm" /> Analysis started
+                      <Spinner decorative size="sm" /> Analysis started
                     </div>
                   </div>
                   <p className={muted}>
                     Source results are available after analysis finishes.
                   </p>
                 </>
+              ) : (
+                <LoadingPlaceholder label="Loading analysis status…">
+                  <div className="grid gap-4">
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-4 w-1/2" />
+                  </div>
+                </LoadingPlaceholder>
               )}
             </div>
           )}

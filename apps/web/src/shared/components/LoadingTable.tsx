@@ -1,0 +1,44 @@
+import { LoadingPlaceholder } from "./LoadingPlaceholder";
+import { Skeleton } from "./ui/Skeleton";
+import { Table } from "./ui/Table";
+
+export function LoadingTable({
+  label,
+  columns,
+  rows = 3,
+}: {
+  label: string;
+  columns: number | readonly string[];
+  rows?: number;
+}) {
+  const headings =
+    typeof columns === "number"
+      ? Array.from({ length: columns }, () => null)
+      : columns;
+  return (
+    <LoadingPlaceholder label={label}>
+      <Table variant="lined" className="table-fixed">
+        <thead>
+          <tr>
+            {headings.map((heading, index) => (
+              <th key={index} scope="col">
+                {heading ?? <Skeleton className="w-2/3" />}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rows }, (_, row) => (
+            <tr key={row}>
+              {headings.map((_, column) => (
+                <td key={column}>
+                  <Skeleton className="w-3/4" />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    </LoadingPlaceholder>
+  );
+}

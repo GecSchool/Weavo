@@ -1,5 +1,6 @@
 import { recordIdField } from "../model/recordFilters";
 import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
+import { LoadingTable } from "@/shared/components/LoadingTable";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import type { ReactNode } from "react";
 import type { ActiveSchema } from "@/features/analysis/types/analysis";
@@ -70,11 +71,14 @@ export function PublishedRecords({
       ) : visible.isError ? (
         openRecordId === undefined && listError
       ) : visible.isPending ? (
-        <p className={muted} role="status">
-          {cursorRestarted
-            ? "The dataset changed. Loading the first page…"
-            : "Loading records…"}
-        </p>
+        <LoadingTable
+          label={
+            cursorRestarted
+              ? "The dataset changed. Loading the first page…"
+              : "Loading records…"
+          }
+          columns={visibleFields.length || 1}
+        />
       ) : !hasRecords ? (
         <section className="grid gap-2">
           <h2 className={sectionTitle}>

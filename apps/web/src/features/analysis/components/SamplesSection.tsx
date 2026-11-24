@@ -1,3 +1,4 @@
+import { LoadingNotice } from "@/shared/components/LoadingNotice";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { Button } from "@/shared/components/ui/Button";
 import { Table } from "@/shared/components/ui/Table";
@@ -131,11 +132,13 @@ export function SamplesSection({
   fields,
   sources,
   onReviewRule,
+  validationPending = snapshot.validation_status === "PENDING",
   ruleEditingDisabled,
 }: {
   snapshot: AnalysisSnapshot;
   fields: AnalysisField[];
   sources: ProjectSource[];
+  validationPending?: boolean;
   onReviewRule?: (selection: ConnectorSelection) => void;
   ruleEditingDisabled?: boolean;
 }) {
@@ -147,12 +150,19 @@ export function SamplesSection({
       <p className={muted}>
         Check the raw and normalized values before approving this draft.
       </p>
-      {valid < 10 && (
+      {validationPending && (
+        <LoadingNotice>
+          {snapshot.validation_status === "PENDING"
+            ? "Validating your draft…"
+            : "Loading the latest draft…"}
+        </LoadingNotice>
+      )}
+      {!validationPending && valid < 10 && (
         <p className={muted}>
           There are {valid} valid samples. Review coverage before continuing.
         </p>
       )}
-      {!withSamples.length && (
+      {!validationPending && !withSamples.length && (
         <p className={muted}>No samples are available for this draft.</p>
       )}
       {withSamples.map((source) => {
@@ -167,6 +177,13 @@ export function SamplesSection({
                 snapshot.candidate,
               )}
             </h3>
+            {validationPending && (
+              <p className={muted}>
+                {source.sample_revision === null
+                  ? "Previous samples. Their revision is unavailable."
+                  : `Samples from revision ${source.sample_revision}. Current validation is pending.`}
+              </p>
+            )}
             {source.samples.map((sample) => (
               <SampleCard
                 key={sample.sample_index}

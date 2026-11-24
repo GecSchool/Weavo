@@ -1,6 +1,7 @@
 "use client";
 
 import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
+import { LoadingTable } from "@/shared/components/LoadingTable";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { useProjectDataset } from "../model/useProjectDataset";
 import { PublishedRecords } from "./PublishedRecords";
@@ -20,9 +21,7 @@ export function ProjectRecords({ projectId }: { projectId: string }) {
       retry={retryMetadata}
     />
   ) : project.isPending || schema.isPending ? (
-    <p className={muted} role="status">
-      Loading project data…
-    </p>
+    <LoadingTable label="Loading project data…" columns={4} />
   ) : !schema.data ? (
     <section className="grid gap-2">
       <h2 className={sectionTitle}>Waiting for first publication</h2>

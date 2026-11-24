@@ -1,6 +1,6 @@
 "use client";
 
-import { LoadingNotice } from "@/shared/components/LoadingNotice";
+import { LoadingTable } from "@/shared/components/LoadingTable";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { Button } from "@/shared/components/ui/Button";
 import { Icon } from "@/shared/components/ui/Icon";
@@ -32,13 +32,14 @@ import { StatusText } from "./StatusText";
 import { UnconfirmedCollectionRequest } from "./UnconfirmedCollectionRequest";
 
 export function SourceCollectionDetails() {
-  const { sourcePanel, checkingAccount } = useProjectActivityContext();
+  const sourcePanel = useProjectActivityContext("sourcePanel");
   if (!sourcePanel) return null;
   const {
     projectId,
     source,
     jobs,
     loading,
+    checkingAccount,
     failed,
     retry,
     request,
@@ -245,7 +246,15 @@ export function SourceCollectionDetails() {
             retry={retry}
           />
         ) : loading ? (
-          <LoadingNotice>Loading collections…</LoadingNotice>
+          <LoadingTable
+            label="Loading collections…"
+            columns={[
+              "Collection time",
+              "List items",
+              "Successful extractions",
+              "Result",
+            ]}
+          />
         ) : history.length ? (
           <Table variant="plain">
             <thead className="text-body-xs text-muted-foreground">
