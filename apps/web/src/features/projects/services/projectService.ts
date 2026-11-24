@@ -1,0 +1,150 @@
+import type { AxiosInstance } from "axios";
+import { ApiError } from "@/shared/types/ApiError";
+import type {
+  ProjectDetails,
+  ProjectListItem,
+  ProjectService,
+  ProjectSource,
+} from "../types/projectApi";
+
+function invalidProjectResponse() {
+  return new ApiError({
+    kind: "http",
+    code: "INVALID_PROJECT_RESPONSE",
+    message: "Control returned an unexpected project response.",
+    retryable: false,
+  });
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  throw invalidProjectResponse();
+}
+
+function asString(value: unknown) {
+  if (typeof value === "string" && value.trim()) return value;
+  throw invalidProjectResponse();
+}
+
+function nullableString(value: unknown) {
+  return value === null ? null : asString(value);
+}
+
+function nullableCount(value: unknown) {
+  if (value === null) return null;
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0)
+    return value;
+  throw invalidProjectResponse();
+}
+
+function listOf<T>(value: unknown, parse: (item: unknown) => T) {
+  if (!Array.isArray(value)) throw invalidProjectResponse();
+  return value.map(parse);
+}
+
+function projectItem(value: unknown): ProjectListItem {
+  const body = asRecord(value);
+  const id = asString(body.project_id);
+  const name = asString(body.name);
+  const status = asString(body.status);
+  if (status === "DELETING" || status === "DELETE_FAILED") {
+    return { kind: "blocked", id, name, status };
+  }
+  if (typeof body.email_enabled !== "boolean") throw invalidProjectResponse();
+  return {
+    kind: "available",
+    id,
+    name,
+    status,
+    emailEnabled: body.email_enabled,
+    purpose: asString(body.purpose),
+    currentAnalysisId: nullableString(body.current_analysis_id),
+    currentJobId: nullableString(body.current_job_id),
+    lastSuccessAt: nullableString(body.last_success_at ?? null),
+  };
+}
+
+export function parseProjectSourceMetrics(
+  value: unknown,
+): Omit<ProjectSource, "listUrl"> {
+  const body = asRecord(value);
+  return {
+    id: asString(body.project_source_id),
+    status: asString(body.status),
+    lastSuccessAt: nullableString(body.last_success_at),
+    nextScheduledAt: nullableString(body.next_scheduled_at),
+    durationMs: nullableCount(body.duration_ms),
+    listItemCount: nullableCount(body.list_item_count),
+    normalExtractedRecordCount: nullableCount(
+      body.normal_extracted_record_count,
+    ),
+  };
+}
+
+function projectSource(value: unknown): ProjectSource {
+  const body = asRecord(value);
+  return {
+    ...parseProjectSourceMetrics(body),
+    listUrl: asString(body.list_url),
+  };
+}
+
+function projectDetails(value: unknown, id: string): ProjectDetails {
+  const body = asRecord(value);
+  const item = projectItem(body);
+  if (item.kind === "blocked" || item.id !== id) throw invalidProjectResponse();
+  return { ...item, sources: listOf(body.sources, projectSource) };
+}
+
+const projectsPath = "/control/v1/projects";
+
+function pathFor(projectId: string) {
+  return `${projectsPath}/${encodeURIComponent(projectId)}`;
+}
+
+export function createProjectService(client: AxiosInstance): ProjectService {
+  return {
+    async list(signal) {
+      const { data } = await client.get<unknown>(projectsPath, { signal });
+      return listOf(asRecord(data).projects, projectItem);
+    },
+    async get(id, signal) {
+      const { data } = await client.get<unknown>(pathFor(id), { signal });
+      return projectDetails(data, id);
+    },
+    async create(input, requestKey) {
+      const response = await client.post<unknown>(
+        projectsPath,
+        {
+          name: input.name,
+          purpose: input.purpose,
+          source_urls: input.sourceUrls,
+          email_enabled: input.emailEnabled,
+        },
+        { headers: { "Idempotency-Key": requestKey } },
+      );
+      if (response.status !== 201) throw invalidProjectResponse();
+      return { projectId: asString(asRecord(response.data).project_id) };
+    },
+    async listSources(id, signal) {
+      const { data } = await client.get<unknown>(`${pathFor(id)}/sources`, {
+        signal,
+      });
+      return listOf(asRecord(data).sources, projectSource);
+    },
+    async beginAnalysis(id, sourceIds, mode) {
+      const response = await client.post<unknown>(`${pathFor(id)}/analyses`, {
+        project_source_ids: sourceIds,
+        mode,
+      });
+      if (response.status !== 202) throw invalidProjectResponse();
+      const body = asRecord(response.data);
+      return {
+        analysisId: asString(body.analysis_id),
+        jobId: asString(body.job_id),
+      };
+    },
+  };
+}
