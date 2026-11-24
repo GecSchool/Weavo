@@ -182,8 +182,41 @@ export function useAnalysisReviewFlow({
     projectId,
     manageSources,
     selectedSource,
-    viewer,
-    review,
+    viewerName: viewer.data?.name,
+    viewerFailed: viewer.isError,
+    review: {
+      approval: review.approval,
+      canceled: review.canceled,
+      busy: review.busy,
+      reloadAnalysis: review.reloadAnalysis,
+      draftFailed: review.analysis.isError,
+      draftRefreshing: review.analysis.isFetching,
+      projectFailed: review.project.isError,
+      projectRefreshing: review.project.isFetching,
+      schemaFailed: review.schema.isError,
+      notice: review.notice,
+      hasError: review.hasError,
+      issues: review.issues,
+      receiptReady: review.receiptReady,
+      step: review.step,
+      retries: review.retries,
+      pendingExclusions: review.save.isPending
+        ? review.save.variables.changes.excluded_project_source_ids
+        : undefined,
+      saving: review.save.isPending,
+      saveError:
+        review.save.isError && review.issues.length === 0
+          ? review.notice
+          : undefined,
+      approving: review.approve.isPending,
+      retryRunning: review.retryRunning,
+      requestedRemovals: review.requestedRemovals,
+      changeError: review.changeSource.isError ? review.notice : undefined,
+      changingSource: review.changeSource.isPending,
+      pendingChange: review.changeSource.isPending
+        ? review.changeSource.variables.change
+        : undefined,
+    },
     editor,
     closeEditor: () => setEditor(undefined),
     confirmation,
