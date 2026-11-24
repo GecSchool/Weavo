@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { Button } from "@/shared/components/ui/Button";
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
@@ -8,33 +10,37 @@ const sectionHeading = "m-0 text-title-base font-semibold";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountProfile() {
-  const account = useAccountSettingsContext();
+  const account = useAccountSettingsContext("profile");
 
   return (
     <>
-      {account.profile.isPending && (
-        <p role="status" className={muted}>
-          Loading profile…
-        </p>
+      {account.loading && (
+        <LoadingPlaceholder label="Loading profile…">
+          <div className="grid w-full max-w-profile-name gap-4">
+            <Skeleton className="h-4 w-1/4" />
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        </LoadingPlaceholder>
       )}
-      {account.profile.isError && (
+      {account.failed && (
         <div className="grid justify-items-start gap-2">
           <p role="alert" className={muted}>
             We couldn’t load your profile.
           </p>
-          <Button variant="outline" onClick={account.retryProfile}>
+          <Button variant="outline" onClick={account.retry}>
             Try again
           </Button>
         </div>
       )}
-      {account.profile.data && (
+      {account.data && (
         <section aria-labelledby="profile-heading" className="grid gap-4">
           <h2 id="profile-heading" className={sectionHeading}>
             Profile
           </h2>
           <dl className="m-0 grid gap-1">
             <dt className="text-body-xs text-muted-foreground">Email</dt>
-            <dd className="m-0 text-body-sm">{account.profile.data.email}</dd>
+            <dd className="m-0 text-body-sm">{account.data.email}</dd>
           </dl>
           <form
             onSubmit={account.submitName}

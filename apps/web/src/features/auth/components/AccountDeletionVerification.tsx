@@ -5,7 +5,7 @@ import { useAccountSettingsContext } from "../model/accountSettingsContext";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountDeletionVerification() {
-  const account = useAccountSettingsContext();
+  const account = useAccountSettingsContext("deletion");
 
   return (
     <div className="grid justify-items-start gap-4">

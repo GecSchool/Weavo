@@ -7,7 +7,7 @@ const sectionHeading = "m-0 text-title-base font-semibold";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountDeletion() {
-  const account = useAccountSettingsContext();
+  const account = useAccountSettingsContext("deletion");
 
   return (
     <>

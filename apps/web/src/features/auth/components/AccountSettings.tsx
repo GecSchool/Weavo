@@ -21,7 +21,7 @@ export function AccountSettings({ children }: { children: ReactNode }) {
         title="Account"
         onNavigate={account.onNavigate}
         headerAction={
-          account.withdrawal === "idle" ? account.profile.data?.name : undefined
+          account.withdrawal === "idle" ? account.accountName : undefined
         }
         navigation={
           account.withdrawal === "idle" && (

@@ -54,47 +54,58 @@ export function useAccountSettings() {
 
   return {
     onNavigate: unsaved.onNavigate,
-    retryProfile: () => void profile.refetch(),
-    profile,
-    name,
-    valid,
-    saved,
-    busy,
-    confirmOpen: confirming,
+    accountName: profile.data?.name,
+    profile: {
+      loading: profile.isPending,
+      failed: profile.isError,
+      retry: () => void profile.refetch(),
+      data: profile.data,
+      name,
+      valid,
+      saved,
+      busy,
+      savePending: save.isPending,
+      saveFailed: save.isError,
+      canSave: valid && normalized !== profile.data?.name && !busy,
+      changeName(value: string) {
+        setDraft(value);
+        setSaved(false);
+        save.reset();
+      },
+      submitName(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (valid && normalized !== profile.data?.name && !busy) {
+          save.mutate(normalized, {
+            onSuccess: () => {
+              setDraft(undefined);
+              setSaved(true);
+            },
+          });
+        }
+      },
+    },
+    session: {
+      busy,
+      logoutPending: logout.isPending,
+      logoutFailed: logout.isError,
+      signOut() {
+        if (!busy && unsaved.confirmNavigation()) logout.mutate();
+      },
+    },
     withdrawal,
-    savePending: save.isPending,
-    logoutPending: logout.isPending,
-    withdrawalPending: withdraw.isPending,
-    saveFailed: save.isError,
-    logoutFailed: logout.isError,
-    withdrawalFailed: withdraw.isError,
-    canSave: valid && normalized !== profile.data?.name && !busy,
-    changeName(value: string) {
-      setDraft(value);
-      setSaved(false);
-      save.reset();
-    },
-    submitName(event: FormEvent<HTMLFormElement>) {
-      event.preventDefault();
-      if (valid && normalized !== profile.data?.name && !busy) {
-        save.mutate(normalized, {
-          onSuccess: () => {
-            setDraft(undefined);
-            setSaved(true);
-          },
-        });
-      }
-    },
-    signOut() {
-      if (!busy && unsaved.confirmNavigation()) logout.mutate();
-    },
-    openConfirm(open: boolean) {
-      if (withdraw.isPending) return;
-      withdraw.reset();
-      setConfirming(open);
-    },
-    deleteAccount() {
-      if (!busy) withdraw.mutate();
+    deletion: {
+      busy,
+      confirmOpen: confirming,
+      withdrawalPending: withdraw.isPending,
+      withdrawalFailed: withdraw.isError,
+      openConfirm(open: boolean) {
+        if (withdraw.isPending) return;
+        withdraw.reset();
+        setConfirming(open);
+      },
+      deleteAccount() {
+        if (!busy) withdraw.mutate();
+      },
     },
   };
 }

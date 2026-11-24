@@ -6,7 +6,7 @@ const sectionHeading = "m-0 text-title-base font-semibold";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountSession() {
-  const account = useAccountSettingsContext();
+  const account = useAccountSettingsContext("session");
 
   return (
     <section
