@@ -222,7 +222,7 @@ export function ApprovalSection({
           Compare sample responses
         </Button>
       )}
-      {!canApprove && removalImpact.ready && (
+      {!canApprove && (removalImpact.ready || snapshot.approval_block) && (
         <p role="status" className={muted}>
           {snapshot.approval_block
             ? previousChangePending

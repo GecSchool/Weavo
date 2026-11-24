@@ -38,7 +38,7 @@ export function AnalysisReviewStatus() {
           </h1>
           <p className={muted} role="status">
             {review.approval
-              ? "Your request was accepted. You can follow collection and ingestion in the project dashboard."
+              ? "Your approval was received. Follow the change in the project dashboard."
               : "The draft was canceled before approval."}
           </p>
           <Link
