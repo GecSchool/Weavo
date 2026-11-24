@@ -1,0 +1,75 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { Icon } from "@/shared/components/ui/Icon";
+import { WorkspaceShell } from "@/shared/components/WorkspaceShell";
+
+const sections = [
+  ["Dashboard", ""],
+  ["Data", "data"],
+  ["API access", "api-access"],
+  ["Collection settings", "collection-settings"],
+  ["Project settings", "settings"],
+] as const;
+
+type Props = {
+  projectId: string;
+  name: string;
+  section: (typeof sections)[number][0];
+  viewer?: string;
+  onNavigate?: (event: { preventDefault: () => void }) => void;
+  children: ReactNode;
+};
+
+export function ProjectWorkspace({
+  projectId,
+  name,
+  section,
+  viewer,
+  onNavigate,
+  children,
+}: Props) {
+  const root = `/projects/${encodeURIComponent(projectId)}`;
+  return (
+    <WorkspaceShell
+      title={`Projects / ${name}`}
+      headerAction={viewer}
+      onNavigate={onNavigate}
+      footer={
+        <Link
+          href="/account/settings"
+          onNavigate={onNavigate}
+          className="block p-3 text-body-sm text-muted-foreground no-underline hover:underline"
+        >
+          Account settings
+        </Link>
+      }
+      navigation={
+        <>
+          <Link
+            href="/projects"
+            onNavigate={onNavigate}
+            className="flex items-center gap-2 text-body-xs text-muted-foreground no-underline hover:underline"
+          >
+            <Icon name="back" size="sm" /> All projects
+          </Link>
+          <span className="mb-4 break-words text-body-sm font-medium">
+            {name}
+          </span>
+          {sections.map(([title, segment]) => (
+            <Link
+              key={title}
+              href={segment ? `${root}/${segment}` : root}
+              onNavigate={onNavigate}
+              aria-current={title === section ? "page" : undefined}
+              className={`rounded-md p-3 text-body-sm no-underline hover:bg-background ${title === section ? "bg-background text-foreground" : "text-muted-foreground"}`}
+            >
+              {title}
+            </Link>
+          ))}
+        </>
+      }
+    >
+      {children}
+    </WorkspaceShell>
+  );
+}
