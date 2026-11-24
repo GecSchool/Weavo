@@ -1,5 +1,6 @@
-import type { ActiveSchema, Candidate } from "../types/analysis";
-import { compareFields } from "./analysisRules";
+import type { ActiveSchema } from "@/features/projects/types/activeSchema";
+import type { Candidate } from "../types/analysis";
+import { compareFields } from "./schemaChanges";
 import { includedRules } from "./analysisReviewData";
 import { usePublishedSamples } from "./useAnalysisReview";
 

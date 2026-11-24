@@ -34,3 +34,16 @@ export function projectListOptions(service: ProjectService) {
         : false,
   });
 }
+
+export const activeSchemaKey = (projectId: string) =>
+  [...projectScopeKey(projectId), "schema"] as const;
+
+export function activeSchemaOptions(
+  service: ProjectService,
+  projectId: string,
+) {
+  return queryOptions({
+    queryKey: activeSchemaKey(projectId),
+    queryFn: ({ signal }) => service.activeSchema(projectId, signal),
+  });
+}

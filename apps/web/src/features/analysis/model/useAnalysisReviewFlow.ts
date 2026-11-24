@@ -66,6 +66,9 @@ export function useAnalysisReviewFlow({
     impactSourceIds.length === 0 &&
     !pending &&
     !review.retryRunning &&
+    !snapshot?.approval_block &&
+    (!snapshot?.rule_changes ||
+      snapshot.rule_changes.revision === snapshot.candidate_revision) &&
     !review.busy &&
     !!snapshot &&
     validationMatches(snapshot);

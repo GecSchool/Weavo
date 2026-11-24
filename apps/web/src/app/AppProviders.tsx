@@ -2,7 +2,6 @@
 
 import {
   createAnalysisService,
-  loadActiveSchema,
   loadPublishedSamples,
 } from "@/features/analysis/services/analysisService";
 import type { AnalysisServices } from "@/features/analysis/types/analysis";
@@ -37,8 +36,6 @@ function AppServices({ children }: { children: ReactNode }) {
         analysis: {
           draft: (projectId, analysisId) =>
             createAnalysisService(client, projectId, analysisId),
-          activeSchema: (projectId, signal) =>
-            loadActiveSchema(client, projectId, signal),
           publishedSamples: (projectId, version, signal) =>
             loadPublishedSamples(client, projectId, version, signal),
         } satisfies AnalysisServices,
