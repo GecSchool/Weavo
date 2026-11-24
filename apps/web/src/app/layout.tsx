@@ -8,7 +8,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Weavo",
-  description: "웹 데이터 통합 및 API 자동 생성 플랫폼",
+  description: "Web data integration and automatic API generation",
 };
 
 export default function RootLayout({
