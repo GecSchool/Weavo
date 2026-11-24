@@ -1,3 +1,4 @@
+import { recordsPath, type RecordService } from "../types/records";
 import type { AxiosInstance } from "axios";
 import { ApiError } from "@/shared/types/ApiError";
 import type {
@@ -60,10 +61,6 @@ function parseRecord(value: unknown): ProjectRecord {
   };
 }
 
-export function recordsPath(projectId: string, version: number) {
-  return `/api/projects/${encodeURIComponent(projectId)}/v${version}/records`;
-}
-
 export function criteriaParams(criteria: RecordsCriteria) {
   const params = new URLSearchParams({
     sort_by: criteria.sort.field,
@@ -80,7 +77,7 @@ export function createRecordService(
   client: AxiosInstance,
   projectId: string,
   version: number,
-) {
+): RecordService {
   const path = recordsPath(projectId, version);
   return {
     async list(

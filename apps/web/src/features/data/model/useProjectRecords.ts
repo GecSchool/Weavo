@@ -1,14 +1,20 @@
 "use client";
 
+import { useDataServices } from "./dataServices";
+import {
+  datasetKey,
+  recordListOptions,
+  recordDetailOptions,
+} from "./recordQueries";
+
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ActiveSchema } from "@/features/analysis/types/analysis";
-import { loadActiveSchema } from "@/features/analysis/services/analysisService";
-import { useWebRuntime } from "@/features/auth/model/AuthProvider";
+import { activeSchemaOptions } from "@/features/analysis/model/analysisQueries";
+import { useAnalysisServices } from "@/features/analysis/model/analysisServices";
 import { useProjectDetails } from "@/features/projects/model/useProjectDetails";
 import type { ProjectDetails } from "@/features/projects/types/projectApi";
 import { ApiError } from "@/shared/types/ApiError";
-import { createRecordService } from "../services/recordService";
 import type {
   RecordsCriteria,
   RecordsFilter,
@@ -41,14 +47,12 @@ function canKeepDataset(error: unknown) {
 }
 
 export function useProjectDataset(projectId: string) {
-  const { clients } = useWebRuntime();
+  const analysis = useAnalysisServices();
   const project = useProjectDetails(projectId, ({ state }) =>
     state.status === "success" ? refreshInterval : false,
   );
   const schema = useQuery({
-    queryKey: ["projects", projectId, "schema"],
-    queryFn: ({ signal }) =>
-      loadActiveSchema(clients.control, projectId, signal),
+    ...activeSchemaOptions(analysis, projectId),
     enabled: project.isSuccess,
     refetchInterval: ({ state }) =>
       state.status === "success" ? refreshInterval : false,
@@ -81,16 +85,16 @@ export function useProjectRecords(
   project: ProjectDetails | undefined,
   refreshSchema: () => void,
 ) {
-  const { clients } = useWebRuntime();
+  const { records } = useDataServices();
   const cache = useQueryClient();
   const version = schema.schema_version;
-  const service = createRecordService(clients.data, projectId, version);
+  const service = records(projectId, version);
   const [{ criteria, restartAt }, setRequest] = useState<RecordsRequest>({
     criteria: defaultCriteria,
   });
   const [recordId, setRecordId] = useState<number>();
   const [confirmedRevision, setConfirmedRevision] = useState<number>();
-  const key = ["projects", projectId, "records", version] as const;
+  const key = datasetKey(projectId, version);
   const currentJobId = project?.currentJobId ?? null;
   const sourceUpdates = JSON.stringify(
     project?.sources
@@ -98,11 +102,7 @@ export function useProjectRecords(
       .sort(([left], [right]) => left.localeCompare(right)) ?? [],
   );
   const visible = useQuery({
-    queryKey:
-      restartAt === undefined
-        ? [...key, criteria]
-        : [...key, criteria, restartAt],
-    queryFn: ({ signal }) => service.list(criteria, signal),
+    ...recordListOptions(service, key, criteria, restartAt),
     refetchInterval: ({ state }) =>
       currentJobId && state.status === "success" ? refreshInterval : false,
   });
@@ -126,9 +126,7 @@ export function useProjectRecords(
   const openRecordId = listDenied ? undefined : recordId;
   if (listDenied && recordId !== undefined) setRecordId(undefined);
   const detail = useQuery({
-    queryKey: [...key, "detail", openRecordId, confirmedRevision],
-    queryFn: ({ signal }) => service.get(openRecordId!, signal),
-    enabled: openRecordId !== undefined,
+    ...recordDetailOptions(service, key, openRecordId, confirmedRevision),
   });
   const obsolete = isStatus(visible.error, 410) || isStatus(detail.error, 410);
   const refreshed = useRef(false);
@@ -139,7 +137,7 @@ export function useProjectRecords(
   useEffect(() => {
     if (listDenied) {
       cache.removeQueries({
-        queryKey: ["projects", projectId, "records", version],
+        queryKey: datasetKey(projectId, version),
         type: "inactive",
       });
     }
@@ -160,7 +158,7 @@ export function useProjectRecords(
       previous.sourceUpdates !== sourceUpdates
     ) {
       void cache.invalidateQueries({
-        queryKey: ["projects", projectId, "records", version],
+        queryKey: datasetKey(projectId, version),
       });
     }
   }, [cache, currentJobId, sourceUpdates, projectId, version]);

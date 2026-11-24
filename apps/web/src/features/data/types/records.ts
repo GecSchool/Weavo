@@ -32,3 +32,14 @@ export type RecordsPage = {
   revision: number;
   nextCursor: string | null;
 };
+
+export type RecordService = {
+  list: (
+    criteria: RecordsCriteria,
+    signal?: AbortSignal,
+  ) => Promise<RecordsPage>;
+  get: (recordId: number, signal?: AbortSignal) => Promise<ProjectRecord>;
+};
+export function recordsPath(projectId: string, version: number) {
+  return `/api/projects/${encodeURIComponent(projectId)}/v${version}/records`;
+}
