@@ -1,17 +1,23 @@
 "use client";
 
+import { activeVersionOptions } from "./collectionQueries";
+import { useCollectionService } from "./collectionServices";
+import { useProjectService } from "./projectServices";
+
 import { useProjectDetails } from "./useProjectDetails";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useWebRuntime } from "@/features/auth/model/AuthProvider";
-import { createCollectionService } from "../services/collectionService";
-import { createProjectService } from "../services/projectService";
 import type {
   ProjectDetails,
   ProjectListItem,
   ProjectSettingsChange,
 } from "../types/projectApi";
-import { analysisHref, projectsKey } from "./useProjects";
+import { analysisHref } from "./projectLinks";
+import {
+  projectDetailKey,
+  projectScopeKey,
+  projectsKey,
+} from "./projectQueries";
 import { ApiError } from "@/shared/types/ApiError";
 
 type DeletionResult =
@@ -39,16 +45,14 @@ function isDefiniteRejection(error: unknown) {
 }
 
 export function useProjectSettings(projectId: string, collection = false) {
-  const { clients } = useWebRuntime();
-  const service = createProjectService(clients.control);
-  const collectionService = createCollectionService(clients.control);
+  const service = useProjectService();
+  const collectionService = useCollectionService();
   const router = useRouter();
   const cache = useQueryClient();
-  const key = [...projectsKey, projectId, "detail"] as const;
+  const key = projectDetailKey(projectId);
   const project = useProjectDetails(projectId);
   const activeVersion = useQuery({
-    queryKey: [...projectsKey, projectId, "active-version"],
-    queryFn: ({ signal }) => collectionService.activeVersion(projectId, signal),
+    ...activeVersionOptions(collectionService, projectId),
     enabled: collection && project.isSuccess,
   });
   const save = useMutation({
@@ -100,7 +104,7 @@ export function useProjectSettings(projectId: string, collection = false) {
           );
         }
       }
-      cache.removeQueries({ queryKey: [...projectsKey, projectId] });
+      cache.removeQueries({ queryKey: projectScopeKey(projectId) });
       void cache.invalidateQueries({ queryKey: projectsKey, exact: true });
       router.replace("/projects");
     },

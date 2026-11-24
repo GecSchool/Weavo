@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { createQueryClient } from "@/shared/model/createQueryClient";
 import type { ProjectDetails, ProjectService } from "../types/projectApi";
 import { projectDetailKey } from "./projectQueries";
-import { WebServicesProvider } from "@/features/webServices";
+import { ProjectServiceProvider } from "./projectServices";
 import { useProjectDetails } from "./useProjectDetails";
 
 it("loads and caches a project through the injected service contract", async () => {
@@ -27,14 +27,16 @@ it("loads and caches a project through the injected service contract", async () 
     create: vi.fn(),
     listSources: vi.fn(),
     beginAnalysis: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
   };
   const cache = createQueryClient();
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={cache}>
-        <WebServicesProvider value={{ projects: service }}>
+        <ProjectServiceProvider value={service}>
           {children}
-        </WebServicesProvider>
+        </ProjectServiceProvider>
       </QueryClientProvider>
     );
   }

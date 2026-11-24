@@ -1,3 +1,5 @@
+import { createCollectionService } from "@/features/projects/services/collectionService";
+import { createProjectService } from "@/features/projects/services/projectService";
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -26,8 +28,12 @@ const { adapter, navigator } = vi.hoisted(() => ({
   navigator: { push: vi.fn(), replace: vi.fn() },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigator }));
-vi.mock("@/features/auth/model/AuthProvider", () => ({
-  useWebRuntime: () => ({ clients: { control: createApiClient({ adapter }) } }),
+vi.mock("@/features/projects/model/collectionServices", () => ({
+  useCollectionService: () =>
+    createCollectionService(createApiClient({ adapter })),
+}));
+vi.mock("@/features/projects/model/projectServices", () => ({
+  useProjectService: () => createProjectService(createApiClient({ adapter })),
 }));
 vi.mock("@/features/auth/model/useCurrentAccount", () => ({
   useCurrentAccount: () => ({ data: { name: "Alex" } }),
