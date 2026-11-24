@@ -1,7 +1,6 @@
 import { ApiError } from "@/shared/types/ApiError";
 import {
   analysisFieldTypes,
-  type ActiveSchema,
   type AnalysisError,
   type AnalysisField,
   type AnalysisSample,
@@ -14,6 +13,7 @@ import {
   type Pagination,
   type SampleField,
   type SourceRule,
+  type RuleChangeSummary,
 } from "../types/analysis";
 
 export function invalid() {
@@ -252,6 +252,33 @@ function parseSource(value: unknown): AnalysisSource {
   };
 }
 
+function parseRuleChanges(value: unknown): RuleChangeSummary {
+  const summary = object(value);
+  const seen = new Set<string>();
+  return {
+    revision: integer(summary.revision),
+    entries: array(summary.entries, (value) => {
+      const entry = object(value);
+      const sourceId = string(entry.project_source_id);
+      const fieldId = nullable(entry.field_id, string);
+      const key = JSON.stringify([sourceId, fieldId]);
+      if (!sourceId || fieldId === "" || seen.has(key)) throw invalid();
+      seen.add(key);
+      return {
+        project_source_id: sourceId,
+        field_id: fieldId,
+        kind: choice(entry.kind, ["ADDED", "UPDATED", "REMOVED"]),
+      };
+    }),
+  };
+}
+
+function parseApprovalBlock(value: unknown) {
+  return {
+    code: choice(object(value).code, ["PREVIOUS_CHANGE_PENDING"] as const),
+  };
+}
+
 export function parseAnalysis(value: unknown): AnalysisSnapshot {
   const data = object(value);
   const sampleCount = nullable(
@@ -261,35 +288,19 @@ export function parseAnalysis(value: unknown): AnalysisSnapshot {
   if (sampleCount !== null && sampleCount > 50) throw invalid();
   return {
     analysis_id: string(data.analysis_id),
+    rule_changes:
+      data.rule_changes === undefined
+        ? undefined
+        : parseRuleChanges(data.rule_changes),
+    approval_block:
+      data.approval_block === undefined
+        ? undefined
+        : nullable(data.approval_block, parseApprovalBlock),
     recommendation_sample_count: sampleCount,
     status: choice(data.status, ["RUNNING", "READY", "FAILED", "CANCELLED"]),
     candidate_revision: integer(data.candidate_revision),
     validation_status: nullable(data.validation_status, string),
     candidate: nullable(data.candidate, parseCandidate),
     sources: array(data.sources, parseSource),
-  };
-}
-
-export function parseActiveSchema(data: unknown): ActiveSchema {
-  const body = object(data);
-  return {
-    schema_version: integer(body.schema_version),
-    fields: array(body.fields, (value) => {
-      const item = object(value);
-      if (typeof item.nullable !== "boolean") throw invalid();
-      return {
-        field_id: string(item.field_id),
-        display_name: string(item.display_name),
-        api_name: string(item.api_name),
-        type: choice(item.type, analysisFieldTypes),
-        nullable: item.nullable,
-        description:
-          item.description === undefined
-            ? undefined
-            : nullable(item.description, string),
-        display_order:
-          item.display_order == null ? null : integer(item.display_order),
-      };
-    }),
   };
 }

@@ -1,22 +1,18 @@
 "use client";
 
+import { useProjectService } from "@/features/projects/model/projectServices";
+import { activeSchemaOptions } from "@/features/projects/model/projectQueries";
 import { useDraftJobs } from "./useDraftJobs";
-import { isHttpStatus } from "@/shared/model/apiFailure";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useProjectDetails } from "@/features/projects/model/useProjectDetails";
 import {
-  projectScopeKey,
-  projectsKey,
-} from "@/features/projects/model/projectQueries";
-import { ApiError } from "@/shared/types/ApiError";
-import {
-  activeSchemaOptions,
   analysisDraftOptions,
   publishedSamplesOptions,
 } from "./analysisQueries";
 import { useAnalysisServices } from "./analysisServices";
-import type { CandidateChanges, CandidateIssue } from "../types/analysis";
+import { candidateIssues } from "./analysisFeedback";
+import { useDraftMutations } from "./useDraftMutations";
 import { useDraftReceipt } from "./useDraftReceipt";
 
 export const reviewSteps = [
@@ -36,34 +32,12 @@ export function usePublishedSamples(
   return useQuery(publishedSamplesOptions(services, projectId, version, open));
 }
 
-function conflict(error: unknown) {
-  return isHttpStatus(error, 409);
-}
-
-function candidateIssues(error: unknown): CandidateIssue[] {
-  if (!(error instanceof ApiError) || error.code !== "INVALID_CANDIDATE")
-    return [];
-  const entries: unknown = error.details?.errors;
-  if (!Array.isArray(entries)) return [];
-  return entries.filter(
-    (entry: unknown): entry is CandidateIssue =>
-      entry !== null &&
-      typeof entry === "object" &&
-      "path" in entry &&
-      typeof entry.path === "string" &&
-      "message" in entry &&
-      typeof entry.message === "string" &&
-      entry.message.trim() !== "",
-  );
-}
-
 export function useAnalysisReview(
   projectId: string,
   analysisId: string,
   userId?: string,
 ) {
   const services = useAnalysisServices();
-  const queryClient = useQueryClient();
   const service = services.draft(projectId, analysisId);
   const draftOptions = analysisDraftOptions(service, projectId, analysisId);
   const [step, setStep] = useState(0);
@@ -86,13 +60,15 @@ export function useAnalysisReview(
       state.status !== "error" &&
       (state.data?.status === "RUNNING" ||
         state.data?.validation_status === "PENDING" ||
+        !!state.data?.approval_block ||
         receipt.minRevision > (state.data?.candidate_revision ?? 0))
         ? 1_500
         : false,
   });
   const project = useProjectDetails(projectId);
+  const projectService = useProjectService();
   const schema = useQuery({
-    ...activeSchemaOptions(services, projectId),
+    ...activeSchemaOptions(projectService, projectId),
     enabled: analysis.data?.status === "READY" && !!project.data,
   });
   const {
@@ -103,96 +79,17 @@ export function useAnalysisReview(
     revisionIsCurrent,
   } = useDraftJobs(service, projectId, analysis, draftReceipt);
 
-  function refreshConflict(error: unknown, revision: number) {
-    if (error instanceof ApiError && error.code === "REVISION_CONFLICT") {
-      const reported = error.details?.current_revision;
-      requireRevision(
-        typeof reported === "number" && Number.isSafeInteger(reported)
-          ? Math.max(revision + 1, reported)
-          : revision + 1,
-      );
-    }
-    reloadAnalysis();
-  }
-
-  function refreshProject() {
-    void queryClient.invalidateQueries({ queryKey: projectsKey, exact: true });
-    void queryClient.invalidateQueries({
-      queryKey: projectScopeKey(projectId),
-    });
-  }
-
-  const save = useMutation({
-    mutationFn: ({
-      revision,
-      changes,
-    }: {
-      revision: number;
-      changes: CandidateChanges;
-    }) => service.save(revision, changes),
-    onSuccess: ({ revision, validation }) => {
-      requireRevision(revision);
-      setNotice(
-        validation === "PENDING"
-          ? "Draft saved. Rechecking the affected sources…"
-          : "Draft saved.",
-      );
-      void analysis.refetch();
-    },
-    onError: (error, { revision }) => {
-      setNotice(
-        conflict(error)
-          ? "The draft changed. Review the latest revision before saving again."
-          : candidateIssues(error).length
-            ? "Review the settings rejected by validation."
-            : error instanceof ApiError && error.status === 422
-              ? error.message
-              : "The draft could not be saved.",
-      );
-      refreshConflict(error, revision);
-    },
-  });
-  const retry = useMutation({
-    mutationFn: ({ sourceId }: { sourceId: string; revision: number }) =>
-      service.retry(sourceId),
-    onSuccess: (jobId, { sourceId, revision }) => {
-      trackJob(sourceId, jobId, { retry: revision });
-      setNotice("Source retry received.");
-    },
-    onError: () => setNotice("The source retry could not be requested."),
-  });
-  const approve = useMutation({
-    mutationFn: async (revision: number) => {
-      const { data: current } = await project.refetch({ throwOnError: true });
-      if (current?.currentAnalysisId !== analysisId) {
-        throw new Error("This analysis is no longer the current draft.");
-      }
-      return service.approve(revision);
-    },
-    onSuccess: (jobId) => {
-      update((previous) => ({ ...previous, approvalJobId: jobId }));
-      refreshProject();
-    },
-    onError: (error, revision) => {
-      setNotice(
-        conflict(error)
-          ? "The draft changed before approval. Review the latest revision."
-          : "The approval could not be confirmed. Check the draft and validation status.",
-      );
-      refreshConflict(error, revision);
-      refreshProject();
-    },
-  });
-  const cancel = useMutation({
-    mutationFn: (revision: number) => service.cancel(revision),
-    onSuccess: () => {
-      setCanceled(true);
-      refreshProject();
-    },
-    onError: (error, revision) => {
-      setNotice("The draft could not be canceled. Check its current revision.");
-      refreshConflict(error, revision);
-    },
+  const { save, retry, approve, cancel } = useDraftMutations({
+    service,
+    projectId,
+    analysisId,
+    project,
+    update,
+    reloadAnalysis,
+    requireRevision,
+    trackJob,
+    setNotice,
+    setCanceled,
   });
 
   return {

@@ -865,6 +865,8 @@ Control Service ─ 적재 작업 큐 ─ Ingestion Service ─ RDS PostgreSQL
 
 ### 7.2 프로젝트·후보·화면 계약
 
+- 기존 승인 설정이 있는 후보의 최종 검토에서는 현재 revision의 필드 커넥터·목록 이동 차이를 요약한다. 이전 승인 변경 종료 대기는 후보 조회와 승인 오류에 같은 사유를 반환한다. 값과 형식은 메시지 명세 19.9를 따른다.
+
 - POST /projects는 Idempotency-Key UUID를 필수로 받는다. 같은 소유자·키·요청 본문 재요청은 같은 project_id를 반환하고 같은 키에 다른 본문이면 409다. 프로젝트와 출처 후보 생성은 같은 DB 트랜잭션이다. 응답 후 웹은 GET sources로 project_source_id를 조회하고 분석을 시작한다. 키·응답 기록은 최소 24시간 유지한다.
 - 프로젝트 목록/상세의 current_analysis_id·current_job_id는 없으면 null이다. 서버는 현재 진행·검토 중인 분석을 우선 반환하므로 다른 기기에서도 재진입할 수 있다. 승인 전 후보는 expected_revision으로 취소하고 승인·적용 중은 409다.
 - candidate PATCH는 expected_revision과 변경할 fields·source_rules·excluded_project_source_ids만 받는다. 생략 항목은 보존하고 명시된 목록은 각 항목의 field_id/project_source_id로 병합한다. 필드 삭제는 delete_field_ids, 제외 출처 목록은 명시된 전체 목록으로 교체한다. 예상 revision 불일치는 409와 current_revision을 반환하며 전체 후보는 GET으로 재조회한다. 필드·매핑·이동·추출·파싱의 변경은 영향 출처 재검증, 표시 순서만 바뀌면 유효 검증을 승계한다. 승인과 수정은 같은 revision 조건부 DB 갱신으로 직렬화한다.

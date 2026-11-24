@@ -1,7 +1,6 @@
 import { createProjectService } from "@/features/projects/services/projectService";
 import {
   createAnalysisService,
-  loadActiveSchema,
   loadPublishedSamples,
 } from "@/features/analysis/services/analysisService";
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
@@ -52,8 +51,6 @@ vi.mock("@/features/analysis/model/analysisServices", () => ({
         projectId,
         analysisId,
       ),
-    activeSchema: (projectId: string, signal?: AbortSignal) =>
-      loadActiveSchema(createApiClient({ adapter }), projectId, signal),
     publishedSamples: (
       projectId: string,
       version: number,
@@ -473,7 +470,9 @@ describe("analysis review", () => {
       evidence.getByText("Validation sample 2 · revision 4 · 1 match"),
     ).toBeVisible();
     expect(evidence.getByText("unparseable sample")).toBeVisible();
-    expect(evidence.getByText("Could not parse the title.")).toBeVisible();
+    expect(
+      evidence.getByText("The field value could not be parsed."),
+    ).toBeVisible();
     expect(
       evidence.getByText("https://example.test/updates/bad"),
     ).toBeVisible();
@@ -531,7 +530,7 @@ describe("analysis review", () => {
             errors: [
               {
                 path: "source_rules[0].field_connectors[0].selector",
-                message: "This selector is unsupported.",
+                message: "선택자를 확인하세요.",
               },
             ],
           }),
@@ -573,13 +572,11 @@ describe("analysis review", () => {
     fireEvent.change(selector, { target: { value: ".unsupported-selector" } });
     fireEvent.click(drawer.getByRole("button", { name: "Save to draft" }));
     expect(await drawer.findByRole("alert")).toHaveTextContent(
-      "This selector is unsupported.",
+      "Check this CSS selector.",
     );
     expect(selector).toHaveValue(".unsupported-selector");
     expect(selector).toHaveAttribute("aria-invalid", "true");
-    expect(selector).toHaveAccessibleDescription(
-      "This selector is unsupported.",
-    );
+    expect(selector).toHaveAccessibleDescription("Check this CSS selector.");
     expect(writes).toHaveBeenCalledExactlyOnceWith({
       expected_revision: 1,
       source_rules: [
@@ -603,7 +600,7 @@ describe("analysis review", () => {
     await screen.findByText(/Draft · Revision 2/);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      screen.queryByText("This selector is unsupported."),
+      screen.queryByText("Check this CSS selector."),
     ).not.toBeInTheDocument();
     expect(writes).toHaveBeenCalledTimes(2);
   });
@@ -711,7 +708,7 @@ describe("analysis review", () => {
       </QueryProvider>,
     );
     await screen.findByRole("heading", { name: "Review analysis" });
-    expect(screen.getByText("No matching element")).toBeVisible();
+    expect(screen.getByText("The field could not be extracted.")).toBeVisible();
     expect(screen.getByText("Small recommendation sample")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
     expect(
@@ -1443,5 +1440,90 @@ describe("analysis review", () => {
     fireEvent.click(within(current).getByRole("button", { name: "Approve" }));
     await screen.findByRole("heading", { name: "Approval received" });
     expect(writes).toHaveBeenCalledExactlyOnceWith({ candidate_revision: 2 });
+  });
+
+  it("summarizes revised field mappings and holds approval until the previous change finishes", async () => {
+    let held = true;
+    const fieldSelector = ".different-title";
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url?.endsWith("/schema"))
+        return response(config, 200, {
+          schema_version: 1,
+          fields: [initialField],
+        });
+      if (config.url?.endsWith("/analyses/draft")) {
+        const current = successfulDraft(3);
+        return response(config, 200, {
+          ...current,
+          rule_changes: {
+            revision: 3,
+            entries: [
+              {
+                project_source_id: "source",
+                field_id: "title",
+                kind: "UPDATED",
+              },
+            ],
+          },
+          approval_block: held ? { code: "PREVIOUS_CHANGE_PENDING" } : null,
+          candidate: {
+            ...current.candidate,
+            source_rules: [
+              {
+                ...draftRule,
+                field_connectors: [
+                  { ...draftRule.field_connectors[0], selector: fieldSelector },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      return response(config, 200, {
+        project_id: "project",
+        name: "Reports",
+        email_enabled: false,
+        purpose: "Track reports",
+        status: "ACTIVE",
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: [source],
+      });
+    });
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "5 Review & approve" }),
+    );
+    const summary = await screen.findByRole("region", {
+      name: "Collection rule changes",
+    });
+    expect(summary).toHaveTextContent(
+      "https://example.test/list · Title · Updated",
+    );
+    expect(
+      screen.getByRole("button", { name: "Approve change" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(
+        /Approval is on hold while the previous change finishes/,
+      ),
+    ).toBeVisible();
+    fireEvent.click(
+      within(summary).getByRole("button", { name: "View collection rules" }),
+    );
+    expect(screen.getByText(fieldSelector)).toBeVisible();
+    held = false;
+    fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole("button", { name: "Approve change" }),
+        ).toBeEnabled(),
+      { timeout: 4000 },
+    );
   });
 });

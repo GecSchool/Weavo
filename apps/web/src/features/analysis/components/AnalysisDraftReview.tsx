@@ -244,6 +244,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             checkingJobs={review.retryRunning}
             onReviewRule={selectEditor}
             ruleEditingDisabled={editBlocked}
+            onViewRules={() => selectStep(2)}
             onApprove={() => beginConfirmation("approve")}
           />
         )}

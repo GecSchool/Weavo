@@ -16,6 +16,7 @@ import {
 } from "./collectionQueries";
 import { useCollectionService } from "./collectionServices";
 import {
+  activeSchemaKey,
   projectDetailKey,
   projectRecordsKey,
   projectScopeKey,
@@ -139,7 +140,7 @@ export function useProjectDashboard(
     const keys = [
       projectDetailKey(projectId),
       collectionKeys.jobs(projectId),
-      analysisKeys.activeSchema(projectId),
+      activeSchemaKey(projectId),
       projectRecordsKey(projectId),
       analysisKeys.samples(projectId),
     ];
