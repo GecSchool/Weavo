@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
+import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { Button } from "@/shared/components/ui/Button";
 import { CreateProjectLayout } from "./CreateProjectLayout";
 import { CreateProjectWorkspace } from "./CreateProjectWorkspace";
@@ -21,9 +23,13 @@ export function CreateProject({ children }: { children: ReactNode }) {
   return (
     <CreateProjectLayout intro={children}>
       {viewer.isPending && (
-        <p role="status" className={note}>
-          Loading your account…
-        </p>
+        <LoadingPlaceholder label="Loading your account…">
+          <div className="grid gap-4">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        </LoadingPlaceholder>
       )}
       {viewer.isError && (
         <div className="grid justify-items-start gap-3">

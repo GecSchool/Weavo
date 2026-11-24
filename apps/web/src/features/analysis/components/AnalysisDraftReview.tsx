@@ -7,6 +7,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@/shared/components/ui/Alert";
+import { Spinner } from "@/shared/components/ui/Spinner";
 import { Button } from "@/shared/components/ui/Button";
 import { reviewSteps } from "../model/useAnalysisReview";
 import { AnalysisEditor } from "./AnalysisEditor";
@@ -25,7 +26,8 @@ import { AnalysisConfirmationDialog } from "./AnalysisConfirmationDialog";
 export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
   const {
     projectId,
-    viewer,
+    viewerName,
+    viewerFailed,
     review,
     editor,
     closeEditor,
@@ -68,16 +70,16 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       description="Reload the draft before saving or approving changes."
       action="Reload draft"
       refresh={review.reloadAnalysis}
-      refreshing={review.analysis.isFetching}
+      refreshing={review.draftRefreshing}
     />
   ) : null;
-  const projectRefreshNotice = review.project.isError ? (
+  const projectRefreshNotice = review.projectFailed ? (
     <RefreshNotice
       title="Couldn’t confirm the current draft"
       description="Reload the project status before saving or approving changes."
       action="Reload project"
       refresh={retryProject}
-      refreshing={review.project.isFetching}
+      refreshing={review.projectRefreshing}
     />
   ) : null;
   const refreshNotices =
@@ -93,7 +95,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       projectId={projectId}
       name={name}
       section="Collection settings"
-      viewer={viewer.data?.name}
+      viewer={viewerName}
     >
       <div className="grid max-w-workspace-content gap-8">
         {!editor && !confirmation && refreshNotices}
@@ -105,11 +107,24 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
           {children}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary px-5 py-4 text-body-sm">
-          <span>
-            Draft · Revision {snapshot.candidate_revision} ·{" "}
-            {pending
-              ? "Checking"
-              : (snapshot.validation_status ?? snapshot.status)}
+          <span
+            className="inline-flex flex-wrap items-center gap-2"
+            role={pending ? "status" : undefined}
+          >
+            <span>
+              Draft · Revision {snapshot.candidate_revision} ·{" "}
+              {pending
+                ? "Checking"
+                : (snapshot.validation_status ?? snapshot.status)}
+            </span>
+            {pending && (
+              <span className="inline-flex items-center gap-2">
+                <Spinner decorative size="sm" />
+                {snapshot.validation_status === "PENDING"
+                  ? "Validating your draft…"
+                  : "Loading the latest draft…"}
+              </span>
+            )}
           </span>
           {active && (
             <span className="text-body-xs text-muted-foreground">
@@ -133,7 +148,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
         )}
         {!editor && <CandidateIssueList issues={review.issues} />}
         {!review.receiptReady &&
-          (viewer.isError ? (
+          (viewerFailed ? (
             <div className="grid justify-items-start gap-2">
               <p className={muted} role="alert">
                 The signed-in account could not be checked.
@@ -147,7 +162,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
               Checking the signed-in account…
             </p>
           ))}
-        {review.schema.isError && (
+        {review.schemaFailed && (
           <div className="grid justify-items-start gap-2">
             <p className={muted} role="alert">
               The active configuration could not be checked.
@@ -177,11 +192,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             snapshot={snapshot}
             sources={sources}
             retries={review.retries}
-            pendingExclusions={
-              review.save.isPending
-                ? review.save.variables.changes.excluded_project_source_ids
-                : undefined
-            }
+            pendingExclusions={review.pendingExclusions}
             disabled={editBlocked}
             removalIds={impactSourceIds}
             onRetry={retrySource}
@@ -212,6 +223,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             snapshot={snapshot}
             fields={fields}
             sources={sources}
+            validationPending={pending}
             onReviewRule={selectEditor}
             ruleEditingDisabled={editBlocked}
           />
@@ -225,7 +237,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             sources={sources}
             impactSourceIds={impactSourceIds}
             canApprove={canApprove}
-            saving={review.approve.isPending}
+            saving={review.approving}
             checkingJobs={review.retryRunning}
             onReviewRule={selectEditor}
             ruleEditingDisabled={editBlocked}
@@ -264,12 +276,8 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
           sources={snapshot.sources}
           revision={snapshot.candidate_revision}
           blocked={editBlocked}
-          saving={review.save.isPending}
-          serverError={
-            review.save.isError && review.issues.length === 0
-              ? review.notice
-              : undefined
-          }
+          saving={review.saving}
+          serverError={review.saveError}
           issues={review.issues}
           refreshNotice={refreshNotices}
           onClose={closeEditor}
