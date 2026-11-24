@@ -2,6 +2,7 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import type { Metadata } from "next";
+import { AuthProvider } from "@/features/auth/model/AuthProvider";
 import { TooltipProvider } from "@/shared/components/ui/Tooltip";
 import { QueryProvider } from "@/shared/providers/QueryProvider";
 import "./globals.css";
@@ -20,7 +21,9 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <QueryProvider>
-          <TooltipProvider>{children}</TooltipProvider>
+          <AuthProvider>
+            <TooltipProvider>{children}</TooltipProvider>
+          </AuthProvider>
         </QueryProvider>
       </body>
     </html>
