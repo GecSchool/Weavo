@@ -1,5 +1,5 @@
 import type { ActiveSchema } from "@/features/analysis/types/analysis";
-import { recordsPath } from "../services/recordService";
+import { recordsPath } from "../types/records";
 
 export function apiGuide({
   projectId,

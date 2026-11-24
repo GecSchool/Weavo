@@ -84,6 +84,12 @@ src/
 - 예시의 `services`는 샘플 데이터만 반환합니다. 실제 API를 연결할 때 HTTP 상태·응답 형태 검증과 로딩·빈 결과·오류 처리를 구현합니다.
 - 컴포넌트 파일과 타입은 PascalCase, 함수와 변수는 camelCase, 테스트 파일은 `대상명.test.tsx`를 사용합니다. 스타일은 Tailwind CSS 유틸리티와 전역 토큰을 사용합니다. 기존 화면의 브라우저 기본 스타일을 유지하기 위해 Tailwind Preflight는 사용하지 않습니다.
 
+## API 의존성
+
+`app/AppProviders.tsx`에서 웹 앱 인스턴스마다 Auth·Control·Data용 Axios 인스턴스를 각각 생성하고, 인증 인터셉터와 도메인 서비스 구현을 연결합니다. 인증 상태와 Query 캐시는 앱 인스턴스에 귀속됩니다.
+
+도메인 훅은 `types`의 서비스 계약을 `model`의 Provider를 통해 받습니다. `services`가 HTTP 요청과 응답 변환을 맡고, `model`의 쿼리 옵션과 훅이 캐시 키, 조회 조건, Mutation 후 갱신을 관리합니다. 테스트에서는 같은 서비스 계약의 대역을 연결할 수 있습니다.
+
 ## 예시 흐름
 
 `/example`은 `app/example/page.tsx`가 `features/projects/components/ProjectList.tsx`를 표시합니다. 목록 컴포넌트는 `model/useExampleProjects.ts`로 샘플을 조회하고 `model/useProjectSearch.ts`로 검색어와 표시할 결과를 관리합니다. 조회 훅이 사용하는 `services/getExampleProjects.ts`는 현재 하드코딩된 예시만 반환하며, 데이터 타입은 `types/project.ts`에 있습니다.

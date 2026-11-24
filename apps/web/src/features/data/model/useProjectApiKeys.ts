@@ -1,11 +1,12 @@
 "use client";
 
+import { apiKeyListOptions, projectApiKeysKey } from "./apiKeyQueries";
+import { useDataServices } from "./dataServices";
+
 import { useProjectDetails } from "@/features/projects/model/useProjectDetails";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useWebRuntime } from "@/features/auth/model/AuthProvider";
 import { ApiError } from "@/shared/types/ApiError";
-import { createApiKeyService } from "../services/apiKeyService";
 import type { ProjectApiKey } from "../types/apiKeys";
 
 type RevocationResult = "revoked" | "listed" | "absent" | "unconfirmed";
@@ -21,25 +22,20 @@ function mayHaveApplied(error: unknown) {
 }
 
 export function useProjectApiKeyList(projectId: string, enabled: boolean) {
-  const { clients } = useWebRuntime();
-  const service = createApiKeyService(clients.data, projectId);
+  const { keys } = useDataServices();
+  const service = keys(projectId);
   return useQuery({
-    queryKey: projectApiKeysKey(projectId),
-    queryFn: ({ signal }) => service.list(signal),
+    ...apiKeyListOptions(service, projectId),
     enabled,
   });
-}
-
-function projectApiKeysKey(projectId: string) {
-  return ["projects", projectId, "api-keys"] as const;
 }
 
 export function useProjectApiKeyActions(
   projectId: string,
   refreshKeys: () => Promise<ProjectApiKey[] | undefined>,
 ) {
-  const { clients } = useWebRuntime();
-  const service = createApiKeyService(clients.data, projectId);
+  const { keys } = useDataServices();
+  const service = keys(projectId);
   const query = useQueryClient();
   const key = projectApiKeysKey(projectId);
   const [secret, setSecret] = useState<string>();
