@@ -254,3 +254,39 @@ body {
 a:not([class]) {
   color: var(--color-example-link);
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog {
+    opacity: 0;
+    transform: translateY(var(--spacing-2));
+    transition:
+      opacity var(--duration-ui-fast) ease-out,
+      transform var(--duration-ui-fast) ease-out,
+      display var(--duration-ui-fast) allow-discrete,
+      overlay var(--duration-ui-fast) allow-discrete;
+  }
+
+  .ui-dialog[data-placement="drawer"] {
+    transform: translateX(var(--spacing-4));
+  }
+
+  .ui-dialog[open] {
+    opacity: 1;
+    transform: none;
+  }
+
+  .ui-dialog:not([open]) {
+    pointer-events: none;
+  }
+
+  @starting-style {
+    .ui-dialog[open] {
+      opacity: 0;
+      transform: translateY(var(--spacing-2));
+    }
+
+    .ui-dialog[open][data-placement="drawer"] {
+      transform: translateX(var(--spacing-4));
+    }
+  }
+}

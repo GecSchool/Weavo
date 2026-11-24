@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AlertDialog } from "./index";
+import { AlertDialog, Dialog } from "./index";
 
 describe("Dialog", () => {
   const close = vi.fn(function (this: HTMLDialogElement) {
@@ -46,6 +46,35 @@ describe("Dialog", () => {
       new Event("cancel", { bubbles: false, cancelable: true }),
     );
     expect(close).toHaveBeenCalled();
+  });
+
+  it("restores focus when Escape unmounts a drawer", async () => {
+    function Example() {
+      const [open, setOpen] = useState(false);
+      return (
+        <main>
+          <h1>Records</h1>
+          <button onClick={() => setOpen(true)}>Open record</button>
+          {open && (
+            <Dialog
+              open
+              title="Record details"
+              placement="drawer"
+              onOpenChange={setOpen}
+            />
+          )}
+        </main>
+      );
+    }
+
+    render(<Example />);
+    const opener = screen.getByRole("button", { name: "Open record" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Record details" });
+    screen.getByRole("button", { name: "Close" }).focus();
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 
   it("이미 다시 열린 대화상자는 늦게 도착한 닫힘 이벤트를 무시한다", () => {
