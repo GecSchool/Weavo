@@ -4,22 +4,10 @@ import type { CollectionService } from "../types/collection";
 import { jobFinished } from "./collectionStatus";
 
 export const collectionKeys = {
-  activeVersion: (projectId: string) =>
-    [...projectScopeKey(projectId), "active-version"] as const,
   jobs: (projectId: string) => [...projectScopeKey(projectId), "jobs"] as const,
   jobDetail: (projectId: string, jobId?: string) =>
     [...projectScopeKey(projectId), "job-detail", jobId] as const,
 };
-
-export function activeVersionOptions(
-  service: CollectionService,
-  projectId: string,
-) {
-  return queryOptions({
-    queryKey: collectionKeys.activeVersion(projectId),
-    queryFn: ({ signal }) => service.activeVersion(projectId, signal),
-  });
-}
 
 export function collectionJobsOptions(
   service: CollectionService,

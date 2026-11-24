@@ -29,8 +29,4 @@ export type CollectionService = {
   ) => Promise<ProjectJob>;
   collect: (projectId: string, sourceId?: string) => Promise<string>;
   recheck: (projectId: string, sourceId: string) => Promise<RecheckReceipt>;
-  activeVersion: (
-    projectId: string,
-    signal?: AbortSignal,
-  ) => Promise<number | null>;
 };

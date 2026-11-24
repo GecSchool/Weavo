@@ -1,8 +1,15 @@
 "use client";
 
+import { useCollectionRequests } from "./useCollectionRequests";
+import {
+  isCanceledRequest,
+  isHttpStatus,
+  isTransientReadError,
+} from "@/shared/model/apiFailure";
+import { useActiveProjectVersion } from "./useActiveProjectVersion";
+import { useProjectPageContext } from "./projectPageContext";
 import { analysisKeys } from "@/features/analysis/model/analysisQueries";
 import {
-  activeVersionOptions,
   collectionJobOptions,
   collectionJobsOptions,
   collectionKeys,
@@ -16,15 +23,13 @@ import {
 import { useProjectService } from "./projectServices";
 
 import { ApiError } from "@/shared/types/ApiError";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { ProjectJob } from "../types/collection";
 import type { ProjectDetails } from "../types/projectApi";
 import { jobFinished, sourceAttention } from "./collectionStatus";
 import { canStartInitialAnalysis } from "./projectCreation";
-import { dashboardHref, type DashboardView } from "./projectLinks";
-import { useProjectDetails } from "./useProjectDetails";
+import { type DashboardView } from "./projectLinks";
 import { useInitialAnalysisStart } from "./useProjects";
 import { useRecheckReceipt } from "./useRecheckReceipt";
 
@@ -33,15 +38,10 @@ export type { DashboardView } from "./projectLinks";
 function requestUnconfirmed(error: unknown) {
   return (
     error instanceof ApiError &&
-    error.kind !== "canceled" &&
-    (error.status === undefined || error.status === 408 || error.status >= 500)
-  );
-}
-
-function resourceUnavailable(error: unknown) {
-  return (
-    error instanceof ApiError &&
-    (error.status === 401 || error.status === 403 || error.status === 404)
+    !isCanceledRequest(error) &&
+    (error.status === undefined ||
+      isHttpStatus(error, 408) ||
+      isTransientReadError(error))
   );
 }
 
@@ -53,14 +53,14 @@ export function useProjectDashboard(
   userId?: string,
 ) {
   const projectService = useProjectService();
-  const { start } = useInitialAnalysisStart(projectService, userId);
+  const { start, startAndNavigate } = useInitialAnalysisStart(
+    projectService,
+    userId,
+  );
   const service = useCollectionService();
   const client = useQueryClient();
-  const router = useRouter();
   const rootKey = projectScopeKey(projectId);
-  const project = useProjectDetails(projectId, ({ state }) =>
-    state.status === "error" ? false : 8_000,
-  );
+  const { project } = useProjectPageContext();
   const source = project.data?.sources.find(
     (item) => item.id === view.sourceId,
   );
@@ -69,17 +69,16 @@ export function useProjectDashboard(
     source?.id,
     userId,
   );
-  const activeVersion = useQuery({
-    ...activeVersionOptions(service, projectId),
-    enabled: project.isSuccess,
-    refetchInterval: (query) =>
-      query.state.status === "error" ? false : 8_000,
-  });
+  const activeVersion = useActiveProjectVersion(
+    projectId,
+    project.isSuccess,
+    true,
+  );
   const jobs = useQuery({
     ...collectionJobsOptions(service, projectId, view.sourceId),
     enabled: project.isSuccess && (!view.sourceId || !!source),
   });
-  const historyUnavailable = resourceUnavailable(jobs.error);
+  const historyUnavailable = isHttpStatus(jobs.error, 401, 403, 404);
   const sourceHistoryUnavailable = !!view.sourceId && historyUnavailable;
   const jobId = view.jobId ?? receipt?.jobId;
   const job = useQuery({
@@ -94,52 +93,32 @@ export function useProjectDashboard(
   const refreshAfterUnconfirmedRequest = (error: Error) => {
     if (requestUnconfirmed(error)) refreshActivity();
   };
-  const collect = useMutation({
-    mutationFn: (sourceId?: string) => service.collect(projectId, sourceId),
-    onSuccess: (id) => {
-      router.push(dashboardHref(projectId, { jobId: id }));
-      void refresh();
-    },
-    onError: refreshAfterUnconfirmedRequest,
-  });
-  const recheck = useMutation({
-    mutationFn: (sourceId: string) => service.recheck(projectId, sourceId),
-    onSuccess: (ids, sourceId) => {
-      remember(sourceId, ids);
-      router.push(dashboardHref(projectId, { ...ids, sourceId }));
-      void refresh();
-    },
-    onError: refreshAfterUnconfirmedRequest,
-  });
+  const { collect, recheck } = useCollectionRequests(
+    service,
+    projectId,
+    remember,
+    refresh,
+    refreshAfterUnconfirmedRequest,
+  );
   const refreshedJobs = useRef(new Set<string>());
   const finished = job.data && jobFinished(job.data);
   useEffect(() => {
     if (!finished || !jobId || refreshedJobs.current.has(jobId)) return;
     refreshedJobs.current.add(jobId);
-    void client.invalidateQueries({
-      queryKey: projectDetailKey(projectId),
-    });
-    void client.invalidateQueries({
-      queryKey: collectionKeys.jobs(projectId),
-    });
-    void client.invalidateQueries({
-      queryKey: collectionKeys.activeVersion(projectId),
-    });
-    void client.invalidateQueries({
-      queryKey: analysisKeys.activeSchema(projectId),
-    });
-    void client.invalidateQueries({
-      queryKey: projectRecordsKey(projectId),
-    });
-    void client.invalidateQueries({
-      queryKey: analysisKeys.samples(projectId),
-    });
+    const keys = [
+      projectDetailKey(projectId),
+      collectionKeys.jobs(projectId),
+      analysisKeys.activeSchema(projectId),
+      projectRecordsKey(projectId),
+      analysisKeys.samples(projectId),
+    ];
+    for (const queryKey of keys) void client.invalidateQueries({ queryKey });
   }, [client, finished, jobId, projectId]);
   const recheckUnavailable =
     job.error instanceof ApiError && job.error.status === 404;
   const initialAnalysis =
     project.data && canStartInitialAnalysis(project.data)
-      ? { pending: start.isPending, start: () => start.mutate(projectId) }
+      ? { pending: start.isPending, start: () => startAndNavigate(projectId) }
       : undefined;
   const recheckView = {
     analysisId: view.jobId ? view.analysisId : receipt?.analysisId,

@@ -1,5 +1,6 @@
 "use client";
 
+import { createCollectionService } from "@/features/projects/services/collectionService";
 import {
   createAnalysisService,
   loadActiveSchema,
@@ -34,6 +35,7 @@ function AppServices({ children }: { children: ReactNode }) {
     );
     return {
       services: {
+        collection: createCollectionService(client),
         analysis: {
           draft: (projectId, analysisId) =>
             createAnalysisService(client, projectId, analysisId),

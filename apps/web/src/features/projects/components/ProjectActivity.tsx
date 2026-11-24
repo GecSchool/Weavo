@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
+import { useProjectPageContext } from "../model/projectPageContext";
 import { LoadingNotice } from "@/shared/components/LoadingNotice";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { dashboardTitle, muted } from "@/shared/components/workspaceStyles";
@@ -25,7 +25,7 @@ export function ProjectActivity({
   source: ReactNode;
   task: ReactNode;
 }) {
-  const viewer = useCurrentAccount();
+  const { viewer } = useProjectPageContext();
   const dashboard = useProjectDashboard(projectId, view, viewer.data?.userId);
   return (
     <ProjectActivityContext.Provider

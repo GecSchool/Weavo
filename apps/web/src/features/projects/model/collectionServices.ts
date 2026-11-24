@@ -1,9 +1,9 @@
 "use client";
 
-import { createServiceContext } from "@/shared/model/createServiceContext";
-import type { CollectionService } from "../types/collection";
+import { useWebServices } from "@/features/webServices";
 
-export const {
-  Provider: CollectionServiceProvider,
-  useService: useCollectionService,
-} = createServiceContext<CollectionService>("CollectionService");
+export function useCollectionService() {
+  const { collection } = useWebServices();
+  if (!collection) throw new Error("Collection service is required.");
+  return collection;
+}

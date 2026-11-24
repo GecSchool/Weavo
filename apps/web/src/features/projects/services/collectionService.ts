@@ -1,3 +1,4 @@
+import { readProjectJob } from "./projectJobRequest";
 import type { AxiosInstance } from "axios";
 import { ApiError } from "@/shared/types/ApiError";
 import type {
@@ -84,13 +85,7 @@ export function createCollectionService(
       return list(object(data).jobs, job);
     },
     async getJob(projectId, jobId, signal) {
-      const { data } = await client.get<unknown>(
-        `/control/v1/jobs/${encodeURIComponent(jobId)}`,
-        {
-          params: { project_id: projectId },
-          signal,
-        },
-      );
+      const data = await readProjectJob(client, projectId, jobId, signal);
       const result = job(data);
       if (result.id !== jobId) throw invalid();
       return result;
@@ -113,25 +108,6 @@ export function createCollectionService(
         jobId: string(body.job_id),
         analysisId: string(body.analysis_id),
       };
-    },
-    async activeVersion(projectId, signal) {
-      try {
-        const { data } = await client.get<unknown>(
-          `${projectPath(projectId)}/schema`,
-          { signal },
-        );
-        const version = object(data).schema_version;
-        if (
-          typeof version === "number" &&
-          Number.isSafeInteger(version) &&
-          version > 0
-        )
-          return version;
-        throw invalid();
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null;
-        throw error;
-      }
     },
   };
 }

@@ -1,3 +1,4 @@
+import { loadActiveSchema } from "@/features/analysis/services/analysisService";
 import { createCollectionService } from "@/features/projects/services/collectionService";
 import { createProjectService } from "@/features/projects/services/projectService";
 import { ProjectOverview } from "./ProjectOverview";
@@ -40,6 +41,12 @@ const { adapter, push, viewer } = vi.hoisted(() => ({
   viewer: { userId: "owner" },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/features/analysis/model/analysisServices", () => ({
+  useAnalysisServices: () => ({
+    activeSchema: (projectId: string, signal?: AbortSignal) =>
+      loadActiveSchema(createApiClient({ adapter }), projectId, signal),
+  }),
+}));
 vi.mock("@/features/projects/model/collectionServices", () => ({
   useCollectionService: () =>
     createCollectionService(createApiClient({ adapter })),

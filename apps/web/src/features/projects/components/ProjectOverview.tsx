@@ -1,8 +1,8 @@
 "use client";
 
+import { PageHeading } from "@/shared/components/PageHeading";
 import { useProjectActivityContext } from "../model/projectActivityContext";
 import {
-  dashboardTitle,
   divider,
   muted,
   sectionTitle,
@@ -102,32 +102,39 @@ export function ProjectOverview() {
   const settingsHref = `/projects/${encodeURIComponent(project.id)}/settings`;
   return (
     <div className="grid gap-8">
-      <header className="grid gap-2">
-        <p className="m-0 text-body-xs uppercase text-muted-foreground">
-          Project overview
-        </p>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className={dashboardTitle}>Dashboard</h1>
-          {initialAnalysis ? (
-            <Button
-              disabled={initialAnalysis.pending}
-              onClick={initialAnalysis.start}
-            >
-              {initialAnalysis.pending
-                ? "Starting analysis…"
-                : "Start analysis"}
-            </Button>
-          ) : (
-            <Button disabled={collecting} onClick={() => collect()}>
-              {collecting ? "Requesting…" : "Run collection"}
-            </Button>
-          )}
-        </div>
-        <p className={muted}>
-          {initialAnalysis
-            ? "Start analysis to review your sources and proposed fields."
-            : "Review collection status and pick up where you left off."}
-        </p>
+      <div className="grid gap-2">
+        <PageHeading
+          title="Dashboard"
+          description={
+            initialAnalysis
+              ? "Start analysis to review your sources and proposed fields."
+              : "Review collection status and pick up where you left off."
+          }
+          eyebrow={
+            <p className="m-0 text-body-xs uppercase text-muted-foreground">
+              Project overview
+            </p>
+          }
+          action={
+            <>
+              {" "}
+              {initialAnalysis ? (
+                <Button
+                  disabled={initialAnalysis.pending}
+                  onClick={initialAnalysis.start}
+                >
+                  {initialAnalysis.pending
+                    ? "Starting analysis…"
+                    : "Start analysis"}
+                </Button>
+              ) : (
+                <Button disabled={collecting} onClick={() => collect()}>
+                  {collecting ? "Requesting…" : "Run collection"}
+                </Button>
+              )}
+            </>
+          }
+        />
         {collectionUnconfirmed ? (
           <UnconfirmedCollectionRequest
             request="collection"
@@ -150,7 +157,7 @@ export function ProjectOverview() {
             </div>
           )
         )}
-      </header>
+      </div>
       {(attention.length > 0 || project.currentAnalysisId) && (
         <section className="grid gap-4" aria-label="Needs your attention">
           <div className="flex items-center justify-between gap-3">

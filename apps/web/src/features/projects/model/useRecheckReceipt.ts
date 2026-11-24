@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  readSessionValue,
+  storeSessionValue,
+} from "@/shared/model/sessionStorage";
 import { useSyncExternalStore } from "react";
 import type { RecheckReceipt } from "../types/collection";
 
@@ -16,11 +20,7 @@ function storageKey(userId: string, projectId: string, sourceId: string) {
 }
 
 function readSnapshot(key?: string) {
-  try {
-    return key ? (window.sessionStorage.getItem(key) ?? "") : "";
-  } catch {
-    return "";
-  }
+  return readSessionValue(key ?? "");
 }
 
 function decode(value: string): RecheckReceipt | undefined {
@@ -55,15 +55,14 @@ export function useRecheckReceipt(
 
   function remember(targetSourceId: string, receipt: RecheckReceipt) {
     if (!userId) return;
-    try {
-      window.sessionStorage.setItem(
+    if (
+      storeSessionValue(
         storageKey(userId, projectId, targetSourceId),
         JSON.stringify(receipt),
-      );
-    } catch {
-      return;
+      )
+    ) {
+      receiptChanges.dispatchEvent(new Event("change"));
     }
-    receiptChanges.dispatchEvent(new Event("change"));
   }
 
   return { receipt: decode(snapshot), remember };
