@@ -211,6 +211,11 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
               review.changeSource.isError ? review.notice : undefined
             }
             requestPending={review.changeSource.isPending}
+            pendingChange={
+              review.changeSource.isPending
+                ? review.changeSource.variables.change
+                : undefined
+            }
             disabled={!canChangeSources}
             onChange={changeSource}
           />

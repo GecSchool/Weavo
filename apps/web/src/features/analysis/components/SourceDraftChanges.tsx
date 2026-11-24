@@ -19,6 +19,7 @@ type Props = {
   revision: number;
   requestError?: string;
   requestPending: boolean;
+  pendingChange?: SourceChange;
   onChange: (change: SourceChange, afterSave: () => void) => void;
 };
 
@@ -33,6 +34,7 @@ export function SourceDraftChanges({
   revision,
   requestError,
   requestPending,
+  pendingChange,
   onChange,
 }: Props) {
   const [error, setError] = useState("");
@@ -80,7 +82,9 @@ export function SourceDraftChanges({
                 disabled={disabled}
               />
               <Button type="submit" disabled={disabled || !input.trim()}>
-                Add source to draft
+                {pendingChange?.kind === "add"
+                  ? "Adding…"
+                  : "Add source to draft"}
               </Button>
             </div>
           )}
@@ -89,9 +93,13 @@ export function SourceDraftChanges({
       {ordered.map((source) => {
         const queued =
           removed.includes(source.id) || excluded.includes(source.id);
+        const removing =
+          pendingChange?.kind === "remove" &&
+          pendingChange.sourceId === source.id;
         return (
           <div
             key={source.id}
+            aria-busy={removing}
             className="flex flex-wrap items-center justify-between gap-2 border-0 border-t border-solid border-border py-3"
           >
             <span className="break-all text-body-sm">{source.listUrl}</span>
@@ -104,7 +112,7 @@ export function SourceDraftChanges({
                 disabled={disabled}
                 onClick={() => setRemoval(source)}
               >
-                Review removal
+                {removing ? "Removing…" : "Review removal"}
               </Button>
             )}
           </div>
@@ -135,7 +143,9 @@ export function SourceDraftChanges({
                 )
               }
             >
-              Remove in draft
+              {pendingChange?.kind === "remove"
+                ? "Removing…"
+                : "Remove in draft"}
             </Button>
           </>
         }
