@@ -1,21 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
 import { Button } from "@/shared/components/ui/Button";
 import { AlertDialog } from "@/shared/components/ui/Dialog";
 import { useProjectSettingsContext } from "../model/projectSettingsContext";
 
 export function ProjectDeletion() {
+  const [confirm, setConfirm] = useState(false);
   const {
-    confirm,
     busy,
     remove,
     deletionBusy,
     checkRequired,
     checking,
     requestDeletion,
-    dismissDeletion,
-    changeConfirm,
     confirmDeletion,
   } = useProjectSettingsContext();
   return (
@@ -32,14 +31,23 @@ export function ProjectDeletion() {
         <p className={muted}>
           Other projects using shared sources are unaffected.
         </p>
-        <Button variant="destructive" disabled={busy} onClick={requestDeletion}>
+        <Button
+          variant="destructive"
+          disabled={busy}
+          onClick={() => {
+            requestDeletion();
+            setConfirm(true);
+          }}
+        >
           Delete project
         </Button>
       </section>
       <AlertDialog
         open={confirm}
         appearance="flat"
-        onOpenChange={changeConfirm}
+        onOpenChange={(open) => {
+          if (!deletionBusy) setConfirm(open);
+        }}
         title="Delete this project?"
         description="Project data, API keys and source connections will be removed. Other projects using shared sources are unaffected."
         actions={
@@ -47,7 +55,7 @@ export function ProjectDeletion() {
             <Button
               variant="outline"
               disabled={deletionBusy}
-              onClick={dismissDeletion}
+              onClick={() => setConfirm(false)}
             >
               Cancel
             </Button>

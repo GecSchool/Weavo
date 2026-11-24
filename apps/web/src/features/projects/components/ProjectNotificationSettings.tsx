@@ -20,7 +20,9 @@ export function ProjectNotificationSettings() {
         onChange={changeEmail}
       />
       <Button variant="outline" onClick={submitEmail} disabled={!canSaveEmail}>
-        Save notifications
+        {save.isPending && save.variables?.emailEnabled !== undefined
+          ? "Saving…"
+          : "Save notifications"}
       </Button>
       {save.variables?.emailEnabled !== undefined && save.isError && (
         <p className="m-0 text-body-sm text-destructive" role="alert">

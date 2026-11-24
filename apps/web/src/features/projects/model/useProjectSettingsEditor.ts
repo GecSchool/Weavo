@@ -13,7 +13,6 @@ export function useProjectSettingsEditor(projectId: string, sourceId?: string) {
       ((edits.name !== undefined && edits.name.trim() !== project.name) ||
         (edits.email !== undefined && edits.email !== project.emailEnabled)),
   );
-  const [confirm, setConfirm] = useState(false);
   const currentName = edits.name ?? project?.name ?? "";
   const emailsEnabled = edits.email ?? project?.emailEnabled ?? false;
   const save = settings.save;
@@ -54,7 +53,6 @@ export function useProjectSettingsEditor(projectId: string, sourceId?: string) {
   };
   function requestDeletion() {
     if (!checkRequired) remove.reset();
-    setConfirm(true);
   }
   return {
     project,
@@ -82,16 +80,11 @@ export function useProjectSettingsEditor(projectId: string, sourceId?: string) {
     draftAction,
     canManageSources,
     openDraft,
-    confirm,
     deletionBusy,
     checkRequired,
     checking,
     remove,
     requestDeletion,
-    dismissDeletion: () => setConfirm(false),
-    changeConfirm: (open: boolean) => {
-      if (!deletionBusy) setConfirm(open);
-    },
     confirmDeletion: () => remove.mutate(checkRequired ? "check" : "delete"),
   };
 }

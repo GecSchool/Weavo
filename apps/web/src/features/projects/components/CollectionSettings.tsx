@@ -10,7 +10,7 @@ import { RetryNotice } from "@/shared/components/RetryNotice";
 import { Table } from "@/shared/components/ui/Table";
 import Link from "next/link";
 import { Button } from "@/shared/components/ui/Button";
-import { useProjectSettings } from "../model/useProjectSettings";
+import { useCollectionSettings } from "../model/useCollectionSettings";
 import { analysisHref } from "../model/useProjects";
 import { DraftStartNotice } from "./DraftStartNotice";
 import { linkStyle } from "./collectionStyles";
@@ -26,7 +26,7 @@ export function CollectionSettings({ projectId }: { projectId: string }) {
     openDraft,
     retryProject,
     retryActiveVersion,
-  } = useProjectSettings(projectId, true);
+  } = useCollectionSettings(projectId);
   const info = project.data;
   const version = activeVersion.data;
   return (

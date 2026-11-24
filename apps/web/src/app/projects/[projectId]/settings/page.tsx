@@ -1,4 +1,4 @@
-import { dashboardTitle, muted } from "@/shared/components/workspaceStyles";
+import { PageHeading } from "@/shared/components/PageHeading";
 import { ProjectDeletion } from "@/features/projects/components/ProjectDeletion";
 import { ProjectSourcesSettings } from "@/features/projects/components/ProjectSourcesSettings";
 import { ProjectNotificationSettings } from "@/features/projects/components/ProjectNotificationSettings";
@@ -16,12 +16,10 @@ export default async function ProjectSettingsPage({
       projectId={projectId}
       sourceId={typeof query.source === "string" ? query.source : undefined}
       heading={
-        <header className="grid gap-2">
-          <h1 className={dashboardTitle}>Project settings</h1>
-          <p className={muted}>
-            Manage your project, sources and notifications.
-          </p>
-        </header>
+        <PageHeading
+          title="Project settings"
+          description="Manage your project, sources and notifications."
+        />
       }
     >
       <ProjectGeneralSettings />

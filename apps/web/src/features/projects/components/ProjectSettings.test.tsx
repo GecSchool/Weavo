@@ -1,8 +1,10 @@
+import { loadActiveSchema } from "@/features/analysis/services/analysisService";
 import { createCollectionService } from "@/features/projects/services/collectionService";
 import { createProjectService } from "@/features/projects/services/projectService";
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -28,12 +30,23 @@ const { adapter, navigator } = vi.hoisted(() => ({
   navigator: { push: vi.fn(), replace: vi.fn() },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigator }));
+vi.mock("@/features/analysis/model/analysisServices", () => ({
+  useAnalysisServices: () => ({
+    activeSchema: (projectId: string, signal?: AbortSignal) =>
+      loadActiveSchema(createApiClient({ adapter }), projectId, signal),
+  }),
+}));
 vi.mock("@/features/projects/model/collectionServices", () => ({
   useCollectionService: () =>
     createCollectionService(createApiClient({ adapter })),
 }));
 vi.mock("@/features/projects/model/projectServices", () => ({
   useProjectService: () => createProjectService(createApiClient({ adapter })),
+}));
+vi.mock("@/features/auth/model/AuthProvider", () => ({
+  useAuthRuntime: () => ({
+    session: { ticket: () => ({ generation: 1, accessToken: "test" }) },
+  }),
 }));
 vi.mock("@/features/auth/model/useCurrentAccount", () => ({
   useCurrentAccount: () => ({ data: { name: "Alex" } }),
@@ -102,6 +115,92 @@ describe("project and collection settings", () => {
     Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
   });
   beforeEach(() => vi.clearAllMocks());
+
+  it("keeps an unsubmitted deletion confirmation closed after the project read recovers", async () => {
+    let unavailable = false;
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) =>
+      unavailable
+        ? Promise.reject(
+            new AxiosError(
+              "Down",
+              "ERR_BAD_RESPONSE",
+              config,
+              undefined,
+              response(config, 503, {}),
+            ),
+          )
+        : response(config, 200, current),
+    );
+    const cache = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={cache}>{settings}</QueryClientProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete project" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toBeVisible();
+    unavailable = true;
+    await act(() =>
+      cache.invalidateQueries({
+        queryKey: ["projects", "project", "detail"],
+        exact: true,
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Try again" }),
+    ).toBeVisible();
+    unavailable = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: "Delete project" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("updates the project name in both caches before the response and rolls it back on rejection", async () => {
+    const save = Promise.withResolvers<ReturnType<typeof response>>();
+    const cache = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    cache.setQueryData(["projects"], [{ id: "project", name: current.name }]);
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) =>
+      config.method === "patch" ? save.promise : response(config, 200, current),
+    );
+    render(
+      <QueryClientProvider client={cache}>{settings}</QueryClientProvider>,
+    );
+    const input = await screen.findByLabelText("Project name");
+    fireEvent.change(input, { target: { value: "Pending name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => {
+      expect(
+        cache.getQueryData(["projects", "project", "detail"]),
+      ).toMatchObject({ name: "Pending name" });
+      expect(cache.getQueryData(["projects"])).toEqual([
+        { id: "project", name: "Pending name" },
+      ]);
+    });
+    save.reject(
+      new AxiosError("Rejected", "ERR_BAD_REQUEST", undefined, undefined, {
+        data: { error: { code: "INVALID_NAME", message: "Name rejected." } },
+        status: 422,
+        statusText: "",
+        headers: {},
+        config: {} as InternalAxiosRequestConfig,
+      }),
+    );
+    await waitFor(() => {
+      expect(
+        cache.getQueryData(["projects", "project", "detail"]),
+      ).toMatchObject({ name: current.name });
+      expect(cache.getQueryData(["projects"])).toEqual([
+        { id: "project", name: current.name },
+      ]);
+    });
+    expect(input).toHaveValue("Pending name");
+  });
 
   it("clears cached project data and cancels old reads before returning to the owner list", async () => {
     const cache = new QueryClient();

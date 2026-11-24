@@ -1,5 +1,5 @@
 import { muted } from "@/shared/components/workspaceStyles";
-import type { DraftStartResult } from "../model/useProjectSettings";
+import type { DraftStartResult } from "../model/useOpenProjectDraft";
 
 export function DraftStartNotice({
   kind,
