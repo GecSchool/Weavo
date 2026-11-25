@@ -21,6 +21,7 @@ import { NavigationInputs } from "./NavigationInputs";
 import { CommonFieldInputs } from "./CommonFieldInputs";
 type EditorProps = {
   selected: EditorSelection;
+  inline?: boolean;
   candidate: Candidate;
   sources: AnalysisSource[];
   revision: number;
@@ -35,6 +36,7 @@ type EditorProps = {
 
 export function AnalysisEditor({
   selected,
+  inline,
   candidate,
   sources,
   revision,
@@ -138,6 +140,7 @@ export function AnalysisEditor({
     <EditorFrame
       title={title}
       drawer={selected.type !== "field"}
+      inline={inline}
       revision={base}
       current={revision}
       blocked={preventSave}

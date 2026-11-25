@@ -92,6 +92,24 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       </div>
     ) : null;
 
+  const inlineEditor = Boolean(active && editor?.type === "field");
+  const editorPanel =
+    editor && candidate ? (
+      <AnalysisEditor
+        selected={editor}
+        inline={inlineEditor}
+        candidate={candidate}
+        sources={snapshot.sources}
+        revision={snapshot.candidate_revision}
+        blocked={editBlocked}
+        saving={review.saving}
+        serverError={review.saveError}
+        issues={review.issues}
+        refreshNotice={refreshNotices}
+        onClose={closeEditor}
+        onSave={(revision, changes) => save(changes, revision)}
+      />
+    ) : null;
   return (
     <ProjectWorkspace
       projectId={projectId}
@@ -136,18 +154,6 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             </span>
           )}
         </div>
-        {candidate &&
-          (review.step === 1 || review.step === 3) &&
-          sampleCount != null &&
-          sampleCount < 10 && (
-            <Alert role="status">
-              <AlertTitle>Small recommendation sample</AlertTitle>
-              <AlertDescription>
-                The shared field recommendation used {sampleCount} of the 10
-                recommended records. Review the source samples before approving.
-              </AlertDescription>
-            </Alert>
-          )}
         {review.notice && (
           <p className={muted} role={review.hasError ? "alert" : "status"}>
             {review.notice}
@@ -191,11 +197,21 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
                 variant={index === review.step ? "default" : "secondary"}
                 className="h-10 w-full whitespace-normal px-2 font-normal"
                 onClick={() => selectStep(index)}
+                disabled={inlineEditor}
               >
                 {index + 1} {label}
               </Button>
             ))}
           </nav>
+        )}
+        {candidate && sampleCount != null && sampleCount < 10 && (
+          <Alert role="status">
+            <AlertTitle>Small recommendation sample</AlertTitle>
+            <AlertDescription>
+              The shared field recommendation used {sampleCount} of the 10
+              recommended records. Review the source samples before approving.
+            </AlertDescription>
+          </Alert>
         )}
         {(!candidate || review.step === 0) && (
           <SourcesSection
@@ -209,7 +225,8 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             onSave={save}
           />
         )}
-        {candidate && review.step === 1 && (
+        {inlineEditor && editorPanel}
+        {candidate && review.step === 1 && !inlineEditor && (
           <CommonFieldsSection
             snapshot={snapshot}
             fields={fields}
@@ -257,46 +274,34 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             onApprove={() => beginConfirmation("approve")}
           />
         )}
-        <footer className="flex flex-wrap justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
-            {review.step > 0 && (
+        {!inlineEditor && (
+          <footer className="flex flex-wrap justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {review.step > 0 && (
+                <Button
+                  variant="outline"
+                  onClick={() => selectStep(review.step - 1)}
+                >
+                  Back · {reviewSteps[review.step - 1]}
+                </Button>
+              )}
               <Button
-                variant="outline"
-                onClick={() => selectStep(review.step - 1)}
+                variant="link"
+                disabled={editBlocked || snapshot.candidate_revision < 1}
+                onClick={() => beginConfirmation("cancel")}
               >
-                Back · {reviewSteps[review.step - 1]}
+                Cancel draft
+              </Button>
+            </div>
+            {candidate && review.step < 4 && (
+              <Button onClick={() => selectStep(review.step + 1)}>
+                Next · {reviewSteps[review.step + 1]}
               </Button>
             )}
-            <Button
-              variant="link"
-              disabled={editBlocked || snapshot.candidate_revision < 1}
-              onClick={() => beginConfirmation("cancel")}
-            >
-              Cancel draft
-            </Button>
-          </div>
-          {candidate && review.step < 4 && (
-            <Button onClick={() => selectStep(review.step + 1)}>
-              Next · {reviewSteps[review.step + 1]}
-            </Button>
-          )}
-        </footer>
+          </footer>
+        )}
       </div>
-      {editor && candidate && (
-        <AnalysisEditor
-          selected={editor}
-          candidate={candidate}
-          sources={snapshot.sources}
-          revision={snapshot.candidate_revision}
-          blocked={editBlocked}
-          saving={review.saving}
-          serverError={review.saveError}
-          issues={review.issues}
-          refreshNotice={refreshNotices}
-          onClose={closeEditor}
-          onSave={(revision, changes) => save(changes, revision)}
-        />
-      )}
+      {!inlineEditor && editorPanel}
       <AnalysisConfirmationDialog refreshNotices={refreshNotices} />
     </ProjectWorkspace>
   );
