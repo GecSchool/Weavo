@@ -38,7 +38,7 @@ export function register({ route }) {
       !draft.candidate
     ) {
       return {
-        error: failure(409, "DRAFT_REQUIRED", "Open a change draft first."),
+        error: failure(404, "DRAFT_REQUIRED", "Open a change draft first."),
       };
     }
     if (revision !== draft.revision) {
@@ -62,7 +62,7 @@ export function register({ route }) {
     if (error) return error;
     if (project.sources.some((s) => s.list_url === ctx.body.list_url))
       return failure(
-        409,
+        422,
         "DUPLICATE_SOURCE",
         "This source is already connected.",
       );
@@ -74,8 +74,9 @@ export function register({ route }) {
     draft.revision++;
     const job = newJob(ctx, project, "ANALYSIS", "RUNNING", []);
     validateDraft(ctx, project, draft);
+    const attachmentFails = ctx.scenarios.attachmentFailure;
     finishLater(ctx.state, project, 1300, () => {
-      job.status = ctx.scenarios.attachmentFailure ? "FAILED" : "SUCCEEDED";
+      job.status = attachmentFails ? "FAILED" : "SUCCEEDED";
       if (job.status === "FAILED") draft.failed.add(source.project_source_id);
     });
     return response(201, {
