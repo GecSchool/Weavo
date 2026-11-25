@@ -12,6 +12,7 @@ export function EditorFrame({
   title,
   drawer,
   inline = false,
+  saveLabel = "Save draft",
   revision,
   current,
   blocked,
@@ -32,6 +33,7 @@ export function EditorFrame({
   title: string;
   drawer: boolean;
   inline?: boolean;
+  saveLabel?: string;
   revision: number;
   current: number;
   blocked: boolean;
@@ -114,7 +116,7 @@ export function EditorFrame({
           type="submit"
           disabled={blocked || saving || current !== revision}
         >
-          {saving ? "Saving…" : drawer ? "Save to draft" : "Save draft"}
+          {saving ? "Saving…" : saveLabel}
         </Button>
       </div>
       {drawer && (
