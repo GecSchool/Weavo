@@ -13,10 +13,7 @@ type SignInProps = Pick<
 export function SignIn({ next, ...shell }: SignInProps) {
   const form = useSignInFlow(next);
   return (
-    <AuthShell
-      {...shell}
-      variant={form.signIn.incorrect ? "invalid" : "default"}
-    >
+    <AuthShell {...shell}>
       <SignInForm form={form} />
     </AuthShell>
   );

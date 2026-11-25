@@ -1,10 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "./ui/Logo";
+import { WorkspaceNavigation } from "./WorkspaceNavigation";
 
 type WorkspaceShellProps = {
   title: string;
-  headerAction?: ReactNode;
+  headerAction?: string;
   navigation?: ReactNode;
   footer?: ReactNode;
   onNavigate?: (event: { preventDefault: () => void }) => void;
@@ -21,23 +22,17 @@ export function WorkspaceShell({
 }: WorkspaceShellProps) {
   return (
     <div className="min-h-dvh bg-background font-ui text-foreground md:grid md:grid-cols-[var(--spacing-workspace-sidebar)_minmax(0,1fr)]">
-      <aside className="flex flex-col gap-6 bg-secondary p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:pt-8 md:pb-workspace-sidebar-footer">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link href="/" onNavigate={onNavigate} className="w-fit no-underline">
+      <aside className="relative z-10 flex flex-col gap-6 bg-secondary px-4 py-2 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:pt-8 md:pb-workspace-sidebar-footer">
+        <div className="flex min-h-(--size-control-lg) items-center justify-between gap-3">
+          <Link
+            href="/"
+            onNavigate={onNavigate}
+            className="w-fit shrink-0 no-underline"
+          >
             <Logo size="compact" />
           </Link>
           {(navigation || footer) && (
-            <details className="group w-full md:hidden">
-              <summary className="w-fit cursor-pointer rounded-md px-2 py-1 text-label-sm focus-visible:outline-2">
-                Workspace navigation
-              </summary>
-              {navigation && (
-                <nav aria-label="Workspace" className="mt-2 grid gap-2">
-                  {navigation}
-                </nav>
-              )}
-              {footer && <div className="mt-2">{footer}</div>}
-            </details>
+            <WorkspaceNavigation navigation={navigation} footer={footer} />
           )}
         </div>
         {navigation && (
@@ -48,9 +43,18 @@ export function WorkspaceShell({
         {footer && <div className="hidden md:mt-auto md:block">{footer}</div>}
       </aside>
       <div className="min-w-0">
-        <header className="flex min-h-workspace-header items-center justify-between gap-4 border-0 border-b border-solid border-border px-6 text-body-sm-relaxed lg:px-workspace-inset">
-          <span className="text-muted-foreground">{title}</span>
-          {headerAction}
+        <header className="flex min-h-12 items-center gap-4 border-0 border-b border-solid border-border px-6 text-body-sm-relaxed md:min-h-workspace-header lg:px-workspace-inset">
+          <span
+            className="min-w-0 flex-1 truncate text-muted-foreground"
+            title={title}
+          >
+            {title}
+          </span>
+          {headerAction && (
+            <span className="min-w-0 max-w-1/3 truncate" title={headerAction}>
+              {headerAction}
+            </span>
+          )}
         </header>
         <main className="px-6 py-8 lg:px-workspace-inset lg:py-auth-back">
           {children}
