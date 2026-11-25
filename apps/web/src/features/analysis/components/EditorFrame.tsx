@@ -129,7 +129,16 @@ export function EditorFrame({
   return (
     <>
       {inline ? (
-        <section className="w-full max-w-project-create" aria-label={title}>
+        <section
+          className="w-full max-w-project-create"
+          aria-label={title}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.defaultPrevented) {
+              event.preventDefault();
+              closeEditor();
+            }
+          }}
+        >
           <h2 ref={headingRef} tabIndex={-1} className="m-0 text-title-lg">
             {title}
           </h2>
