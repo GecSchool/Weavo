@@ -6,6 +6,7 @@ import type { ProjectListRow } from "../model/projectListState";
 
 const statusLabels: Record<string, string> = {
   READY: "Ready",
+  ACTIVE: "Ready",
   ANALYZING: "Analyzing",
   AWAITING_APPROVAL: "Awaiting approval",
   APPLYING: "Applying",
@@ -78,7 +79,7 @@ export function ProjectsTable({
           >
             Last successful update
           </th>
-          <th role="columnheader" scope="col" className="h-11">
+          <th role="columnheader" scope="col" className="h-11 font-normal">
             <span className="sr-only">Action</span>
           </th>
         </tr>
@@ -122,6 +123,11 @@ export function ProjectsTable({
                 />
                 {statusLabels[project.status] ??
                   project.status.replaceAll("_", " ")}
+                {project.status === "DELETING" && (
+                  <span className="mt-1 block text-muted-foreground">
+                    Cleanup in progress
+                  </span>
+                )}
               </span>
             </td>
             <td

@@ -38,7 +38,7 @@ export function ProjectWorkspace({
         <Link
           href="/account/settings"
           onNavigate={onNavigate}
-          className="block p-3 text-body-sm text-muted-foreground no-underline hover:underline"
+          className="block p-3 text-label-sm text-muted-foreground no-underline hover:underline"
         >
           Account settings
         </Link>
@@ -48,20 +48,18 @@ export function ProjectWorkspace({
           <Link
             href="/projects"
             onNavigate={onNavigate}
-            className="flex items-center gap-2 text-body-xs text-muted-foreground no-underline hover:underline"
+            className="flex items-center gap-2 text-body-xs-relaxed text-muted-foreground no-underline hover:underline"
           >
             <Icon name="back" size="sm" /> All projects
           </Link>
-          <span className="mb-4 break-words text-body-sm font-medium">
-            {name}
-          </span>
+          <span className="mb-4 break-words text-label-sm">{name}</span>
           {sections.map(([title, segment]) => (
             <Link
               key={title}
               href={segment ? `${root}/${segment}` : root}
               onNavigate={onNavigate}
               aria-current={title === section ? "page" : undefined}
-              className={`rounded-md p-3 text-body-sm no-underline hover:bg-background ${title === section ? "bg-background text-foreground" : "text-muted-foreground"}`}
+              className={`rounded-md px-3 text-label-sm flex min-h-workspace-nav-row items-center no-underline hover:bg-background ${title === section ? "bg-background text-foreground" : "text-muted-foreground"}`}
             >
               {title}
             </Link>

@@ -54,21 +54,6 @@ export function RecordDetails({
             "No direct source URL available."
           ),
         ],
-        [
-          "Source ID",
-          <span key="source-id" className="grid gap-2">
-            <span>{record.sourceId}</span>
-            {onFilterSource && (
-              <Button
-                variant="outline"
-                className="justify-self-start"
-                onClick={onFilterSource}
-              >
-                Filter by this source
-              </Button>
-            )}
-          </span>,
-        ],
         ["Collected", readableDate(record.collectedAt)],
       ]
     : [];
@@ -81,7 +66,8 @@ export function RecordDetails({
       title="Record details"
       description={`Record ID ${id}`}
       placement="drawer"
-      className="w-record-drawer rounded-none md:top-workspace-header md:h-[calc(100dvh-var(--spacing-workspace-header))] shadow-none"
+      drawerVariant="record"
+      className="rounded-none"
     >
       {notices && <div className="mt-4">{notices}</div>}
       {unavailable ? (
@@ -104,14 +90,23 @@ export function RecordDetails({
           </div>
         </LoadingPlaceholder>
       ) : (
-        <dl className="m-0 mt-6 grid gap-6">
-          {details.map(([name, value], index) => (
-            <div className="grid gap-1" key={`${index}:${name}`}>
-              <dt className="text-body-xs text-muted-foreground">{name}</dt>
-              <dd className="m-0 break-words text-body-sm">{value}</dd>
+        <>
+          <dl className="m-0 mt-6 grid gap-6">
+            {details.map(([name, value], index) => (
+              <div className="grid gap-1" key={`${index}:${name}`}>
+                <dt className="text-body-xs text-muted-foreground">{name}</dt>
+                <dd className="m-0 break-words text-body-sm">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {onFilterSource && (
+            <div className="border-0 border-t border-solid border-border pt-4">
+              <Button variant="ghost" size="sm" onClick={onFilterSource}>
+                Filter by this source
+              </Button>
             </div>
-          ))}
-        </dl>
+          )}
+        </>
       )}
     </Dialog>
   );
