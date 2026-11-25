@@ -21,7 +21,9 @@ export function NewKeyDialog({
       actions={<Button onClick={close}>I&apos;ve saved my key</Button>}
     >
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-secondary px-3 py-2">
-        <code className="min-w-0 break-all text-body-xs">{secret}</code>
+        <code className="min-w-0 font-code text-code-sm break-all">
+          {secret}
+        </code>
         <CopyAction value={secret} label="Copy new API key" />
       </div>
     </AlertDialog>

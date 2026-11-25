@@ -16,6 +16,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\""
   },
   "dependencies": {
+    "@fontsource/geist-mono": "^5.3.0",
     "@fontsource/inter": "^5.2.8",
     "@radix-ui/react-select": "^2.2.6",
     "@radix-ui/react-tooltip": "^1.4.1",

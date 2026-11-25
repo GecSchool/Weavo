@@ -46,7 +46,7 @@ export function ProjectApiKeys({
               Create key
             </Button>
           </div>
-          <p className={muted}>
+          <p className="m-0 text-body-xs text-muted-foreground">
             Read-only keys. Each key is limited to 60 requests per minute.
           </p>
           {keys.failed ? (

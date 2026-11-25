@@ -1,7 +1,7 @@
 import {
   divider,
   muted,
-  sectionTitle,
+  subsectionTitle,
 } from "@/shared/components/workspaceStyles";
 import { Table } from "@/shared/components/ui/Table";
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
@@ -31,13 +31,15 @@ export function ApiGuide({
     <>
       <section className="grid gap-3" aria-label={endpointTitle}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className={sectionTitle}>{endpointTitle}</h2>
-          <span className={muted}>
+          <h2 className={subsectionTitle}>{endpointTitle}</h2>
+          <span className="text-body-xs text-muted-foreground">
             v{version} · {lastConfirmed ? "Last confirmed" : "Active"}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <code className="min-w-0 break-all text-body-sm">GET {path}</code>
+          <code className="min-w-0 font-code text-code-sm break-all">
+            GET {path}
+          </code>
           <CopyAction key={path} value={path} label="Copy endpoint path" />
         </div>
         {!lastConfirmed && changing && (
@@ -55,19 +57,19 @@ export function ApiGuide({
       </section>
       <section className="grid gap-3" aria-label="Authenticate your request">
         <div className="grid gap-1">
-          <h2 className={sectionTitle}>Authenticate your request</h2>
+          <h2 className={subsectionTitle}>Authenticate your request</h2>
           <p className={muted}>
             Send a read-only project key using the X-API-Key header.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary p-4">
-          <pre className="m-0 min-w-0 max-w-full text-body-xs whitespace-pre-wrap break-all">
+          <pre className="m-0 min-w-0 max-w-full font-code text-code-sm whitespace-pre-wrap break-all">
             {command}
           </pre>
           <CopyAction key={command} value={command} label="Copy curl example" />
         </div>
-        <details className="grid gap-4 text-body-sm">
-          <summary className="cursor-pointer font-medium">
+        <details className="grid gap-4 border-0 border-t border-solid border-border pt-4 text-body-sm">
+          <summary className="cursor-pointer text-label-sm">
             Request options and responses
           </summary>
           <div className="mt-4 grid gap-4">

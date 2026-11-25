@@ -1,5 +1,5 @@
 import { useApiKeyForm } from "../model/useApiKeyForm";
-import { muted } from "@/shared/components/workspaceStyles";
+import { Label } from "@/shared/components/ui/Label";
 import { Button } from "@/shared/components/ui/Button";
 import { AlertDialog } from "@/shared/components/ui/Dialog";
 import { Input } from "@/shared/components/ui/Input";
@@ -48,9 +48,7 @@ export function CreateKeyDialog({
         className="mt-4 grid gap-2"
         onSubmit={submit}
       >
-        <label htmlFor="api-key-name" className="text-body-sm font-medium">
-          Key name
-        </label>
+        <Label htmlFor="api-key-name">Key name</Label>
         <Input
           id="api-key-name"
           placeholder="e.g. Reporting service"
@@ -60,7 +58,9 @@ export function CreateKeyDialog({
           required
         />
         {!unconfirmed && (
-          <p className={muted}>The secret will be shown only once.</p>
+          <p className="m-0 text-body-xs text-muted-foreground">
+            The secret will be shown only once.
+          </p>
         )}
         {unconfirmed ? (
           <p role="alert" className={errorClass}>

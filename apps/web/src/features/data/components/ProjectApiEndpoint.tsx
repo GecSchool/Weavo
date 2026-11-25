@@ -1,6 +1,6 @@
 "use client";
 
-import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
+import { muted, subsectionTitle } from "@/shared/components/workspaceStyles";
 import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
 import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { RetryNotice } from "@/shared/components/RetryNotice";
@@ -55,7 +55,7 @@ export function ProjectApiEndpoint({ projectId }: { projectId: string }) {
         />
       ) : schema.isSuccess ? (
         <section className="grid gap-3">
-          <h2 className={sectionTitle}>Active endpoint</h2>
+          <h2 className={subsectionTitle}>Active endpoint</h2>
           <p className={muted}>
             The endpoint appears after the first successful collection and
             processing.

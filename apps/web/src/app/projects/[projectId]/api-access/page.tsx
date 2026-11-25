@@ -9,7 +9,7 @@ export default async function ProjectApiAccessPage({
   const { projectId } = await params;
   return (
     <ProjectPageWorkspace projectId={projectId} section="API access">
-      <div className="grid max-w-workspace-content gap-8">
+      <div className="grid max-w-workspace-content gap-8 lg:pt-6">
         <PageHeading
           title="API access"
           description="Use your project data in external applications."
