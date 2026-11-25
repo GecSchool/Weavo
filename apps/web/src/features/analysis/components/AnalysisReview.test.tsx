@@ -330,11 +330,14 @@ describe("analysis review", () => {
       leave.mockRestore();
     }
     fireEvent.click(screen.getByRole("button", { name: "1 Sources" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
     expect(screen.getByLabelText("Public list URL")).toHaveValue("");
 
     fireEvent.click(screen.getByRole("button", { name: "2 Common fields" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit Title" }));
-    const editor = await screen.findByRole("dialog");
+    const editor = await screen.findByRole("region", {
+      name: "Edit common field",
+    });
     const name = within(editor).getByLabelText("Display name");
     fireEvent.change(name, { target: { value: "Notice title" } });
     const unload = new Event("beforeunload", { cancelable: true });
@@ -350,7 +353,7 @@ describe("analysis review", () => {
     );
     expect(name).toHaveValue("Notice title");
 
-    fireEvent(editor, new Event("cancel", { cancelable: true }));
+    fireEvent.keyDown(editor, { key: "Escape" });
     fireEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Discard edits",

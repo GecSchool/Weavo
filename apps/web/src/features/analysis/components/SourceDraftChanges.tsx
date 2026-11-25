@@ -204,20 +204,20 @@ export function SourceDraftChanges({
                         Retry source
                       </Button>
                     )}
-                    {row?.sourceExcluded &&
-                      row.mayChangeInclusion &&
-                      !removed.includes(id) && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={retryDisabled}
-                          onClick={() =>
-                            onSave(toggleExcludedSource(excluded, id))
-                          }
-                        >
-                          Include source
-                        </Button>
-                      )}
+                    {row?.mayChangeInclusion && !removed.includes(id) && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={retryDisabled}
+                        onClick={() =>
+                          onSave(toggleExcludedSource(excluded, id))
+                        }
+                      >
+                        {row.sourceExcluded
+                          ? "Include source"
+                          : "Exclude source"}
+                      </Button>
+                    )}
                     {source && !queued && (
                       <Button
                         size="sm"
