@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import type { ProjectDetails } from "@/features/projects/types/projectApi";
 import { Button } from "@/shared/components/ui/Button";
-import { Icon } from "@/shared/components/ui/Icon";
 import { useProjectRecords } from "../model/useProjectRecords";
 import { RecordControls } from "./RecordControls";
 import { RecordDetails } from "./RecordDetails";
@@ -92,19 +91,11 @@ export function PublishedRecords({
         </section>
       ) : (
         <>
-          <div className="grid gap-3">
-            {visibleFields.length > 1 && (
-              <p className="m-0 flex items-center gap-1 text-body-xs text-muted-foreground">
-                Scroll horizontally to view more fields{" "}
-                <Icon name="forward" size="sm" />
-              </p>
-            )}
-            <RecordsTable
-              fields={visibleFields.length ? visibleFields : [recordIdField]}
-              items={visible.data.records}
-              onOpen={records.setRecordId}
-            />
-          </div>
+          <RecordsTable
+            fields={visibleFields.length ? visibleFields : [recordIdField]}
+            items={visible.data.records}
+            onOpen={records.setRecordId}
+          />
           {visible.data.nextCursor && (
             <Button
               className="justify-self-end"

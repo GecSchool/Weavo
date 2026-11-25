@@ -66,6 +66,8 @@
   --spacing-workspace-inset: 64px;
   /* Figma: Dashboard application content (125:3195). */
   --spacing-workspace-content: 1000px;
+  --spacing-record-column-compact: 128px;
+  --spacing-record-column: 176px;
   /* Figma: Data record details (125:3348). */
   --spacing-record-drawer: 400px;
   /* Figma: Collection rule settings drawer (140:2150). */

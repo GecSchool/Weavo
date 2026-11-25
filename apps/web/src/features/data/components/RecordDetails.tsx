@@ -91,11 +91,13 @@ export function RecordDetails({
         </LoadingPlaceholder>
       ) : (
         <>
-          <dl className="m-0 mt-6 grid gap-6">
+          <dl className="m-0 mt-6 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
             {details.map(([name, value], index) => (
-              <div className="grid gap-1" key={`${index}:${name}`}>
-                <dt className="text-body-xs text-muted-foreground">{name}</dt>
-                <dd className="m-0 break-words text-body-sm">{value}</dd>
+              <div className="grid min-w-0 gap-1" key={`${index}:${name}`}>
+                <dt className="wrap-anywhere text-body-xs text-muted-foreground">
+                  {name}
+                </dt>
+                <dd className="m-0 wrap-anywhere text-body-sm">{value}</dd>
               </div>
             ))}
           </dl>
