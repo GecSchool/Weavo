@@ -1,6 +1,7 @@
 package com.weavo.analysis;
 
 import com.weavo.analysis.approval.application.FinalAnalysis;
+import com.weavo.analysis.approval.application.RecoveryAnalysis;
 import com.weavo.analysis.job.application.AnalysisJobHandlers;
 import com.weavo.analysis.job.application.AnalysisJobHandlers.Purpose;
 import com.weavo.analysis.job.infrastructure.messaging.AnalysisJobProcessor;
@@ -86,6 +87,14 @@ class AnalysisWorkerConfiguration {
     for (Purpose purpose : Purpose.values()) {
       available.put(purpose, finalAnalysis::execute);
     }
+    var recovery =
+        new RecoveryAnalysis(
+            discovery::proposeRepair,
+            discovery::verifyNavigationRepair,
+            discovery::verifyRepair,
+            artifacts);
+    available.put(Purpose.REPAIR_NAVIGATION, recovery::execute);
+    available.put(Purpose.REPAIR_CONNECTOR, recovery::execute);
     return new AnalysisJobHandlers(available);
   }
 

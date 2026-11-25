@@ -6,6 +6,7 @@ import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisSourceRe
 import com.weavo.analysis.job.infrastructure.messaging.Messages.Candidate;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.MessageError;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.ObjectReference;
+import com.weavo.analysis.job.infrastructure.messaging.Messages.Schema;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.SourceConfig;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
 import com.weavo.analysis.joint.application.JointAnalysis;
@@ -15,6 +16,7 @@ import com.weavo.analysis.source.application.SourceCandidateGenerator.Unavailabl
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.siteaccess.SiteAccessException;
 import com.weavo.siteaccess.rule.Navigation;
+import com.weavo.siteaccess.rule.Navigation.AccessMethod;
 import com.weavo.worker.application.AttemptContext;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -40,7 +42,7 @@ public final class FinalAnalysis {
   public AnalysisCompleted execute(String jobId, AnalysisExecute request, AttemptContext attempt)
       throws InterruptedException {
     boolean jointRequest = Set.of("INITIAL", "RETRY_SOURCE").contains(request.purpose());
-    if (!jointRequest && !"REVALIDATE".equals(request.purpose())) {
+    if (!jointRequest && !Set.of("REVALIDATE", "RECHECK_SOURCE").contains(request.purpose())) {
       return completed(
           request,
           attempt,
@@ -87,6 +89,7 @@ public final class FinalAnalysis {
           request, attempt, "FAILED", null, null, ordered(request, results), firstError(results));
     }
 
+    boolean recheck = "RECHECK_SOURCE".equals(request.purpose());
     var configs = new ArrayList<SourceConfig>();
     var targets = new HashSet<String>();
     var requestedUrls = new LinkedHashMap<String, String>();
@@ -111,7 +114,7 @@ public final class FinalAnalysis {
                 .equals(Navigation.normalizedListUrl(config.navigation().listUrl()))) {
           throw new IllegalArgumentException("Final validation uses a different source URL");
         }
-        check = verification.verify(source(candidate, config), attempt);
+        check = verification.verify(source(candidate.schema(), config), attempt);
       } catch (IllegalArgumentException error) {
         check =
             new SourceAnalyzer.Verification(
@@ -129,6 +132,13 @@ public final class FinalAnalysis {
                           || row.fields().size() != candidate.schema().fields().size()))) {
         failure = new SourceAnalyzer.Failure("CANDIDATE", null, "INCOMPLETE_VALIDATION_SAMPLE");
       }
+      if (failure == null
+          && recheck
+          && config.navigation().listAccess().method() == AccessMethod.HTTP
+          && check.navigation().listAccess().method() != AccessMethod.HTTP) {
+        failure =
+            new SourceAnalyzer.Failure("LIST_NAVIGATION", null, "APPROVED_HTTP_RULE_NOT_VERIFIED");
+      }
 
       ObjectReference sample =
           (failure != null
@@ -145,7 +155,10 @@ public final class FinalAnalysis {
       } else {
         configs.add(
             new SourceConfig(
-                id, check.navigation(), config.connectorRevision(), config.fieldConnectors()));
+                id,
+                recheck ? config.navigation() : check.navigation(),
+                config.connectorRevision(),
+                config.fieldConnectors()));
         results.put(
             id, new AnalysisSourceResult(id, "SUCCEEDED", "PASSED", sample, null, refs.get(id)));
       }
@@ -192,7 +205,7 @@ public final class FinalAnalysis {
         null);
   }
 
-  private static SourceCandidate source(Candidate candidate, SourceConfig config) {
+  static SourceCandidate source(Schema schema, SourceConfig config) {
     var connectors =
         config.fieldConnectors().stream()
             .collect(
@@ -203,19 +216,18 @@ public final class FinalAnalysis {
                       throw new IllegalArgumentException("Duplicate field connector");
                     }));
     var fields =
-        candidate.schema().fields().stream()
+        schema.fields().stream()
             .map(field -> {
               var connector = connectors.get(field.fieldId());
               if (connector == null) {
                 throw new IllegalArgumentException("Missing field connector");
               }
+              String name = field.displayName() == null ? field.apiName() : field.displayName();
               return new SourceCandidate.Field(
-                  field.displayName(),
+                  name,
                   Type.valueOf(field.type().toUpperCase(Locale.ROOT)),
                   field.nullable(),
-                  field.recommendationReason() == null
-                      ? field.displayName()
-                      : field.recommendationReason(),
+                  field.recommendationReason() == null ? name : field.recommendationReason(),
                   connector);
             })
             .toList();
@@ -256,7 +268,7 @@ public final class FinalAnalysis {
                 null));
   }
 
-  private static AnalysisSourceResult failed(
+  static AnalysisSourceResult failed(
       String id,
       SourceAnalyzer.Failure failure,
       ObjectReference sample,

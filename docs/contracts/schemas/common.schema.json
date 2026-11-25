@@ -1161,7 +1161,10 @@
           ]
         },
         "source_id": {
-          "$ref": "#/definitions/uuid"
+          "anyOf": [
+            {"$ref": "#/definitions/uuid"},
+            {"type": "null"}
+          ]
         },
         "project_id": {
           "anyOf": [
@@ -1193,6 +1196,8 @@
           "$ref": "#/definitions/error"
         }
       },
+      "if": {"properties": {"scope": {"const": "SOURCE"}}},
+      "then": {"properties": {"source_id": {"$ref": "#/definitions/uuid"}}},
       "required": [
         "source_job_id",
         "scope",

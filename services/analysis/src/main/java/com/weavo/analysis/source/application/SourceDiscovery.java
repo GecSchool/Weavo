@@ -6,6 +6,8 @@ import com.weavo.siteaccess.SiteAccess;
 import com.weavo.siteaccess.WorkBudget;
 import com.weavo.worker.application.AttemptContext;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
 
 /** Discovers one source within the parent attempt and delegates Java execution to its executor. */
 public final class SourceDiscovery {
@@ -29,6 +31,37 @@ public final class SourceDiscovery {
   public SourceAnalyzer.Verification verify(SourceCandidate candidate, AttemptContext attempt) {
     var budget = budget(attempt);
     return analyzer(budget).verify(candidate, budget);
+  }
+
+  public SourceAnalyzer.Verification verifyNavigationRepair(
+      SourceCandidate candidate,
+      Function<SourceAnalyzer.Sample, SourceAnalyzer.RecoveryMatch> comparison,
+      AttemptContext attempt) {
+    var budget = budget(attempt);
+    return analyzer(budget).verifyNavigationRepair(candidate, comparison, budget);
+  }
+
+  public SourceCandidate proposeRepair(
+      SourceCandidate approved,
+      SourceCandidate previous,
+      SourceAnalyzer.Failure failure,
+      String purpose,
+      boolean sharedNavigation,
+      AttemptContext attempt)
+      throws InterruptedException {
+    var budget = budget(attempt);
+    return analyzer(budget)
+        .proposeRepair(approved, previous, failure, purpose, sharedNavigation, budget);
+  }
+
+  public SourceAnalyzer.RepairCheck verifyRepair(
+      SourceCandidate candidate,
+      String purpose,
+      Set<String> repairedFields,
+      Function<SourceAnalyzer.Sample, SourceAnalyzer.RecoveryMatch> comparison,
+      AttemptContext attempt) {
+    var budget = budget(attempt);
+    return analyzer(budget).verifyRepair(candidate, budget, purpose, repairedFields, comparison);
   }
 
   private SourceAnalyzer analyzer(WorkBudget budget) {
