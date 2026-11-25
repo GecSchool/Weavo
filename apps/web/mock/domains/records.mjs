@@ -29,6 +29,18 @@ function resolve(ctx) {
   const project = ctx.externalKey
     ? ctx.state.projects.get(ctx.params.p)
     : ownedProject(ctx);
+  if (
+    ctx.externalKey &&
+    project &&
+    ["DELETING", "DELETE_FAILED"].includes(project.status)
+  )
+    return {
+      error: failure(
+        403,
+        "PROJECT_UNAVAILABLE",
+        "This project is not available.",
+      ),
+    };
   if (!project?.schema) return { error: missingProject() };
   if (
     project.removedVersions.has(Number(ctx.params.v)) ||
@@ -46,11 +58,14 @@ function resolve(ctx) {
     return { error: missingProject() };
   if (ctx.externalKey && ctx.scenarios.keyLimited)
     return {
-      error: failure(
-        429,
-        "RATE_LIMIT_EXCEEDED",
-        "Try again after the limit resets.",
-      ),
+      error: {
+        ...failure(
+          429,
+          "RATE_LIMIT_EXCEEDED",
+          "Try again after the limit resets.",
+        ),
+        headers: { "Retry-After": "60" },
+      },
     };
   const fields = new Map(
     project.schema.fields.map((field) => [field.api_name, field.type]),
