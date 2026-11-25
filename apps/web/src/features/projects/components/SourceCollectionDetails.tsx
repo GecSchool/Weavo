@@ -4,7 +4,7 @@ import { RetryNotice } from "@/shared/components/RetryNotice";
 import { Button } from "@/shared/components/ui/Button";
 import { Icon } from "@/shared/components/ui/Icon";
 import {
-  dashboardTitle,
+  pageTitle,
   divider,
   muted,
   sectionTitle,
@@ -67,7 +67,7 @@ export function SourceCollectionDetails() {
       <BackToDashboard projectId={projectId} />
       <header className="grid gap-2">
         <p className={muted}>Dashboard / Source detail</p>
-        <h1 className={dashboardTitle}>
+        <h1 className={pageTitle}>
           {analysisId && recheckPending
             ? "Recheck requested"
             : issueTitle(issue)}

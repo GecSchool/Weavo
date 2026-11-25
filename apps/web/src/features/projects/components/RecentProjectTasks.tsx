@@ -4,13 +4,13 @@ import { RetryNotice } from "@/shared/components/RetryNotice";
 import {
   divider,
   muted,
-  sectionTitle,
+  dashboardSectionTitle,
 } from "@/shared/components/workspaceStyles";
 import { readableDate } from "@/shared/model/readableDate";
 import { changeKindLabel, taskResultLabel } from "../model/collectionStatus";
 import { dashboardHref } from "../model/projectLinks";
 import type { ProjectJob } from "../types/collection";
-import { textLink } from "./collectionStyles";
+import { compactTextLink, textLink } from "./collectionStyles";
 
 export function RecentProjectTasks({
   projectId,
@@ -29,7 +29,7 @@ export function RecentProjectTasks({
 }) {
   return (
     <section className="grid gap-3" aria-label="Recent activity">
-      <h2 className={sectionTitle}>Recent activity</h2>
+      <h2 className={dashboardSectionTitle}>Recent activity</h2>
       {currentJobId && (
         <Link
           className={textLink}
@@ -59,7 +59,7 @@ export function RecentProjectTasks({
                 <p className={muted}>{readableDate(job.createdAt)}</p>
               </div>
               <Link
-                className={textLink}
+                className={compactTextLink}
                 href={dashboardHref(projectId, { jobId: job.id })}
               >
                 View task

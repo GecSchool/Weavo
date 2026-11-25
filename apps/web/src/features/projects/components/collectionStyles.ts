@@ -3,5 +3,11 @@ export const linkStyle = buttonClasses({
   variant: "outline",
   className: "no-underline w-fit",
 });
-export const textLink =
-  "w-fit text-body-sm font-medium text-foreground underline-offset-4 hover:underline";
+const linkTextStyle =
+  "w-fit text-foreground underline-offset-4 hover:underline";
+export const textLink = `${linkTextStyle} text-label-sm`;
+export const compactTextLink = buttonClasses({
+  variant: "ghost",
+  size: "sm",
+  className: "w-fit no-underline",
+});
