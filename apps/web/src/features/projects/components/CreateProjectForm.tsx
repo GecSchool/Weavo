@@ -113,12 +113,17 @@ export function CreateProjectForm({
         </legend>
         {form.input.sourceUrls.map((url, index) => (
           <div
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2"
+            className={
+              form.input.sourceUrls.length > 1
+                ? "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2"
+                : "min-w-0"
+            }
             key={index}
           >
             <FormField
               id={`source-url-${index}`}
-              label={<span className="sr-only">Public URL {index + 1}</span>}
+              label={`Public URL ${index + 1}`}
+              labelClassName="sr-only"
               error={form.errors.sourceUrls[index]}
             >
               {(field) => (
@@ -139,7 +144,7 @@ export function CreateProjectForm({
                 />
               )}
             </FormField>
-            {form.input.sourceUrls.length > 1 ? (
+            {form.input.sourceUrls.length > 1 && (
               <IconButton
                 icon="close"
                 iconSize="sm"
@@ -152,11 +157,6 @@ export function CreateProjectForm({
                     ),
                   })
                 }
-              />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="[width:var(--size-control-default)]"
               />
             )}
           </div>
