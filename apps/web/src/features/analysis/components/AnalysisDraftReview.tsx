@@ -242,6 +242,8 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
         {manageSources && review.step === 0 && project && candidate && (
           <SourceDraftChanges
             snapshot={snapshot}
+            addedSourceIds={review.addedSourceIds}
+            onSave={save}
             retries={review.retries}
             retryDisabled={editBlocked}
             onRetry={retrySource}

@@ -9,15 +9,22 @@ import {
   analysisSourceReview,
   type SourceRetryStatus,
 } from "../model/analysisSourceReview";
+import { toggleExcludedSource } from "../model/analysisReviewData";
 import { analysisIssueText } from "../model/analysisFeedback";
 import { Table } from "@/shared/components/ui/Table";
-import type { AnalysisSnapshot, SourceChange } from "../types/analysis";
+import type {
+  AnalysisSnapshot,
+  CandidateChanges,
+  SourceChange,
+} from "../types/analysis";
 import { heading, muted } from "./reviewStyles";
 
 type Props = {
   sources: ProjectSource[];
   snapshot: AnalysisSnapshot;
   retries: SourceRetryStatus[];
+  addedSourceIds: string[];
+  onSave: (change: CandidateChanges) => void;
   retryDisabled: boolean;
   onRetry: (sourceId: string) => void;
   selectedSource?: string;
@@ -37,6 +44,8 @@ export function SourceDraftChanges({
   sources,
   snapshot,
   retries,
+  addedSourceIds,
+  onSave,
   retryDisabled,
   onRetry,
   selectedSource,
@@ -143,17 +152,19 @@ export function SourceDraftChanges({
             const row = review.rows.find((item) => item.id === id);
             const queued = removed.includes(id) || excluded.includes(id);
             const addingSource =
-              pendingChange?.kind === "add" && pendingChange.sourceId === id;
+              pendingChange?.kind === "add" && pendingChange.url === url;
+            const added =
+              addingSource || !source || addedSourceIds.includes(id);
             const removing =
               pendingChange?.kind === "remove" && pendingChange.sourceId === id;
             return (
               <tr key={id} aria-busy={removing || addingSource}>
                 <td className="break-all">{url}</td>
-                <td>{source && !addingSource ? "Connected" : "—"}</td>
+                <td>{added ? "—" : "Connected"}</td>
                 <td>
                   {queued
                     ? "Excluded in draft"
-                    : addingSource || !source
+                    : added
                       ? "Added in draft"
                       : "Included"}
                 </td>
@@ -193,6 +204,20 @@ export function SourceDraftChanges({
                         Retry source
                       </Button>
                     )}
+                    {row?.sourceExcluded &&
+                      row.mayChangeInclusion &&
+                      !removed.includes(id) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={retryDisabled}
+                          onClick={() =>
+                            onSave(toggleExcludedSource(excluded, id))
+                          }
+                        >
+                          Include source
+                        </Button>
+                      )}
                     {source && !queued && (
                       <Button
                         size="sm"
