@@ -48,12 +48,12 @@ function SampleCard({
         </div>
       )}
       <Table variant="lined">
-        <thead>
+        <thead className="text-body-xs">
           <tr>
-            <th>Field</th>
-            <th>Raw text</th>
-            <th>Value</th>
-            <th>Status</th>
+            <th className="font-normal">Field</th>
+            <th className="font-normal">Raw text</th>
+            <th className="font-normal">Value</th>
+            <th className="font-normal">Status</th>
           </tr>
         </thead>
         <tbody>
@@ -184,6 +184,53 @@ export function SamplesSection({
                   ? "Previous samples. Their revision is unavailable."
                   : `Samples from revision ${source.sample_revision}. Current validation is pending.`}
               </p>
+            )}
+            {source.samples.length > 0 && fields.length > 0 && (
+              <Table variant="lined">
+                <caption className="sr-only">Sample values by field</caption>
+                <thead className="text-body-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="text-left font-normal">
+                      Sample
+                    </th>
+                    {fields.map((field) => (
+                      <th
+                        key={field.field_id}
+                        scope="col"
+                        className="text-left font-normal"
+                      >
+                        {field.display_name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {source.samples.map((sample) => (
+                    <tr key={sample.sample_index}>
+                      <th scope="row" className="text-left font-normal">
+                        {sample.sample_index + 1}
+                      </th>
+                      {fields.map((field) => {
+                        const value = sample.fields.find(
+                          (item) => item.field_id === field.field_id,
+                        );
+                        return (
+                          <td
+                            className="max-w-64 break-words"
+                            key={field.field_id}
+                          >
+                            {!value || value.status === "ABSENT"
+                              ? "Not present"
+                              : value.status === "FAILED"
+                                ? "Unavailable"
+                                : sampleText(value.value)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
             )}
             {source.samples.map((sample) => (
               <SampleCard

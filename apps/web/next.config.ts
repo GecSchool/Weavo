@@ -6,6 +6,7 @@ export default function nextConfig(phase: string): NextConfig {
 
   const mockOrigin = process.env.WEAVO_MOCK_API_ORIGIN;
   return {
+    devIndicators: false,
     async rewrites() {
       return [
         {

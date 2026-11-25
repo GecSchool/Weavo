@@ -6,7 +6,7 @@ import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
 import { LoadingTable } from "@/shared/components/LoadingTable";
 import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { RetryNotice } from "@/shared/components/RetryNotice";
-import { dashboardTitle, muted } from "@/shared/components/workspaceStyles";
+import { pageTitle, muted } from "@/shared/components/workspaceStyles";
 import { ProjectActivityContext } from "../model/projectActivityContext";
 import {
   useProjectDashboard,
@@ -59,7 +59,7 @@ export function ProjectActivity({
         ) : dashboard.sourceUnavailable ? (
           <div className="grid gap-4">
             <BackToDashboard projectId={projectId} />
-            <h1 className={dashboardTitle}>Source unavailable</h1>
+            <h1 className={pageTitle}>Source unavailable</h1>
             {dashboard.refreshSource ? (
               <RetryNotice
                 text="This source is unavailable in this project."

@@ -5,7 +5,7 @@ import { useProjectActivityContext } from "../model/projectActivityContext";
 import {
   divider,
   muted,
-  sectionTitle,
+  dashboardSectionTitle,
 } from "@/shared/components/workspaceStyles";
 import { readableDate } from "@/shared/model/readableDate";
 import { Skeleton } from "@/shared/components/ui/Skeleton";
@@ -22,7 +22,7 @@ import { analysisHref } from "../model/useProjects";
 import type { ProjectSource } from "../types/projectApi";
 import { Metrics } from "./Metrics";
 import { StatusText } from "./StatusText";
-import { textLink } from "./collectionStyles";
+import { compactTextLink, textLink } from "./collectionStyles";
 import { UnconfirmedCollectionRequest } from "./UnconfirmedCollectionRequest";
 function SourceRow({
   projectId,
@@ -51,7 +51,7 @@ function SourceRow({
         </div>
         <StatusText status={source.status} />
         <Link
-          className={textLink}
+          className={compactTextLink}
           href={dashboardHref(projectId, { sourceId: source.id })}
         >
           View details
@@ -105,6 +105,7 @@ export function ProjectOverview() {
     <div className="grid gap-8">
       <div className="grid gap-2">
         <PageHeading
+          prominent
           title="Dashboard"
           description={
             initialAnalysis
@@ -112,7 +113,7 @@ export function ProjectOverview() {
               : "Review collection status and pick up where you left off."
           }
           eyebrow={
-            <p className="m-0 text-body-xs uppercase text-muted-foreground">
+            <p className="m-0 text-body-xs-relaxed uppercase text-muted-foreground">
               Project overview
             </p>
           }
@@ -162,7 +163,7 @@ export function ProjectOverview() {
       {(attention.length > 0 || project.currentAnalysisId) && (
         <section className="grid gap-4" aria-label="Needs your attention">
           <div className="flex items-center justify-between gap-3">
-            <h2 className={sectionTitle}>Needs your attention</h2>
+            <h2 className={dashboardSectionTitle}>Needs your attention</h2>
             {attention.length > 0 && (
               <span className={muted}>
                 {attention.length}{" "}
@@ -210,8 +211,9 @@ export function ProjectOverview() {
         </section>
       )}
       <section className="grid gap-5" aria-label="Project overview">
-        <h2 className={sectionTitle}>Project overview</h2>
+        <h2 className={dashboardSectionTitle}>Project overview</h2>
         <Metrics
+          prominent
           values={[
             ["Last successful update", readableDate(project.lastSuccessAt)],
             [
@@ -224,8 +226,10 @@ export function ProjectOverview() {
       </section>
       <section className="grid gap-3" aria-label="Sources">
         <div className="flex items-center justify-between gap-3">
-          <h2 className={sectionTitle}>Sources</h2>
-          <span className={muted}>Collection status by source</span>
+          <h2 className={dashboardSectionTitle}>Sources</h2>
+          <span className="text-body-xs-relaxed text-muted-foreground">
+            Collection status by source
+          </span>
         </div>
         {project.sources.length ? (
           <ul className="m-0 list-none p-0">
@@ -249,7 +253,7 @@ export function ProjectOverview() {
             )}
           </div>
         )}
-        <p className={muted}>
+        <p className="m-0 text-body-xs-relaxed text-muted-foreground">
           Scheduled collection runs per source. Manual requests do not change
           the schedule.
         </p>

@@ -1,10 +1,17 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Button } from "@/shared/components/ui/Button";
 import { AlertDialog, Dialog } from "@/shared/components/ui/Dialog";
 
 export function EditorFrame({
   title,
   drawer,
+  inline = false,
   revision,
   current,
   blocked,
@@ -24,6 +31,7 @@ export function EditorFrame({
 }: {
   title: string;
   drawer: boolean;
+  inline?: boolean;
   revision: number;
   current: number;
   blocked: boolean;
@@ -42,73 +50,102 @@ export function EditorFrame({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const [discard, setDiscard] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!inline) return;
+    const heading = headingRef.current;
+    const workspace = heading?.closest("main");
+    heading?.focus({ preventScroll: true });
+    return () => {
+      queueMicrotask(() => {
+        if (
+          document.activeElement === document.body &&
+          workspace?.isConnected
+        ) {
+          workspace
+            .querySelector<HTMLElement>('button[aria-current="step"]')
+            ?.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [inline]);
   function closeEditor() {
     if (saving) return;
     if (dirty) setDiscard(true);
     else onClose();
   }
+  const form = (
+    <form className="mt-4 grid gap-4" onSubmit={onSubmit} noValidate>
+      {refreshNotice}
+      {validation}
+      {revision !== current && (
+        <div className="grid justify-items-start gap-2">
+          <p role="alert" className="m-0 text-body-sm">
+            The server draft is now revision {current}. Your edits are
+            preserved.
+          </p>
+          {latest}
+          <Button
+            variant="outline"
+            onClick={onRebase}
+            disabled={blocked || saving}
+          >
+            Keep edits and use revision {current}
+          </Button>
+        </div>
+      )}
+      {content}
+      {evidence}
+      {(error || serverError) && (
+        <p role="alert" className="m-0 text-body-sm text-destructive">
+          {error || serverError}
+        </p>
+      )}
+      <div
+        className={
+          drawer ? "flex flex-wrap gap-2" : "flex flex-wrap justify-end gap-2"
+        }
+      >
+        {extra}
+        <Button variant="outline" onClick={closeEditor} disabled={saving}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          disabled={blocked || saving || current !== revision}
+        >
+          {saving ? "Saving…" : drawer ? "Save to draft" : "Save draft"}
+        </Button>
+      </div>
+      {drawer && (
+        <p className="m-0 text-body-xs text-muted-foreground">
+          Changes need validation before approval.
+        </p>
+      )}
+    </form>
+  );
   return (
     <>
-      <Dialog
-        open
-        title={title}
-        placement={drawer ? "drawer" : "centered"}
-        onOpenChange={(open) => {
-          if (!open) closeEditor();
-        }}
-        className="overflow-y-auto"
-      >
-        <form className="mt-4 grid gap-4" onSubmit={onSubmit} noValidate>
-          {refreshNotice}
-          {validation}
-          {revision !== current && (
-            <div className="grid justify-items-start gap-2">
-              <p role="alert" className="m-0 text-body-sm">
-                The server draft is now revision {current}. Your edits are
-                preserved.
-              </p>
-              {latest}
-              <Button
-                variant="outline"
-                onClick={onRebase}
-                disabled={blocked || saving}
-              >
-                Keep edits and use revision {current}
-              </Button>
-            </div>
-          )}
-          {content}
-          {evidence}
-          {(error || serverError) && (
-            <p role="alert" className="m-0 text-body-sm text-destructive">
-              {error || serverError}
-            </p>
-          )}
-          <div
-            className={
-              drawer
-                ? "flex flex-wrap gap-2"
-                : "flex flex-wrap justify-end gap-2"
-            }
-          >
-            {extra}
-            <Button variant="outline" onClick={closeEditor} disabled={saving}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={blocked || saving || current !== revision}
-            >
-              {saving ? "Saving…" : drawer ? "Save to draft" : "Save draft"}
-            </Button>
-          </div>
-          {drawer && (
-            <p className="m-0 text-body-xs text-muted-foreground">
-              Changes need validation before approval.
-            </p>
-          )}
-        </form>
-      </Dialog>
+      {inline ? (
+        <section className="w-full max-w-project-create" aria-label={title}>
+          <h2 ref={headingRef} tabIndex={-1} className="m-0 text-title-lg">
+            {title}
+          </h2>
+          {form}
+        </section>
+      ) : (
+        <Dialog
+          open
+          title={title}
+          placement={drawer ? "drawer" : "centered"}
+          onOpenChange={(open) => {
+            if (!open) closeEditor();
+          }}
+          className="overflow-y-auto"
+        >
+          {form}
+        </Dialog>
+      )}
       <AlertDialog
         open={discard}
         title="Discard unsaved edits?"
