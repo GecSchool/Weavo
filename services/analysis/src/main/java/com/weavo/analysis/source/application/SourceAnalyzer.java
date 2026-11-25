@@ -15,6 +15,7 @@ import com.weavo.siteaccess.ListNavigation;
 import com.weavo.siteaccess.SiteAccess;
 import com.weavo.siteaccess.SiteAccess.PageSnapshot;
 import com.weavo.siteaccess.SiteAccessException;
+import com.weavo.siteaccess.SiteSession;
 import com.weavo.siteaccess.WorkBudget;
 import com.weavo.siteaccess.rule.FieldConnector;
 import com.weavo.siteaccess.rule.FieldConnector.DetailNavigation;
@@ -29,12 +30,15 @@ import com.weavo.siteaccess.rule.FieldConnector.Target;
 import com.weavo.siteaccess.rule.Navigation;
 import com.weavo.siteaccess.rule.Navigation.AccessMethod;
 import com.weavo.siteaccess.rule.Navigation.PaginationType;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import org.jsoup.Jsoup;
@@ -109,7 +113,7 @@ public final class SourceAnalyzer {
   /** Replays mapped rules, records field evidence and then probes the optional HTTP list path. */
   public Verification verify(SourceCandidate configured, WorkBudget budget) {
     var candidate = browserCandidate(configured, configured.navigation().listUrl());
-    var capture = new Capture();
+    var capture = new Capture(true);
     var session = sites.open(budget);
     try (var browser = session.openBrowser();
         var tab = browser.newTab()) {
@@ -118,7 +122,7 @@ public final class SourceAnalyzer {
                   browser, tab, candidate, budget, new LinkedHashMap<>(), capture, null)
               .candidate();
       var rule = candidate.navigation();
-      if (httpEquivalent(session, candidate, capture, budget)) {
+      if (httpEquivalent(session, rule, capture, budget)) {
         rule =
             new Navigation(
                 rule.listUrl(),
@@ -142,59 +146,79 @@ public final class SourceAnalyzer {
   }
 
   private boolean httpEquivalent(
-      com.weavo.siteaccess.SiteSession session,
-      SourceCandidate candidate,
-      Capture capture,
-      WorkBudget budget) {
-    var rule = candidate.navigation();
-    if (!rule.initialActions().isEmpty()
-        || !List.of(PaginationType.NONE, PaginationType.NEXT_LINK, PaginationType.URL_TEMPLATE)
-            .contains(rule.pagination().type())) {
+      SiteSession session, Navigation rule, Capture capture, WorkBudget budget) {
+    var probe = capture.httpProbe;
+    if (probe == null) {
       return false;
     }
     try {
-      var http = session.fetchHtml(rule.listUrl());
-      if (!sameList(candidate, capture.first, http, budget)) {
-        return false;
-      }
       var movement = new ListNavigation(rule.pagination());
-      String next = movement.nextUrl(HtmlScope.parse(http.html(), http.url().toString()));
-      if (capture.next == null) {
-        return next == null;
+      Map<ListFieldInput, FieldValueProcessor.Result> parsed = new HashMap<>();
+      String url = rule.listUrl();
+      int pageCount = capture.httpPages.size();
+      for (int index = 0; index < pageCount; index++) {
+        if (url == null) {
+          return false;
+        }
+        var page = session.fetchHtml(url);
+        var document = HtmlScope.parse(page.html(), page.url().toString());
+        var actual = listEvidence(page.url(), document.select(rule.itemSelector()), probe);
+        if (!sameList(capture.httpPages.get(index), actual, probe.fields(), parsed, budget)) {
+          return false;
+        }
+        if (index + 1 < pageCount || pageCount == 1) {
+          url = movement.nextUrl(document);
+        }
       }
-      return next != null && sameList(candidate, capture.next, session.fetchHtml(next), budget);
+      return pageCount > 1 || url == null;
     } catch (SiteAccessException error) {
       if (error.kind() == SiteAccessException.Kind.CANCELLED) {
         throw new CancellationException("Final verification was cancelled");
       }
       return false;
-    } catch (InvalidCandidate
-        | FieldValueProcessor.ParserUnavailable
-        | IllegalArgumentException failure) {
+    } catch (InvalidCandidate | IllegalArgumentException failure) {
       return false;
     }
   }
 
   private boolean sameList(
-      SourceCandidate candidate, PageSnapshot browser, PageSnapshot http, WorkBudget budget) {
-    if (!browser.url().equals(http.url())) {
+      ListEvidence expected,
+      ListEvidence actual,
+      List<SourceCandidate.Field> listFields,
+      Map<ListFieldInput, FieldValueProcessor.Result> parsed,
+      WorkBudget budget) {
+    if (!expected.url().equals(actual.url()) || expected.items().size() != actual.items().size()) {
       return false;
     }
-    String selector = candidate.navigation().itemSelector();
-    var before = HtmlScope.parse(browser.html(), browser.url().toString()).select(selector);
-    var after = HtmlScope.parse(http.html(), http.url().toString()).select(selector);
-    if (before.size() != after.size()) {
-      return false;
-    }
-    for (int i = 0; i < before.size(); i++) {
+    for (int index = 0; index < expected.items().size(); index++) {
       budget.check();
-      if (!before.get(i).markupFingerprint().equals(after.get(i).markupFingerprint())
-          || !listValues(candidate, before.get(i), new ArrayList<>())
-              .equals(listValues(candidate, after.get(i), new ArrayList<>()))) {
+      var browser = expected.items().get(index);
+      var http = actual.items().get(index);
+      if (!browser.detailLinks().equals(http.detailLinks())
+          || browser.detailLinks().stream().anyMatch(Objects::isNull)) {
         return false;
+      }
+      for (int fieldIndex = 0; fieldIndex < listFields.size(); fieldIndex++) {
+        var field = listFields.get(fieldIndex);
+        var before = probeValue(field, browser.extractions().get(fieldIndex), parsed);
+        var after = probeValue(field, http.extractions().get(fieldIndex), parsed);
+        if (before.failure() != null
+            || after.failure() != null
+            || !Objects.equals(before.value(), after.value())) {
+          return false;
+        }
       }
     }
     return true;
+  }
+
+  private FieldValueProcessor.Result probeValue(
+      SourceCandidate.Field field,
+      FieldExtractor.Result extraction,
+      Map<ListFieldInput, FieldValueProcessor.Result> parsed) {
+    // Both paths use the same deterministic parser for identical inputs during this probe.
+    return parsed.computeIfAbsent(
+        new ListFieldInput(field, extraction), key -> processField(key.field(), key.extraction()));
   }
 
   private static boolean canCorrect(SiteAccessException.Kind kind) {
@@ -243,7 +267,7 @@ public final class SourceAnalyzer {
     var preferred = preferNewDetailTabs(candidate);
     try {
       return validateWithRecapture(
-          browser, tab, preferred, budget, observedScreens, new Capture(), purpose);
+          browser, tab, preferred, budget, observedScreens, new Capture(false), purpose);
     } catch (SiteAccessException failure) {
       if (preferred == candidate
           || (failure.kind() != SiteAccessException.Kind.BROWSER_FAILED
@@ -253,7 +277,7 @@ public final class SourceAnalyzer {
       }
       observedScreens.clear();
       return validateWithRecapture(
-          browser, tab, candidate, budget, observedScreens, new Capture(), purpose);
+          browser, tab, candidate, budget, observedScreens, new Capture(false), purpose);
     }
   }
 
@@ -393,7 +417,10 @@ public final class SourceAnalyzer {
       capture.samples.add(row.sample(true));
     }
 
-    capture.first = firstPage;
+    if (capture.verifyHttp) {
+      capture.httpProbe = httpProbe(candidate);
+      capture.observeList(firstPage.url(), firstItems);
+    }
     verifyNextPage(
         tab,
         candidate,
@@ -653,7 +680,7 @@ public final class SourceAnalyzer {
     observedScreens.put("NEXT_LIST", next.html());
     var nextList = checkedList(tab, next, rule.itemSelector());
     var nextItems = nextList.document().select(rule.itemSelector());
-    capture.next = next;
+    capture.observeList(next.url(), nextItems);
     if (nextItems.isEmpty()) {
       throw invalid("LIST_NAVIGATION", null, "NO_LIST_ITEMS");
     }
@@ -685,6 +712,49 @@ public final class SourceAnalyzer {
         throw invalid("LIST_NAVIGATION", null, error.kind().name());
       }
       throw error;
+    }
+  }
+
+  private static HttpListProbe httpProbe(SourceCandidate candidate) {
+    var rule = candidate.navigation();
+    if (!rule.initialActions().isEmpty()
+        || !List.of(PaginationType.NONE, PaginationType.NEXT_LINK, PaginationType.URL_TEMPLATE)
+            .contains(rule.pagination().type())) {
+      return null;
+    }
+    var listFields =
+        candidate.fields().stream()
+            .filter(field -> field.connector().location() == Location.LIST)
+            .toList();
+    var detailLinks =
+        detailFields(candidate, null).keySet().stream()
+            .map(DetailNavigation::open)
+            .distinct()
+            .toList();
+    if (detailLinks.stream().anyMatch(open -> open.type() != OpenType.LINK)
+        || (listFields.isEmpty() && detailLinks.isEmpty())) {
+      return null;
+    }
+    return new HttpListProbe(listFields, detailLinks);
+  }
+
+  private static ListEvidence listEvidence(URI url, List<HtmlScope> items, HttpListProbe probe) {
+    return new ListEvidence(
+        url,
+        items.stream()
+            .map(row ->
+                new ListItemEvidence(
+                    probe.fields().stream().map(field -> rawField(field.connector(), row)).toList(),
+                    probe.links().stream().map(open -> detailLink(row, open)).toList()))
+            .toList());
+  }
+
+  private static URI detailLink(HtmlScope row, DetailOpen open) {
+    try {
+      String link = row.uniqueLink(open.selector(), open.urlAttribute());
+      return link == null ? null : SiteAccess.normalizeAddress(link);
+    } catch (SelectorParseException | SiteAccessException invalidLink) {
+      return null;
     }
   }
 
@@ -760,16 +830,35 @@ public final class SourceAnalyzer {
   }
 
   private static final class Capture {
-    PageSnapshot first;
-    PageSnapshot next;
+    final boolean verifyHttp;
+    HttpListProbe httpProbe;
+    final List<ListEvidence> httpPages = new ArrayList<>();
     final List<Sample> samples = new ArrayList<>();
 
+    Capture(boolean verifyHttp) {
+      this.verifyHttp = verifyHttp;
+    }
+
     void clear() {
-      first = null;
-      next = null;
+      httpProbe = null;
+      httpPages.clear();
       samples.clear();
     }
+
+    void observeList(URI url, List<HtmlScope> rows) {
+      if (httpProbe != null) {
+        httpPages.add(listEvidence(url, rows, httpProbe));
+      }
+    }
   }
+
+  private record HttpListProbe(List<SourceCandidate.Field> fields, List<DetailOpen> links) {}
+
+  private record ListEvidence(URI url, List<ListItemEvidence> items) {}
+
+  private record ListItemEvidence(List<FieldExtractor.Result> extractions, List<URI> detailLinks) {}
+
+  private record ListFieldInput(SourceCandidate.Field field, FieldExtractor.Result extraction) {}
 
   private record ListRow(
       BrowserList original,

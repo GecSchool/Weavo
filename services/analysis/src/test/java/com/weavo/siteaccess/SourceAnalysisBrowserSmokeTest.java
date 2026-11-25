@@ -61,7 +61,7 @@ class SourceAnalysisBrowserSmokeTest {
       var budget = budget(Duration.ofMinutes(5));
       var fields =
           new FieldValueProcessor((code, values) ->
-              parser.parse(code, values, budget::beforeRequest, budget::remainingWhileWaiting));
+              parser.parse(code, values, budget::beforeRequest, budget::remaining));
       var analyzer = new SourceAnalyzer(site.access(), fields, generator);
       var result =
           analyzer.analyze(
@@ -99,12 +99,46 @@ class SourceAnalysisBrowserSmokeTest {
       assertThat(result.candidate().navigation().listAccess().method())
           .isEqualTo(AccessMethod.BROWSER);
       assertThat(result.samples()).hasSize(3);
+      var detail = result.candidate().fields().get(1).connector().detailNavigation();
+      assertThat(detail.open().target()).isEqualTo(Target.NEW_TAB);
+      assertThat(detail.returnRule().type()).isEqualTo(ReturnType.CLOSE_TAB);
+      assertThat(site.lists.get()).isBetween(1, 2);
       assertThat(result.samples().getFirst())
           .containsEntry("title", "Item 1")
           .containsEntry("body", "Body 1")
           .containsEntry("absent", null);
       assertThat(site.details.get()).isEqualTo(3);
       assertThat(site.next.get()).isEqualTo(1);
+    }
+  }
+
+  @Test
+  void keepsTheOriginalSameTabRuleWhenNewTabNavigationFails() throws Exception {
+    try (var site = new TestSite(false)) {
+      var detailRequests = new AtomicInteger();
+      var access =
+          site.access((uri, budget) -> {
+            if (uri.getPath().startsWith("/detail/") && detailRequests.incrementAndGet() == 1) {
+              throw new SiteAccessException(
+                  SiteAccessException.Kind.BROWSER_FAILED, "Test detail navigation failure");
+            }
+            return () -> {};
+          });
+      var analyzer =
+          new SourceAnalyzer(
+              access,
+              new FieldValueProcessor(new JavaFieldParser()),
+              generator(
+                  (input, budget) -> candidate(input.listUrl(), "h2", null, "a.next"),
+                  input -> detailRules(input, ".body")));
+      var result = analyzer.analyze(site.url(), "공지 수집", budget(Duration.ofSeconds(15)));
+
+      assertThat(result.failure()).isNull();
+      var detail = result.candidate().fields().get(1).connector().detailNavigation();
+      assertThat(detail.open().target()).isEqualTo(Target.CURRENT_TAB);
+      assertThat(detail.returnRule().type()).isEqualTo(ReturnType.HISTORY_BACK);
+      assertThat(result.samples().stream().map(sample -> sample.get("body")))
+          .containsExactly("Body 1", "Body 2", "Body 3");
     }
   }
 
@@ -393,6 +427,53 @@ class SourceAnalysisBrowserSmokeTest {
   }
 
   @ParameterizedTest
+  @ValueSource(
+      strings = {"decoration", "parsed-value", "field", "detail-link", "order", "next-page"})
+  void httpProbeComparesTheOrderedFieldsAndDetailLinks(String difference) throws Exception {
+    String script =
+        switch (difference) {
+          case "decoration" ->
+              """
+              document.querySelector('article').setAttribute('data-view-count', '125');
+              document.querySelector('article').append('125 views');
+              """;
+          case "parsed-value" -> "document.querySelector('h2').textContent = ' Item 1 ';";
+          case "field", "next-page" -> "document.querySelector('h2').textContent = 'Other title';";
+          case "detail-link" -> "document.querySelector('article a').href = '/detail/9';";
+          case "order" ->
+              "document.querySelector('main').append(document.querySelector('article'));";
+          default -> throw new IllegalArgumentException(difference);
+        };
+    String pageScript = "<script>" + script + "</script>";
+    boolean nextPage = difference.equals("next-page");
+    try (var site =
+        new TestSite(
+            false,
+            nextPage ? "" : pageScript,
+            nextPage ? pageScript : "",
+            "<a class=next href=/next>Next</a>")) {
+      var analyzer =
+          analyzer(
+              site,
+              (input, budget) -> {
+                throw new AssertionError("Final verification must reuse the approved candidate");
+              });
+      String parser =
+          difference.equals("parsed-value") ? "return rawValues.getFirst().trim();" : null;
+      var verified =
+          analyzer.verify(
+              candidate(site.url(), "h2", parser, "a.next"), budget(Duration.ofSeconds(18)));
+
+      assertThat(verified.failure()).isNull();
+      var expected =
+          difference.equals("decoration") || difference.equals("parsed-value")
+              ? AccessMethod.HTTP
+              : AccessMethod.BROWSER;
+      assertThat(verified.navigation().listAccess().method()).isEqualTo(expected);
+    }
+  }
+
+  @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void verifiesTheLastPageWithAnExplicitlyDisabledNextLink(boolean disabledInHttp)
       throws Exception {
@@ -512,6 +593,7 @@ class SourceAnalysisBrowserSmokeTest {
     private final HttpServer server;
     private final InetAddress address;
     private final AtomicInteger next = new AtomicInteger();
+    private final AtomicInteger lists = new AtomicInteger();
     private final AtomicInteger details = new AtomicInteger();
 
     TestSite(boolean disallowed) throws IOException {
@@ -523,6 +605,17 @@ class SourceAnalysisBrowserSmokeTest {
     }
 
     TestSite(boolean disallowed, boolean browserOnly, String nextControl) throws IOException {
+      this(
+          disallowed,
+          browserOnly
+              ? "<script>document.querySelector('h2').textContent='Browser item';</script>"
+              : "",
+          "",
+          nextControl);
+    }
+
+    TestSite(boolean disallowed, String listScript, String nextScript, String nextControl)
+        throws IOException {
       address = InetAddress.getByAddress(new byte[] {127, 0, 0, 1});
       server = HttpServer.create(new InetSocketAddress(address, 0), 0);
       server.createContext(
@@ -561,7 +654,7 @@ class SourceAnalysisBrowserSmokeTest {
                   body = "<main>" + item(9) + "</main>";
                 } else if (path.equals("/next")) {
                   next.incrementAndGet();
-                  body = "<main>" + item(5) + "</main>";
+                  body = "<main>" + item(5) + "</main>" + nextScript;
                 } else if (path.startsWith("/detail/")) {
                   details.incrementAndGet();
                   body =
@@ -571,6 +664,7 @@ class SourceAnalysisBrowserSmokeTest {
                           + "</div><footer>Share this notice</footer></article></main>"
                           + "<footer>Campus links</footer>";
                 } else {
+                  lists.incrementAndGet();
                   body =
                       "<main>"
                           + item(1)
@@ -579,9 +673,7 @@ class SourceAnalysisBrowserSmokeTest {
                           + item(4)
                           + nextControl
                           + "</main>"
-                          + (browserOnly
-                              ? "<script>document.querySelector('h2').textContent='Browser item';</script>"
-                              : "");
+                          + listScript;
                 }
               }
               byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -633,7 +725,11 @@ class SourceAnalysisBrowserSmokeTest {
     }
 
     SiteAccess access() {
-      return new SiteAccess((url, budget) -> () -> {}, host -> List.of(address));
+      return access((url, budget) -> () -> {});
+    }
+
+    SiteAccess access(RequestCoordinator coordinator) {
+      return new SiteAccess(coordinator, host -> List.of(address));
     }
 
     private static String item(int value) {
