@@ -217,6 +217,7 @@ export function useAnalysisReviewFlow({
           : undefined,
       approving: review.approve.isPending,
       retryRunning: review.retryRunning,
+      addedSourceIds: review.addedSourceIds,
       requestedRemovals: review.requestedRemovals,
       changeError: review.changeSource.isError ? review.notice : undefined,
       changingSource: review.changeSource.isPending,
