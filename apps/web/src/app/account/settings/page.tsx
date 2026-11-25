@@ -12,9 +12,7 @@ export default function AccountSettingsPage() {
         <p className="m-0 text-body-xs text-muted-foreground">
           ACCOUNT SETTINGS
         </p>
-        <h1 className="m-0 text-auth-heading leading-auth-heading font-semibold">
-          Account settings
-        </h1>
+        <h1 className="m-0 text-auth-heading">Account settings</h1>
         <p className={muted}>Manage your profile and account access.</p>
       </div>
       <AccountProfile />

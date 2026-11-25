@@ -2,7 +2,7 @@
 
 import { Button } from "@/shared/components/ui/Button";
 import { useAccountSettingsContext } from "../model/accountSettingsContext";
-const sectionHeading = "m-0 text-title-base font-semibold";
+import { sectionTitle } from "@/shared/components/workspaceStyles";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountSession() {
@@ -13,7 +13,7 @@ export function AccountSession() {
       aria-labelledby="session-heading"
       className="grid justify-items-start gap-2"
     >
-      <h2 id="session-heading" className={sectionHeading}>
+      <h2 id="session-heading" className={sectionTitle}>
         Session
       </h2>
       <p className={muted}>Sign out of your current session.</p>

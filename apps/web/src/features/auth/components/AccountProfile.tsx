@@ -6,7 +6,7 @@ import { Button } from "@/shared/components/ui/Button";
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
 import { useAccountSettingsContext } from "../model/accountSettingsContext";
-const sectionHeading = "m-0 text-title-base font-semibold";
+import { sectionTitle } from "@/shared/components/workspaceStyles";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountProfile() {
@@ -35,7 +35,7 @@ export function AccountProfile() {
       )}
       {account.data && (
         <section aria-labelledby="profile-heading" className="grid gap-4">
-          <h2 id="profile-heading" className={sectionHeading}>
+          <h2 id="profile-heading" className={sectionTitle}>
             Profile
           </h2>
           <dl className="m-0 grid gap-1">

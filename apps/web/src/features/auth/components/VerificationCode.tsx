@@ -31,7 +31,7 @@ export function VerificationCode({
             {Array.from({ length: verificationCodeLength }, (_, index) => (
               <span
                 key={index}
-                className={`grid h-auth-code-cell place-items-center rounded-md border border-solid border-input text-body-sm ${index === Math.min(cursor, verificationCodeLength - 1) ? "group-focus-within:border-foreground group-focus-within:ring-1 group-focus-within:ring-foreground" : ""} ${error ? "border-destructive" : ""}`}
+                className={`grid h-auth-code-cell place-items-center rounded-md border border-solid text-body-sm ${error ? "border-destructive" : "border-input"} ${index === Math.min(cursor, verificationCodeLength - 1) ? (error ? "group-focus-within:ring-1 group-focus-within:ring-destructive" : "group-focus-within:border-foreground group-focus-within:ring-1 group-focus-within:ring-foreground") : ""}`}
               >
                 {value[index]}
               </span>

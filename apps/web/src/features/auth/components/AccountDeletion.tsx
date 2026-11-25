@@ -3,7 +3,7 @@
 import { Button } from "@/shared/components/ui/Button";
 import { AlertDialog } from "@/shared/components/ui/Dialog";
 import { useAccountSettingsContext } from "../model/accountSettingsContext";
-const sectionHeading = "m-0 text-title-base font-semibold";
+import { sectionTitle } from "@/shared/components/workspaceStyles";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountDeletion() {
@@ -15,7 +15,7 @@ export function AccountDeletion() {
         aria-labelledby="danger-heading"
         className="grid justify-items-start gap-2"
       >
-        <h2 id="danger-heading" className={sectionHeading}>
+        <h2 id="danger-heading" className={sectionTitle}>
           Danger zone
         </h2>
         <p className={muted}>Delete your account and all projects you own.</p>

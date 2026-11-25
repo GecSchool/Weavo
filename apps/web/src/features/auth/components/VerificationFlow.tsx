@@ -88,10 +88,11 @@ export function VerificationFlow({
   const { label, action } = content[purpose][step];
   const reset = purpose === "reset";
   const codeBlocked = step === "code" && mustResend;
+  const invalidResetCode = reset && step === "code" && error?.field === "code";
 
   return (
     <AuthShell
-      title={copy.title}
+      title={invalidResetCode ? "Check your code" : copy.title}
       description={
         codeBlocked
           ? "Request a new verification code to continue."
@@ -111,9 +112,7 @@ export function VerificationFlow({
               Back
             </Button>
           )}
-          <p className="m-0 text-body-xs leading-body-xs text-muted-foreground">
-            {label}
-          </p>
+          <p className="m-0 text-label-xs text-muted-foreground">{label}</p>
         </>
       }
       footer={children}

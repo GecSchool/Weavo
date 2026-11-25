@@ -28,7 +28,7 @@ export function AccountSettings({ children }: { children: ReactNode }) {
             <Link
               href="/projects"
               onNavigate={account.onNavigate}
-              className="flex w-fit items-center gap-2 text-body-sm text-muted-foreground no-underline hover:underline"
+              className="flex w-fit items-center gap-2 text-body-xs-relaxed text-muted-foreground no-underline hover:underline"
             >
               <Icon name="back" size="sm" /> All projects
             </Link>
@@ -39,7 +39,7 @@ export function AccountSettings({ children }: { children: ReactNode }) {
             <Link
               href="/account/settings"
               aria-current="page"
-              className="block rounded-md bg-background p-3 text-body-sm text-foreground no-underline"
+              className="block rounded-md bg-background p-3 text-label-sm text-foreground no-underline"
             >
               Account settings
             </Link>

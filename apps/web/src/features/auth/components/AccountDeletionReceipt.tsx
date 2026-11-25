@@ -10,9 +10,7 @@ export function AccountDeletionReceipt() {
         <p className="m-0 text-body-xs text-muted-foreground">
           ACCOUNT DELETION
         </p>
-        <h1 className="m-0 text-auth-heading leading-auth-heading font-semibold">
-          Your request was received
-        </h1>
+        <h1 className="m-0 text-auth-heading">Your request was received</h1>
         <p className="m-0 text-body-sm" role="status">
           Your account deletion request has been received. Related data cleanup
           will continue in stages.
