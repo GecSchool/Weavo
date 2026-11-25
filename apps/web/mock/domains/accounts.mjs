@@ -88,7 +88,7 @@ export function register({ route }) {
       entry.proofUntil <= Date.now() ||
       scenarios.expiredProof
     ) {
-      return failure(422, "INVALID_PROOF", "Verify this email again.");
+      return failure(400, "INVALID_PROOF", "Verify this email again.");
     }
     state.verifications.delete(key);
     if (purpose === "signup") {
