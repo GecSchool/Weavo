@@ -19,7 +19,7 @@ export function CreateProjectForm({
     const created = !!form.attempt.projectId;
     return (
       <section className="grid justify-items-start gap-4">
-        <h2 className="m-0 text-title-base font-semibold">
+        <h1 className="m-0 text-auth-heading">
           {form.pending
             ? created
               ? "Starting analysis…"
@@ -29,9 +29,9 @@ export function CreateProjectForm({
               : form.expired
                 ? "Check your project list"
                 : "Confirm the existing request"}
-        </h2>
+        </h1>
         <p className="m-0 text-body-sm">{form.attempt.input.name}</p>
-        <p className={note}>
+        <p className="m-0 text-body-sm text-muted-foreground">
           {form.message ||
             (created
               ? "You can start analysis again without creating another project."
@@ -39,25 +39,27 @@ export function CreateProjectForm({
                 ? "The request is past the safe retry window. Check your project list before starting again."
                 : "Retry uses the original project details and the same request key.")}
         </p>
-        {!form.expired && (
-          <Button onClick={form.retry} disabled={form.pending}>
-            {created ? "Start analysis again" : "Retry creation"}
-          </Button>
-        )}
-        <Link
-          href="/projects"
-          className={buttonClasses({
-            variant: "outline",
-            className: "no-underline",
-          })}
-        >
-          Go to projects
-        </Link>
-        {form.expired && (
-          <Button variant="link" onClick={form.discardExpired}>
-            Start a new request
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {!form.expired && (
+            <Button onClick={form.retry} disabled={form.pending}>
+              {created ? "Start analysis again" : "Retry creation"}
+            </Button>
+          )}
+          <Link
+            href="/projects"
+            className={buttonClasses({
+              variant: "outline",
+              className: "no-underline",
+            })}
+          >
+            Go to projects
+          </Link>
+          {form.expired && (
+            <Button variant="link" onClick={form.discardExpired}>
+              Start a new request
+            </Button>
+          )}
+        </div>
       </section>
     );
   }
@@ -96,7 +98,7 @@ export function CreateProjectForm({
           <Textarea
             {...field}
             required
-            className="min-h-project-purpose"
+            className="min-h-project-purpose resize-none"
             value={form.input.purpose}
             placeholder="Describe the data you want to collect"
             onChange={(event) =>
@@ -137,7 +139,7 @@ export function CreateProjectForm({
                 />
               )}
             </FormField>
-            {form.input.sourceUrls.length > 1 && (
+            {form.input.sourceUrls.length > 1 ? (
               <IconButton
                 icon="close"
                 iconSize="sm"
@@ -150,6 +152,11 @@ export function CreateProjectForm({
                     ),
                   })
                 }
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="[width:var(--size-control-default)]"
               />
             )}
           </div>

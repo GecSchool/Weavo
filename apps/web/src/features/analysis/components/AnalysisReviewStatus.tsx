@@ -133,19 +133,22 @@ export function AnalysisReviewStatus() {
                   <p className={muted}>
                     We’re checking your sources and suggesting common fields.
                   </p>
-                  <p className={muted}>
+                  <p className="m-0 text-body-xs text-muted-foreground">
                     You can leave this page and return from your project list.
                   </p>
                   <div className="mt-6 grid gap-3">
+                    <p className="m-0 text-body-xs text-muted-foreground">
+                      PROJECT
+                    </p>
                     <h2 className={heading}>{name}</h2>
                     <div
-                      className="flex items-center gap-2 text-body-sm text-muted-foreground"
+                      className="flex items-center gap-2 text-body-xs text-muted-foreground"
                       role="status"
                     >
                       <Spinner decorative size="sm" /> Analysis started
                     </div>
                   </div>
-                  <p className={muted}>
+                  <p className="m-0 text-body-xs text-muted-foreground">
                     Source results are available after analysis finishes.
                   </p>
                 </>
