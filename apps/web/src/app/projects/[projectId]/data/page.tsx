@@ -8,7 +8,7 @@ export default async function ProjectDataPage({
   const { projectId } = await params;
   return (
     <ProjectPageWorkspace projectId={projectId} section="Data">
-      <div className="grid min-w-0 max-w-workspace-content grid-cols-1 gap-8">
+      <div className="grid min-w-0 max-w-workspace-content grid-cols-1 gap-8 lg:pt-6">
         <PageHeading
           title="Data"
           description="Browse the records available in this project."
