@@ -201,7 +201,7 @@ export function ProjectOverview() {
                 )}
               </div>
               <Link
-                className={textLink}
+                className={compactTextLink}
                 href={dashboardHref(project.id, { sourceId: source.id })}
               >
                 Review issue
