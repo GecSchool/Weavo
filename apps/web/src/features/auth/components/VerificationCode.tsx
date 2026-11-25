@@ -26,12 +26,12 @@ export function VerificationCode({
       error={error && <span role="alert">{error}</span>}
     >
       {(field) => (
-        <div className="group relative w-full max-w-auth-code">
+        <div className="group relative w-full min-w-0">
           <div aria-hidden="true" className="grid grid-cols-6 gap-2">
             {Array.from({ length: verificationCodeLength }, (_, index) => (
               <span
                 key={index}
-                className={`grid h-auth-code-cell place-items-center rounded-md border border-solid text-body-sm ${error ? "border-destructive" : "border-input"} ${index === Math.min(cursor, verificationCodeLength - 1) ? (error ? "group-focus-within:ring-1 group-focus-within:ring-destructive" : "group-focus-within:border-foreground group-focus-within:ring-1 group-focus-within:ring-foreground") : ""}`}
+                className={`grid h-12 place-items-center rounded-md border border-solid text-body-sm sm:h-auth-code-cell ${error ? "border-destructive" : "border-input"} ${index === Math.min(cursor, verificationCodeLength - 1) ? (error ? "group-focus-within:ring-1 group-focus-within:ring-destructive" : "group-focus-within:border-foreground group-focus-within:ring-1 group-focus-within:ring-foreground") : ""}`}
               >
                 {value[index]}
               </span>

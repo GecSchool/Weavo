@@ -30,7 +30,10 @@ const { getAccount, updateName, withdraw, forget, replace } = vi.hoisted(
   }),
 );
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/account/settings",
+  useRouter: () => ({ replace }),
+}));
 vi.mock("../model/AuthProvider", () => ({
   useSessionState: () => "signedIn",
   useAuthRuntime: () => ({
