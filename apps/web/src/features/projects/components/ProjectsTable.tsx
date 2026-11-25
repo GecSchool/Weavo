@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { Button, buttonClasses } from "@/shared/components/ui/Button";
-import { Table } from "@/shared/components/ui/Table";
+import {
+  ProjectsTableFrame,
+  projectsTableAction,
+  projectsTableName,
+  projectsTableRow,
+  projectsTableText,
+} from "./ProjectsTableFrame";
 import { ProjectLinkProgress } from "./ProjectLinkProgress";
 import type { ProjectListRow } from "../model/projectListState";
 
@@ -26,7 +32,7 @@ function lastUpdate(value: string | null) {
   const date = new Date(value);
   return Number.isNaN(date.valueOf())
     ? "Not available yet"
-    : new Intl.DateTimeFormat(undefined, {
+    : new Intl.DateTimeFormat("en", {
         month: "short",
         day: "numeric",
         hour: "numeric",
@@ -46,132 +52,79 @@ export function ProjectsTable({
   clearResumedCreation: (id: string) => void;
 }) {
   return (
-    <Table
-      variant="plain"
-      containerProps={{ className: "overflow-visible" }}
-      role="table"
-      className="block md:table lg:table-fixed"
-    >
-      <caption className="sr-only">Your projects</caption>
-      <thead
-        role="rowgroup"
-        className="sr-only text-body-xs text-muted-foreground md:not-sr-only md:table-header-group"
-      >
-        <tr role="row">
-          <th
-            role="columnheader"
-            scope="col"
-            className="w-2/5 py-3 pr-3 leading-body-xs font-normal lg:w-[38%]"
-          >
-            Project
+    <ProjectsTableFrame>
+      {rows.map(({ project, action }) => (
+        <tr key={project.id} role="row" className={projectsTableRow}>
+          <th role="rowheader" scope="row" className={projectsTableName}>
+            {project.name}
+            {project.kind === "available" && (
+              <p className="m-0 mt-1 text-body-xs leading-body-xs font-normal text-muted-foreground">
+                {project.purpose}
+              </p>
+            )}
           </th>
-          <th
-            role="columnheader"
-            scope="col"
-            className="w-1/5 py-3 pr-3 leading-body-xs font-normal"
-          >
-            Status
-          </th>
-          <th
-            role="columnheader"
-            scope="col"
-            className="w-1/5 py-3 pr-3 leading-body-xs font-normal lg:w-[26%]"
-          >
-            Last successful update
-          </th>
-          <th role="columnheader" scope="col" className="h-11 font-normal">
-            <span className="sr-only">Action</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody role="rowgroup" className="block md:table-row-group">
-        {rows.map(({ project, action }) => (
-          <tr
-            key={project.id}
-            role="row"
-            className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 border-0 border-t border-solid border-border py-4 md:table-row md:p-0 lg:h-project-list-row"
-          >
-            <th
-              role="rowheader"
-              scope="row"
-              className="col-span-2 block leading-body-sm font-medium wrap-anywhere md:table-cell md:py-6 md:pr-3 lg:pr-5"
-            >
-              {project.name}
-              {project.kind === "available" && (
-                <p className="m-0 mt-1 text-body-xs leading-body-xs font-normal text-muted-foreground">
-                  {project.purpose}
-                </p>
-              )}
-            </th>
-            <td
-              role="cell"
-              className="block text-body-xs leading-body-xs md:table-cell md:py-6 md:pr-3 lg:pr-5"
+          <td role="cell" className={projectsTableText}>
+            <span
+              className={
+                project.status === "DELETE_FAILED" ||
+                project.status === "NEEDS_REVIEW"
+                  ? "text-destructive"
+                  : project.status === "AWAITING_APPROVAL"
+                    ? "text-foreground"
+                    : "text-muted-foreground"
+              }
             >
               <span
-                className={
-                  project.status === "DELETE_FAILED" ||
-                  project.status === "NEEDS_REVIEW"
-                    ? "text-destructive"
-                    : project.status === "AWAITING_APPROVAL"
-                      ? "text-foreground"
-                      : "text-muted-foreground"
+                aria-hidden="true"
+                className="mr-2 inline-block size-1.5 rounded-full bg-current align-middle"
+              />
+              {statusLabels[project.status] ??
+                project.status.replaceAll("_", " ")}
+              {project.status === "DELETING" && (
+                <span className="mt-1 block text-muted-foreground">
+                  Cleanup in progress
+                </span>
+              )}
+            </span>
+          </td>
+          <td
+            role="cell"
+            className={`${projectsTableText} text-muted-foreground empty:hidden md:empty:table-cell`}
+          >
+            {project.kind === "available" && (
+              <>
+                <span className="md:hidden">Last update · </span>
+                {lastUpdate(project.lastSuccessAt)}
+              </>
+            )}
+          </td>
+          <td role="cell" className={projectsTableAction}>
+            {action?.kind === "link" ? (
+              <Link
+                href={action.href}
+                className={actionLink}
+                onNavigate={
+                  action.analysis
+                    ? () => clearResumedCreation(project.id)
+                    : undefined
                 }
               >
-                <span
-                  aria-hidden="true"
-                  className="mr-2 inline-block size-1.5 rounded-full bg-current align-middle"
-                />
-                {statusLabels[project.status] ??
-                  project.status.replaceAll("_", " ")}
-                {project.status === "DELETING" && (
-                  <span className="mt-1 block text-muted-foreground">
-                    Cleanup in progress
-                  </span>
-                )}
-              </span>
-            </td>
-            <td
-              role="cell"
-              className="block text-body-xs leading-body-xs text-muted-foreground empty:hidden md:table-cell md:py-6 md:pr-3 md:empty:table-cell lg:pr-5"
-            >
-              {project.kind === "available" && (
-                <>
-                  <span className="md:hidden">Last update · </span>
-                  {lastUpdate(project.lastSuccessAt)}
-                </>
-              )}
-            </td>
-            <td
-              role="cell"
-              className="col-start-2 row-span-2 row-start-2 block self-center text-right empty:hidden md:table-cell md:py-6 md:empty:table-cell"
-            >
-              {action?.kind === "link" ? (
-                <Link
-                  href={action.href}
-                  className={actionLink}
-                  onNavigate={
-                    action.analysis
-                      ? () => clearResumedCreation(project.id)
-                      : undefined
-                  }
-                >
-                  {action.label}
-                  <ProjectLinkProgress />
-                </Link>
-              ) : action?.kind === "start" ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={starting}
-                  onClick={() => startAnalysis(project.id)}
-                >
-                  Start analysis
-                </Button>
-              ) : null}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </Table>
+                {action.label}
+                <ProjectLinkProgress />
+              </Link>
+            ) : action?.kind === "start" ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={starting}
+                onClick={() => startAnalysis(project.id)}
+              >
+                Start analysis
+              </Button>
+            ) : null}
+          </td>
+        </tr>
+      ))}
+    </ProjectsTableFrame>
   );
 }
