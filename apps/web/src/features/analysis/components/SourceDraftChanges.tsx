@@ -9,7 +9,7 @@ import {
   analysisSourceReview,
   type SourceRetryStatus,
 } from "../model/analysisSourceReview";
-import { toggleExcludedSource } from "../model/analysisReviewData";
+import { sourceName, toggleExcludedSource } from "../model/analysisReviewData";
 import { analysisIssueText } from "../model/analysisFeedback";
 import { Table } from "@/shared/components/ui/Table";
 import type {
@@ -33,6 +33,7 @@ type Props = {
   excluded: string[];
   removed: string[];
   disabled: boolean;
+  allowSourceChanges: boolean;
   revision: number;
   requestError?: string;
   requestPending: boolean;
@@ -54,6 +55,7 @@ export function SourceDraftChanges({
   excluded,
   removed,
   disabled,
+  allowSourceChanges,
   revision,
   requestError,
   requestPending,
@@ -74,6 +76,11 @@ export function SourceDraftChanges({
   for (const rule of snapshot.candidate?.source_rules ?? []) {
     urls.set(rule.project_source_id, rule.navigation.list_url);
   }
+  for (const source of snapshot.sources) {
+    const id = source.project_source_id;
+    if (!urls.has(id))
+      urls.set(id, sourceName(id, sources, snapshot.candidate));
+  }
   const ordered = [...urls].sort(
     ([left], [right]) =>
       Number(right === selectedSource) - Number(left === selectedSource),
@@ -90,52 +97,68 @@ export function SourceDraftChanges({
         Changes apply after approval. Current sources and published records
         remain available while you review this draft.
       </p>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="justify-self-start"
-        aria-expanded={adding}
-        onClick={() => setAdding(!adding)}
-      >
-        + Add source
-      </Button>
-      {adding && (
-        <form
-          className="grid gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!disabled) submitUrl();
-          }}
-          noValidate
-        >
-          <FormField
-            id="new-source-url"
-            label="Public list URL"
-            error={error && <span role="alert">{error}</span>}
+      {allowSourceChanges && (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-self-start"
+            aria-expanded={adding}
+            onClick={() => setAdding(!adding)}
           >
-            {(field) => (
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  {...field}
-                  type="url"
-                  className="min-w-0 flex-1"
-                  value={input}
-                  onChange={(event) => {
-                    setInput(event.target.value);
-                    setError("");
-                  }}
-                  disabled={disabled}
-                />
-                <Button type="submit" disabled={disabled || !input.trim()}>
-                  {pendingChange?.kind === "add"
-                    ? "Adding…"
-                    : "Add source to draft"}
-                </Button>
-              </div>
-            )}
-          </FormField>
-        </form>
+            + Add source
+          </Button>
+          {adding && (
+            <form
+              className="grid gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!disabled) submitUrl();
+              }}
+              noValidate
+            >
+              <FormField
+                id="new-source-url"
+                label="Public list URL"
+                error={error && <span role="alert">{error}</span>}
+              >
+                {(field) => (
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      {...field}
+                      type="url"
+                      className="min-w-0 flex-1"
+                      value={input}
+                      onChange={(event) => {
+                        setInput(event.target.value);
+                        setError("");
+                      }}
+                      disabled={disabled}
+                    />
+                    <Button type="submit" disabled={disabled || !input.trim()}>
+                      {pendingChange?.kind === "add"
+                        ? "Adding…"
+                        : "Add source to draft"}
+                    </Button>
+                  </div>
+                )}
+              </FormField>
+            </form>
+          )}
+        </>
       )}
+      {review.pendingRetries.map((retry) => (
+        <p key={retry.sourceId} role="status" className={muted}>
+          {retry.error
+            ? "Source job status unavailable."
+            : "Checking the updated draft…"}
+          {retry.error && (
+            <Button size="sm" variant="ghost" onClick={retry.refresh}>
+              Refresh source status
+            </Button>
+          )}
+        </p>
+      ))}
       <Table variant="lined">
         <thead className="text-body-xs text-muted-foreground">
           <tr>
@@ -218,7 +241,7 @@ export function SourceDraftChanges({
                           : "Exclude source"}
                       </Button>
                     )}
-                    {source && !queued && (
+                    {allowSourceChanges && source && !queued && (
                       <Button
                         size="sm"
                         variant="ghost"

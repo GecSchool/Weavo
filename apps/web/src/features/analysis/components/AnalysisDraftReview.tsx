@@ -227,7 +227,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             </AlertDescription>
           </Alert>
         )}
-        {(!candidate || (review.step === 0 && !(manageSources && project))) && (
+        {(!candidate || (review.step === 0 && !(settingsDraft && project))) && (
           <SourcesSection
             snapshot={snapshot}
             sources={sources}
@@ -239,7 +239,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             onSave={save}
           />
         )}
-        {manageSources && review.step === 0 && project && candidate && (
+        {settingsDraft && review.step === 0 && project && candidate && (
           <SourceDraftChanges
             snapshot={snapshot}
             addedSourceIds={review.addedSourceIds}
@@ -258,6 +258,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             requestPending={review.changingSource}
             pendingChange={review.pendingChange}
             disabled={!canChangeSources}
+            allowSourceChanges={manageSources}
             onChange={changeSource}
           />
         )}
