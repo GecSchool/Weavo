@@ -137,7 +137,7 @@ export function AnalysisEditor({
   return (
     <EditorFrame
       title={title}
-      drawer={selected.type === "connector"}
+      drawer={selected.type !== "field"}
       revision={base}
       current={revision}
       blocked={preventSave}

@@ -5,12 +5,14 @@ import { RuleIssueIds } from "./RuleIssueContext";
 
 export function RuleSelect<T extends string>({
   label,
+  compactLabel,
   path,
   value,
   options,
   onChange,
 }: {
   label: string;
+  compactLabel?: boolean;
   path: string;
   value: T;
   options: readonly T[];
@@ -19,7 +21,11 @@ export function RuleSelect<T extends string>({
   const id = useId();
   const issue = useContext(RuleIssueIds).get(path);
   return (
-    <FormField id={id} label={label}>
+    <FormField
+      id={id}
+      label={label}
+      labelClassName={compactLabel ? "text-rule-label" : undefined}
+    >
       {(field) => (
         <Select
           {...field}

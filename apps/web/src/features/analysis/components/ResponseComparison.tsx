@@ -70,10 +70,14 @@ export function ResponseComparison({
           )}
           {!!published.data?.length && (
             <Table variant="lined">
-              <thead>
+              <thead className="text-body-xs">
                 <tr>
                   {active.fields.map((field) => (
-                    <th scope="col" key={field.field_id}>
+                    <th
+                      scope="col"
+                      key={field.field_id}
+                      className="font-normal"
+                    >
                       {field.api_name}
                     </th>
                   ))}

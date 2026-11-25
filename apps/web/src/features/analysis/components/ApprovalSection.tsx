@@ -109,16 +109,16 @@ export function ApprovalSection({
       )}
       {active && (
         <Table variant="lined">
-          <thead>
+          <thead className="text-body-xs">
             <tr>
-              <th>Change</th>
-              <th>Currently active</th>
-              <th>Draft</th>
+              <th className="font-normal">Change</th>
+              <th className="font-normal">Currently active</th>
+              <th className="font-normal">Draft</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <th scope="row" className="text-left font-medium">
+              <th scope="row" className="text-left font-normal">
                 API schema
               </th>
               <td>v{active.schema_version}</td>
@@ -147,7 +147,7 @@ export function ApprovalSection({
       />
       {active && replacesVersion && (
         <div className="grid gap-2">
-          <h3 className="m-0 text-body-sm font-semibold">Before you approve</h3>
+          <h3 className={heading}>Before you approve</h3>
           <p className={muted}>
             Existing data and API v{active.schema_version} stay available while
             all required sources are collected. If a source fails or returns
@@ -188,7 +188,7 @@ export function ApprovalSection({
       </div>
       {active === null && (
         <div className="grid gap-2">
-          <h3 className="m-0 text-body-sm font-semibold">What happens next</h3>
+          <h3 className="m-0 text-title-base">What happens next</h3>
           <p className={muted}>
             Approval starts initial collection. Data and API access become
             available after collection and processing complete.

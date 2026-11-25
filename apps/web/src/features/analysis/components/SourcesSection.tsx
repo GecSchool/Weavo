@@ -1,6 +1,5 @@
 import { analysisIssueText } from "../model/analysisFeedback";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
-import { Badge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import { sourceName, toggleExcludedSource } from "../model/analysisReviewData";
 import {
@@ -10,6 +9,13 @@ import {
 import type { AnalysisSnapshot, CandidateChanges } from "../types/analysis";
 import { heading, muted } from "./reviewStyles";
 import { SourceName } from "./SourceName";
+
+const sourceStatus = {
+  SUCCEEDED: "Ready",
+  FAILED: "Needs review",
+  RUNNING: "Analyzing",
+  PENDING: "Preparing",
+} as Partial<Record<string, string>>;
 
 type SourcesProps = {
   snapshot: AnalysisSnapshot;
@@ -78,25 +84,31 @@ export function SourcesSection({
             pendingExclusions.includes(id) !== sourceExcluded;
           return (
             <div
-              className="grid gap-3 rounded-md border border-solid border-border p-4"
+              className="grid gap-2 border-0 border-t border-solid border-border py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
               key={id}
               aria-busy={updating}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="grid min-w-0 gap-1">
                 <SourceName label={sourceName(id, sources, candidate)} />
-                <Badge
-                  variant={
-                    failed && !sourceExcluded ? "destructive" : "secondary"
-                  }
+                <span
+                  className={`flex items-center gap-2 text-body-xs ${failed && !sourceExcluded ? "text-destructive" : "text-muted-foreground"}`}
                 >
-                  {sourceExcluded ? "Excluded" : source.status}
-                </Badge>
+                  <span
+                    className="size-1.5 rounded-full bg-current"
+                    aria-hidden="true"
+                  />
+                  {sourceExcluded
+                    ? "Excluded"
+                    : (sourceStatus[source.status] ?? "Waiting for analysis")}
+                </span>
               </div>
               {source.error && (
-                <p className={muted}>{analysisIssueText(source.error)}</p>
+                <p className={`${muted} sm:col-start-1`}>
+                  {analysisIssueText(source.error)}
+                </p>
               )}
               {retry && (
-                <p role="status" className={muted}>
+                <p role="status" className={`${muted} sm:col-start-1`}>
                   {retry.error
                     ? "Retry status unavailable"
                     : retry.settled
@@ -104,7 +116,15 @@ export function SourcesSection({
                       : (retry.result ?? "Checking retry status…")}
                 </p>
               )}
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-start gap-2 sm:col-start-2 sm:row-start-1 sm:justify-end">
+                {source.status === "SUCCEEDED" && !sourceExcluded && (
+                  <details className="text-body-xs">
+                    <summary className="cursor-pointer px-3 py-2 text-label-xs">
+                      View details
+                    </summary>
+                    <p className={muted}>Analysis completed for this source.</p>
+                  </details>
+                )}
                 {retry?.error && (
                   <Button variant="outline" onClick={retry.refresh}>
                     Refresh source status
@@ -112,7 +132,8 @@ export function SourcesSection({
                 )}
                 {failed && (
                   <Button
-                    variant="outline"
+                    variant="ghost"
+                    size="sm"
                     disabled={retryDisabled}
                     onClick={() => onRetry(id)}
                   >
@@ -121,7 +142,8 @@ export function SourcesSection({
                 )}
                 {mayChangeInclusion && (
                   <Button
-                    variant="outline"
+                    variant="ghost"
+                    size="sm"
                     disabled={disabled}
                     onClick={() => onSave(toggleExcludedSource(excluded, id))}
                   >

@@ -44,6 +44,14 @@ export function ConnectorInputs({
           if (location) onChange(changeFieldLocation(rule, location));
         }}
       />
+      {rule.location === "DETAIL" && (
+        <DetailInputs
+          detail={detail}
+          onChange={(detail_navigation) =>
+            onChange({ ...rule, detail_navigation })
+          }
+        />
+      )}
       {rule.location !== "ABSENT" && (
         <>
           <RuleInput
@@ -90,14 +98,6 @@ export function ConnectorInputs({
             </div>
           </details>
         </>
-      )}
-      {rule.location === "DETAIL" && (
-        <DetailInputs
-          detail={detail}
-          onChange={(detail_navigation) =>
-            onChange({ ...rule, detail_navigation })
-          }
-        />
       )}
     </>
   );
