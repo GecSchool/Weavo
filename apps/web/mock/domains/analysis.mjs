@@ -295,16 +295,16 @@ function sampleValue(field, text) {
   }
 }
 
-function publishSampleRecords(project, source) {
+export function publishSampleRecords(
+  project,
+  source,
+  titles = ["Public grant", "Research grant", "Community grant"],
+) {
   let lastId = Math.max(
     0,
     ...project.records.map((record) => record.record_id),
   );
-  for (const [index, value] of [
-    "Public grant",
-    "Research grant",
-    "Community grant",
-  ].entries()) {
+  for (const [index, value] of titles.entries()) {
     project.records.push({
       record_id: ++lastId,
       source_id: source.project_source_id,
@@ -405,6 +405,11 @@ function approve(ctx, project, draft) {
         );
       }
       for (const source of sources) {
+        const collected =
+          kind === "INITIAL" ||
+          kind === "SCHEMA_REVISION" ||
+          draft.additions.includes(source.project_source_id);
+        if (!collected) continue;
         if (failedSource === source.project_source_id) {
           setIssue(source, "EMPTY_EXTRACTION");
           continue;
@@ -413,8 +418,8 @@ function approve(ctx, project, draft) {
           status: "READY",
           current_issue: null,
           last_success_at: now(),
-          list_item_count: 2,
-          normal_extracted_record_count: 2,
+          list_item_count: 3,
+          normal_extracted_record_count: 3,
         });
         if (
           !project.records.some(
@@ -427,8 +432,13 @@ function approve(ctx, project, draft) {
       project.datasetRevision++;
       project.last_success_at = now();
     }
-    if (held)
-      for (const source of sources) setIssue(source, "EMPTY_EXTRACTION");
+    if (held) {
+      for (const source of sources) {
+        setIssue(source, "EMPTY_EXTRACTION");
+        source.list_item_count = 3;
+        source.normal_extracted_record_count = 0;
+      }
+    }
     job.status = held ? "FAILED" : partial ? "PARTIAL" : "SUCCEEDED";
     job.sources = sources.map((s) =>
       jobSource(
