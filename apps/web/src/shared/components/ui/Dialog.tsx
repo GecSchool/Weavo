@@ -10,11 +10,12 @@ const styles = {
   centered:
     "[width:min(var(--size-dialog-max-width),_calc(100%_-_var(--size-dialog-viewport-inset)))] [max-height:calc(100%_-_var(--size-dialog-viewport-inset))] m-auto p-6 [border:var(--border-width-ui)_solid_var(--color-border)] rounded-md [box-shadow:var(--shadow-ui-dialog)] backdrop:bg-black-53 [min-height:var(--size-dialog-min-height)]",
   drawer:
-    "inset-y-0 right-0 left-auto m-0 box-border h-dvh max-h-dvh w-rule-drawer max-w-full overflow-y-auto overscroll-contain border-0 border-l border-solid border-border p-6 shadow-ui-drawer backdrop:bg-transparent sm:p-8",
-  dialogTitle:
-    "mt-0 mr-8 mb-0 ml-0 text-[length:var(--text-title-lg)] [line-height:var(--leading-title-lg)] font-semibold",
-  dialogDescription:
-    "mt-3 mx-0 mb-0 text-muted-foreground text-[length:var(--text-body-sm)] [line-height:var(--leading-body-sm)]",
+    "inset-y-0 right-0 left-auto m-0 box-border h-dvh max-h-dvh max-w-full overflow-y-auto overscroll-contain border-0 border-l border-solid border-border p-6 backdrop:bg-transparent sm:p-8",
+  ruleDrawer: "w-rule-drawer shadow-ui-drawer",
+  recordDrawer:
+    "w-record-drawer md:top-workspace-header md:h-[calc(100dvh-var(--spacing-workspace-header))]",
+  dialogTitle: "mt-0 mr-8 mb-0 ml-0 text-title-lg",
+  dialogDescription: "mt-3 mx-0 mb-0 text-muted-foreground text-body-sm",
   close: "absolute top-3 right-3 text-[length:var(--text-showcase-icon)]",
   drawerClose: "absolute top-6 right-6 sm:top-8 sm:right-8",
   actions: "flex flex-wrap justify-end gap-2 mt-auto pt-8",
@@ -30,6 +31,7 @@ type DialogProps = {
   actions?: ReactNode;
   kind?: "dialog" | "alertdialog";
   placement?: "centered" | "drawer";
+  drawerVariant?: "rule" | "record";
   appearance?: "default" | "flat";
   className?: string;
 };
@@ -42,6 +44,7 @@ export function Dialog({
   actions,
   kind = "dialog",
   placement = "centered",
+  drawerVariant = "rule",
   appearance = "default",
   className,
 }: DialogProps) {
@@ -89,6 +92,10 @@ export function Dialog({
         "ui-dialog",
         styles.dialog,
         styles[placement],
+        placement === "drawer" &&
+          (drawerVariant === "record"
+            ? styles.recordDrawer
+            : styles.ruleDrawer),
         appearance === "flat" && styles.flat,
         className,
       )}
@@ -104,7 +111,7 @@ export function Dialog({
         id={titleId}
         className={
           placement === "drawer"
-            ? "my-0 mr-10 flex min-h-size-control-default items-center text-title-lg font-semibold"
+            ? "my-0 mr-10 flex min-h-size-control-default items-center text-title-lg"
             : styles.dialogTitle
         }
       >

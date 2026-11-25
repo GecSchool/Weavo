@@ -4,7 +4,7 @@ import { hintStyle } from "./fieldStyles";
 
 const styles = {
   alert:
-    "grid gap-1 py-3 px-4 [border:var(--border-width-ui)_solid_var(--color-border)] rounded-lg bg-background text-foreground text-[length:var(--text-body-sm)] [line-height:var(--leading-body-sm)] [min-height:var(--size-alert-min-height)] [align-content:start] font-ui",
+    "grid gap-1 py-3 px-4 [border:var(--border-width-ui)_solid_var(--color-border)] rounded-lg bg-background text-foreground text-body-sm [min-height:var(--size-alert-min-height)] [align-content:start] font-ui",
   alert_destructive:
     "text-destructive border-border [&_[data-alert-description]]:text-destructive",
   alertTitle: "font-medium",

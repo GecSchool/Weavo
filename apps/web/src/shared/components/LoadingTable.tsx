@@ -18,10 +18,10 @@ export function LoadingTable({
   return (
     <LoadingPlaceholder label={label}>
       <Table variant="lined" className="table-fixed">
-        <thead>
+        <thead className="text-body-xs">
           <tr>
             {headings.map((heading, index) => (
-              <th key={index} scope="col">
+              <th key={index} scope="col" className="font-normal">
                 {heading ?? <Skeleton className="w-2/3" />}
               </th>
             ))}

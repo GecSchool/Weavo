@@ -19,8 +19,8 @@ describe("Button", () => {
     render(<Button size="sm">Small</Button>);
     const button = screen.getByRole("button", { name: "Small" });
     expect(button).toHaveClass("text-primary-foreground");
-    expect(button).toHaveClass("text-[length:var(--text-body-xs)]");
-    expect(button).toHaveClass("[line-height:var(--leading-body-xs)]");
+    expect(button).toHaveClass("text-label-xs");
+    expect(button).not.toHaveClass("text-label-sm");
   });
   it("outline 버튼과 배지가 투명 테두리를 덮어쓴다", () => {
     render(
