@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /** Supplies the scopes for fixed collection and validates values using the shared extractor. */
 final class FixedCollectionFields {
@@ -59,6 +60,15 @@ final class FixedCollectionFields {
 
   List<Field> listFields() {
     return listFields;
+  }
+
+  List<FieldConnector> listConnectorsFor(List<Field> detailFields) {
+    var projects = detailFields.stream().map(Field::projectSourceId).collect(Collectors.toSet());
+    return listFields.stream()
+        .filter(field -> projects.contains(field.projectSourceId()))
+        .map(Field::connector)
+        .filter(connector -> connector.location() == FieldConnector.Location.LIST)
+        .toList();
   }
 
   boolean hasDetails(Predicate<String> participates) {

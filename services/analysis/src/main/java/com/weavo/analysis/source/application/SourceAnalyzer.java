@@ -18,9 +18,14 @@ import com.weavo.siteaccess.SiteAccessException;
 import com.weavo.siteaccess.WorkBudget;
 import com.weavo.siteaccess.rule.FieldConnector;
 import com.weavo.siteaccess.rule.FieldConnector.DetailNavigation;
+import com.weavo.siteaccess.rule.FieldConnector.DetailOpen;
+import com.weavo.siteaccess.rule.FieldConnector.DetailReturn;
 import com.weavo.siteaccess.rule.FieldConnector.ExtractType;
 import com.weavo.siteaccess.rule.FieldConnector.Location;
+import com.weavo.siteaccess.rule.FieldConnector.OpenType;
 import com.weavo.siteaccess.rule.FieldConnector.Parser;
+import com.weavo.siteaccess.rule.FieldConnector.ReturnType;
+import com.weavo.siteaccess.rule.FieldConnector.Target;
 import com.weavo.siteaccess.rule.Navigation;
 import com.weavo.siteaccess.rule.Navigation.AccessMethod;
 import com.weavo.siteaccess.rule.Navigation.PaginationType;
@@ -30,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import org.jsoup.Jsoup;
 import org.jsoup.select.Selector.SelectorParseException;
@@ -72,7 +78,8 @@ public final class SourceAnalyzer {
                 failure == null ? new Failure("CANDIDATE", null, "NO_PROPOSAL") : failure);
           }
           var candidate = browserCandidate(previous, url);
-          return validate(browser, tab, candidate, budget, observedScreens, new Capture(), purpose);
+          return validateDiscoveredCandidate(
+              browser, tab, candidate, budget, observedScreens, purpose);
         } catch (SourceCandidateGenerator.Unavailable error) {
           return new Result(null, List.of(), new Failure("LLM_CALL", null, error.getMessage()));
         } catch (FieldValueProcessor.ParserUnavailable error) {
@@ -106,7 +113,10 @@ public final class SourceAnalyzer {
     var session = sites.open(budget);
     try (var browser = session.openBrowser();
         var tab = browser.newTab()) {
-      validate(browser, tab, candidate, budget, new LinkedHashMap<>(), capture, null);
+      candidate =
+          validateWithRecapture(
+                  browser, tab, candidate, budget, new LinkedHashMap<>(), capture, null)
+              .candidate();
       var rule = candidate.navigation();
       if (httpEquivalent(session, candidate, capture, budget)) {
         rule =
@@ -124,8 +134,7 @@ public final class SourceAnalyzer {
       return new Verification(
           null, List.copyOf(capture.samples), new Failure("PARSER_CALL", null, error.getMessage()));
     } catch (SiteAccessException error) {
-      var failure = failed(error).failure();
-      return new Verification(null, List.copyOf(capture.samples), failure);
+      return new Verification(null, List.copyOf(capture.samples), failed(error).failure());
     } catch (IllegalArgumentException | IllegalStateException error) {
       return new Verification(
           null, List.copyOf(capture.samples), new Failure("CANDIDATE", null, "INVALID_CANDIDATE"));
@@ -199,7 +208,12 @@ public final class SourceAnalyzer {
     if (error.kind() == SiteAccessException.Kind.CANCELLED) {
       throw new CancellationException("Source analysis was cancelled");
     }
-    String stage = error.kind() == SiteAccessException.Kind.WORK_LIMIT ? "TIME_LIMIT" : "ACCESS";
+    String stage =
+        switch (error.kind()) {
+          case WORK_LIMIT -> "TIME_LIMIT";
+          case LIST_CHANGED -> "DETAIL_RETURN";
+          default -> "ACCESS";
+        };
     return new Result(null, List.of(), new Failure(stage, null, error.kind().name()));
   }
 
@@ -219,6 +233,94 @@ public final class SourceAnalyzer {
         generated.fields());
   }
 
+  private Result validateDiscoveredCandidate(
+      BrowserSession browser,
+      BrowserTab tab,
+      SourceCandidate candidate,
+      WorkBudget budget,
+      Map<String, String> observedScreens,
+      String purpose) {
+    var preferred = preferNewDetailTabs(candidate);
+    try {
+      return validateWithRecapture(
+          browser, tab, preferred, budget, observedScreens, new Capture(), purpose);
+    } catch (SiteAccessException failure) {
+      if (preferred == candidate
+          || (failure.kind() != SiteAccessException.Kind.BROWSER_FAILED
+              && failure.kind() != SiteAccessException.Kind.BROWSER_TIMEOUT)
+          || budget.remainingWhileWaiting().isZero()) {
+        throw failure;
+      }
+      observedScreens.clear();
+      return validateWithRecapture(
+          browser, tab, candidate, budget, observedScreens, new Capture(), purpose);
+    }
+  }
+
+  private static SourceCandidate preferNewDetailTabs(SourceCandidate candidate) {
+    var updated = new ArrayList<SourceCandidate.Field>();
+    boolean changed = false;
+    for (var field : candidate.fields()) {
+      var connector = field.connector();
+      var navigation = connector.detailNavigation();
+      if (navigation == null
+          || navigation.open().type() != OpenType.LINK
+          || navigation.open().target() != Target.CURRENT_TAB) {
+        updated.add(field);
+        continue;
+      }
+      var open = navigation.open();
+      var inNewTab =
+          new DetailNavigation(
+              navigation.access(),
+              new DetailOpen(OpenType.LINK, open.selector(), open.urlAttribute(), Target.NEW_TAB),
+              new DetailReturn(ReturnType.CLOSE_TAB, navigation.returnRule().waitSelector(), null));
+      var connectorInNewTab =
+          new FieldConnector(
+              connector.fieldId(),
+              connector.location(),
+              connector.selector(),
+              connector.extract(),
+              connector.parser(),
+              inNewTab);
+      updated.add(
+          new SourceCandidate.Field(
+              field.name(), field.type(), field.nullable(), field.reason(), connectorInNewTab));
+      changed = true;
+    }
+    return changed ? new SourceCandidate(candidate.navigation(), updated) : candidate;
+  }
+
+  private Result validateWithRecapture(
+      BrowserSession browser,
+      BrowserTab tab,
+      SourceCandidate candidate,
+      WorkBudget budget,
+      Map<String, String> observedScreens,
+      Capture capture,
+      String purpose) {
+    try {
+      return validate(browser, tab, candidate, budget, observedScreens, capture, purpose);
+    } catch (SiteAccessException changed) {
+      if (changed.kind() != SiteAccessException.Kind.LIST_CHANGED) {
+        throw changed;
+      }
+      capture.clear();
+      if (budget.remainingWhileWaiting().isZero()) {
+        throw changed;
+      }
+      observedScreens.clear();
+      try {
+        return validate(browser, tab, candidate, budget, observedScreens, capture, purpose);
+      } catch (SiteAccessException retry) {
+        if (retry.kind() == SiteAccessException.Kind.LIST_CHANGED) {
+          capture.clear();
+        }
+        throw retry;
+      }
+    }
+  }
+
   private Result validate(
       BrowserSession browser,
       BrowserTab tab,
@@ -229,7 +331,6 @@ public final class SourceAnalyzer {
       String discoveryPurpose) {
     var rule = candidate.navigation();
     var firstPage = openList(tab, rule);
-    capture.first = firstPage;
     var first = checkedList(tab, firstPage, rule.itemSelector());
     var firstItems = first.document().select(rule.itemSelector());
     if (firstItems.isEmpty()) {
@@ -240,73 +341,59 @@ public final class SourceAnalyzer {
       verifyTemplateOrigin(browser, rule, first);
     }
 
-    var detailFields = detailFields(candidate);
+    var detailFields = detailFields(candidate, null);
+    var listFields = listConnectors(candidate);
     if (detailFields.size() > DETAIL_SAMPLE_LIMIT) {
       throw invalid("DETAIL_NAVIGATION", null, "DETAIL_SAMPLE_LIMIT_EXCEEDED");
     }
     int limit =
-        detailFields.isEmpty()
-            ? Math.min(firstItems.size(), 50)
-            : Math.min(firstItems.size(), DETAIL_SAMPLE_LIMIT / detailFields.size());
+        Math.min(
+            firstItems.size(),
+            detailFields.isEmpty() ? 50 : DETAIL_SAMPLE_LIMIT / detailFields.size());
     var samples = new ArrayList<Map<String, Object>>();
     var current = first;
     for (int index = 0; index < limit; index++) {
       budget.check();
-      var observed = new ArrayList<FieldObservation>();
-      var links = new LinkedHashSet<String>();
+      var row = new RowEvidence();
       try {
-        var values = listValues(candidate, firstItems.get(index), observed);
+        row.values.putAll(listValues(candidate, firstItems.get(index), row.fields));
         Map<DetailNavigation, DetailSnapshot> detailSamples = Map.of();
         if (index == 0 && discoveryPurpose != null && !detailFields.isEmpty()) {
           var refined =
               refineDetails(
-                  tab, candidate, discoveryPurpose, first, detailFields, observedScreens, budget);
+                  tab,
+                  candidate,
+                  discoveryPurpose,
+                  first,
+                  detailFields,
+                  listFields,
+                  observedScreens,
+                  budget);
           candidate = refined.candidate();
-          detailFields = detailFields(candidate);
+          detailFields = detailFields(candidate, null);
           detailSamples = refined.details();
           current = refined.list();
         }
-        for (var entry : detailFields.entrySet()) {
-          var detailRule = entry.getKey();
-          var sampled = detailSamples.get(detailRule);
-          var detail =
-              sampled != null
-                  ? sampled
-                  : tab.openDetail(
-                      current.reselect(
-                          rule.itemSelector(),
-                          index,
-                          firstItems.get(index),
-                          first.markup().get(index),
-                          detailRule),
-                      detailRule);
-          if (detail.directUrl() != null && !detail.directUrl().equals(firstPage.url())) {
-            links.add(detail.directUrl().toString());
-          }
-          observedScreens.put("DETAIL", detail.page().html());
-          var scope = HtmlScope.parse(detail.page().html(), detail.page().url().toString());
-          for (var field : entry.getValue()) {
-            values.put(field.connector().fieldId(), extract(field, scope, observed));
-          }
-          if (sampled == null) {
-            current =
-                restoreList(
-                    tab, first, rule.itemSelector(), index, firstItems.get(index), detailRule);
-          }
-        }
-        samples.add(Collections.unmodifiableMap(values));
+        current =
+            readDetails(
+                tab,
+                new ListRow(first, current, firstItems, index, rule.itemSelector()),
+                detailFields,
+                listFields,
+                detailSamples,
+                observedScreens,
+                row);
+        samples.add(Collections.unmodifiableMap(row.values));
       } catch (InvalidCandidate failure) {
-        if (!observed.isEmpty()) {
-          capture.samples.add(
-              new Sample(
-                  links.size() == 1 ? links.getFirst() : null, List.copyOf(observed), false));
+        if (!row.fields.isEmpty()) {
+          capture.samples.add(row.sample(false));
         }
         throw failure;
       }
-      capture.samples.add(
-          new Sample(links.size() == 1 ? links.getFirst() : null, List.copyOf(observed), true));
+      capture.samples.add(row.sample(true));
     }
 
+    capture.first = firstPage;
     verifyNextPage(
         tab,
         candidate,
@@ -319,11 +406,60 @@ public final class SourceAnalyzer {
     return new Result(candidate, List.copyOf(samples), null);
   }
 
+  private BrowserList readDetails(
+      BrowserTab tab,
+      ListRow list,
+      Map<DetailNavigation, List<SourceCandidate.Field>> detailFields,
+      List<FieldConnector> listFields,
+      Map<DetailNavigation, DetailSnapshot> opened,
+      Map<String, String> observedScreens,
+      RowEvidence row) {
+    var current = list.current();
+    for (var entry : detailFields.entrySet()) {
+      var rule = entry.getKey();
+      var detail = opened.get(rule);
+      if (detail == null) {
+        detail =
+            tab.openDetail(
+                current.reselect(list.selector(), list.index(), list.items(), rule, listFields),
+                rule);
+      }
+      if (detail.directUrl() != null && !detail.directUrl().equals(list.original().page().url())) {
+        row.links.add(detail.directUrl().toString());
+      }
+      observedScreens.put("DETAIL", detail.page().html());
+      var scope = HtmlScope.parse(detail.page().html(), detail.page().url().toString());
+      for (var field : entry.getValue()) {
+        row.values.put(field.connector().fieldId(), extract(field, scope, row.fields));
+      }
+      if (!opened.containsKey(rule)) {
+        current =
+            restoreList(
+                tab,
+                list.original(),
+                list.selector(),
+                list.index(),
+                list.items(),
+                rule,
+                listFields);
+      }
+    }
+    return current;
+  }
+
+  private static List<FieldConnector> listConnectors(SourceCandidate candidate) {
+    return candidate.fields().stream()
+        .map(SourceCandidate.Field::connector)
+        .filter(field -> field.location() == Location.LIST)
+        .toList();
+  }
+
   private static Map<DetailNavigation, List<SourceCandidate.Field>> detailFields(
-      SourceCandidate candidate) {
+      SourceCandidate candidate, Set<String> fieldIds) {
     Map<DetailNavigation, List<SourceCandidate.Field>> fields = new LinkedHashMap<>();
     for (var field : candidate.fields()) {
-      if (field.connector().location() == Location.DETAIL) {
+      if (field.connector().location() == Location.DETAIL
+          && (fieldIds == null || fieldIds.contains(field.connector().fieldId()))) {
         fields
             .computeIfAbsent(field.connector().detailNavigation(), rule -> new ArrayList<>())
             .add(field);
@@ -338,10 +474,11 @@ public final class SourceAnalyzer {
       String purpose,
       BrowserList first,
       Map<DetailNavigation, List<SourceCandidate.Field>> fields,
+      List<FieldConnector> listFields,
       Map<String, String> observedScreens,
       WorkBudget budget) {
     String itemSelector = candidate.navigation().itemSelector();
-    var firstItem = first.document().selectItem(itemSelector, 0);
+    var firstItems = first.document().select(itemSelector);
     var samples = new ArrayList<DetailSample>();
     Map<DetailNavigation, DetailSnapshot> snapshots = new LinkedHashMap<>();
     var current = first;
@@ -349,8 +486,7 @@ public final class SourceAnalyzer {
       budget.check();
       var rule = entry.getKey();
       var detail =
-          tab.openDetail(
-              current.reselect(itemSelector, 0, firstItem, first.markup().getFirst(), rule), rule);
+          tab.openDetail(current.reselect(itemSelector, 0, firstItems, rule, listFields), rule);
       var html = detail.page().html();
       observedScreens.put("DETAIL", html);
       snapshots.put(rule, detail);
@@ -366,7 +502,7 @@ public final class SourceAnalyzer {
                           field.nullable(),
                           field.reason()))
                   .toList()));
-      current = restoreList(tab, first, itemSelector, 0, firstItem, rule);
+      current = restoreList(tab, first, itemSelector, 0, firstItems, rule, listFields);
     }
     var proposals = generator.refineDetails(new DetailInput(purpose, List.copyOf(samples)), budget);
     budget.check();
@@ -379,7 +515,9 @@ public final class SourceAnalyzer {
     var updated = new ArrayList<SourceCandidate.Field>();
     for (var field : candidate.fields()) {
       var connector = field.connector();
-      if (connector.location() != Location.DETAIL) {
+      if (connector.location() != Location.DETAIL
+          || fields.getOrDefault(connector.detailNavigation(), List.of()).stream()
+              .noneMatch(target -> target.connector().fieldId().equals(connector.fieldId()))) {
         updated.add(field);
         continue;
       }
@@ -427,14 +565,15 @@ public final class SourceAnalyzer {
       BrowserList first,
       String selector,
       int index,
-      HtmlScope item,
-      DetailNavigation rule) {
+      List<HtmlScope> items,
+      DetailNavigation rule,
+      List<FieldConnector> listFields) {
     var returned = tab.returnToList(rule);
     if (!first.page().url().equals(returned.url())) {
       throw invalid("DETAIL_RETURN", null, "LIST_URL_CHANGED");
     }
     var list = checkedList(tab, returned, selector);
-    list.reselect(selector, index, item, first.markup().get(index), rule);
+    list.reselect(selector, index, items, rule, listFields);
     return list;
   }
 
@@ -501,21 +640,23 @@ public final class SourceAnalyzer {
       movement.observePage(firstItems);
     }
 
-    var next = movement.moveBrowser(tab, rule, first.document());
+    budget.check();
+    var next = moveNext(tab, rule, first, movement);
     if (next == null) {
-      if (allowDisabledNext && movement.hasDisabledNextControl(first.document())) {
+      if (allowDisabledNext
+          && (type == PaginationType.NEXT_LINK
+              || movement.hasDisabledNextControl(first.document()))) {
         return;
       }
       throw invalid("LIST_NAVIGATION", null, "NEXT_SCREEN_NOT_REACHED");
     }
     observedScreens.put("NEXT_LIST", next.html());
-    capture.next = next;
     var nextList = checkedList(tab, next, rule.itemSelector());
     var nextItems = nextList.document().select(rule.itemSelector());
+    capture.next = next;
     if (nextItems.isEmpty()) {
       throw invalid("LIST_NAVIGATION", null, "NO_LIST_ITEMS");
     }
-
     if (cumulative) {
       var added = movement.observeCumulativeList(nextItems);
       if (added.isEmpty()) {
@@ -531,6 +672,19 @@ public final class SourceAnalyzer {
         budget.check();
         checkNextRow(candidate, item, capture);
       }
+    }
+  }
+
+  private static PageSnapshot moveNext(
+      BrowserTab tab, Navigation rule, BrowserList current, ListNavigation movement) {
+    try {
+      return movement.moveBrowser(tab, rule, current.document());
+    } catch (SiteAccessException error) {
+      if (error.kind() == SiteAccessException.Kind.BROWSER_FAILED
+          || error.kind() == SiteAccessException.Kind.BROWSER_TIMEOUT) {
+        throw invalid("LIST_NAVIGATION", null, error.kind().name());
+      }
+      throw error;
     }
   }
 
@@ -560,27 +714,32 @@ public final class SourceAnalyzer {
   private Object extract(
       SourceCandidate.Field field, HtmlScope scope, List<FieldObservation> observed) {
     var connector = field.connector();
-    var extraction =
-        connector.location() == Location.ABSENT
-            ? FieldExtractor.absent()
-            : switch (connector.extract().type()) {
-              case TEXT -> FieldExtractor.extractText(scope, connector.selector());
-              case ATTRIBUTE ->
-                  FieldExtractor.extractAttribute(
-                      scope, connector.selector(), connector.extract().attribute());
-            };
-    var result =
-        fields.process(
-            extraction,
-            connector.parser() == null ? null : connector.parser().code(),
-            field.type(),
-            field.nullable());
+    var result = processField(field, rawField(connector, scope));
     observed.add(new FieldObservation(connector.fieldId(), result));
     if (result.failure() != null) {
       throw invalid(
           result.failure().stage().name(), connector.fieldId(), result.failure().reason());
     }
     return result.value();
+  }
+
+  private static FieldExtractor.Result rawField(FieldConnector connector, HtmlScope scope) {
+    if (connector.location() == Location.ABSENT) {
+      return FieldExtractor.absent();
+    }
+    return switch (connector.extract().type()) {
+      case TEXT -> FieldExtractor.extractText(scope, connector.selector());
+      case ATTRIBUTE ->
+          FieldExtractor.extractAttribute(
+              scope, connector.selector(), connector.extract().attribute());
+    };
+  }
+
+  private FieldValueProcessor.Result processField(
+      SourceCandidate.Field field, FieldExtractor.Result extraction) {
+    var parser = field.connector().parser();
+    return fields.process(
+        extraction, parser == null ? null : parser.code(), field.type(), field.nullable());
   }
 
   private static InvalidCandidate invalid(String stage, String field, String reason) {
@@ -604,6 +763,30 @@ public final class SourceAnalyzer {
     PageSnapshot first;
     PageSnapshot next;
     final List<Sample> samples = new ArrayList<>();
+
+    void clear() {
+      first = null;
+      next = null;
+      samples.clear();
+    }
+  }
+
+  private record ListRow(
+      BrowserList original,
+      BrowserList current,
+      List<HtmlScope> items,
+      int index,
+      String selector) {}
+
+  private static final class RowEvidence {
+    final Map<String, Object> values = new LinkedHashMap<>();
+    final List<FieldObservation> fields = new ArrayList<>();
+    final Set<String> links = new LinkedHashSet<>();
+
+    Sample sample(boolean complete) {
+      return new Sample(
+          links.size() == 1 ? links.iterator().next() : null, List.copyOf(fields), complete);
+    }
   }
 
   private record RefinedDetails(

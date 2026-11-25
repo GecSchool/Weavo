@@ -20,6 +20,7 @@ import com.weavo.siteaccess.SiteAccessException;
 import com.weavo.siteaccess.SiteAccessException.Kind;
 import com.weavo.siteaccess.SiteSession;
 import com.weavo.siteaccess.WorkBudget;
+import com.weavo.siteaccess.rule.FieldConnector;
 import com.weavo.siteaccess.rule.FieldConnector.DetailNavigation;
 import com.weavo.siteaccess.rule.FieldConnector.Target;
 import com.weavo.siteaccess.rule.Navigation;
@@ -79,8 +80,27 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         new WorkBudget(
             attempt.workDeadline(), attempt::isCancellationRequested, attempt::requireWorkAllowed);
     var rules = new FixedCollectionFields(request.projects(), fields.apply(budget));
+    try {
+      return capture(job, attempt, reporter, budget, rules, rules.hasDetails(id -> true));
+    } catch (SiteAccessException changed) {
+      if (changed.kind() != Kind.LIST_CHANGED) {
+        throw changed;
+      }
+      return capture(job, attempt, reporter, budget, rules, false);
+    }
+  }
+
+  private CollectionCompleted capture(
+      Job<CollectionExecute> job,
+      AttemptContext attempt,
+      IssueReporter reporter,
+      WorkBudget budget,
+      FixedCollectionFields rules,
+      boolean canRecapture)
+      throws InterruptedException {
+    var request = job.payload();
     try (var snapshot = new CollectionSnapshot(bucket, job.id(), attempt)) {
-      var state = new CaptureState(request, reporter);
+      var state = new CaptureState(request, reporter, snapshot, store, canRecapture);
       String reason = "END_OF_LIST";
       try {
         collect(request, budget, rules, snapshot, state);
@@ -91,7 +111,13 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         if (failure.kind() == Kind.CANCELLED) {
           throw new CancellationException("Fixed collection no longer owns this attempt");
         }
+        if (failure.kind() == Kind.LIST_CHANGED
+            && canRecapture
+            && !budget.remainingWhileWaiting().isZero()) {
+          throw failure;
+        }
         if (failure.kind() != Kind.WORK_LIMIT) {
+          state.publishIssues();
           var error = accessError(failure.kind(), state);
           state.reporter.report(null, List.of(), error);
           return result(
@@ -99,6 +125,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         }
         reason = "TIME_LIMIT";
       } catch (ParserUnavailable failure) {
+        state.publishIssues();
         return result(
             request,
             attempt,
@@ -108,6 +135,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
             null,
             error("TECHNICAL_FAILURE", "PARSER_CALL", "격리 파서의 응답을 확인하지 못했습니다."));
       }
+      state.publishIssues();
       if (state.listCount != null && state.listCount == 0) {
         var error =
             new MessageError(
@@ -342,14 +370,6 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
       throws InterruptedException {
     String selector = request.navigation().itemSelector();
     BrowserList current = initialBrowserList;
-    var originalRows = List.<HtmlScope>of();
-    if (initialBrowserList != null) {
-      originalRows = initialBrowserList.document().select(selector);
-      if (request.navigation().listAccess().method() == AccessMethod.HTTP) {
-        BrowserList.verifyItems(items, initialBrowserList.markup());
-        BrowserList.verifyItems(originalRows, initialBrowserList.markup());
-      }
-    }
     snapshot.captureList(list, request.navigation());
     for (int index : indices) {
       state.stage = "LIST_EXTRACTION";
@@ -363,7 +383,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
       }
       var participants = List.copyOf(values.keySet());
       reportFieldFailures(
-          state, snapshot, rules.extract(rules.listFields(), items.get(index), budget, values));
+          state, rules.extract(rules.listFields(), items.get(index), budget, values));
       var details = new ArrayList<CollectionSnapshot.Detail>();
       Map<String, List<String>> directLinks = new LinkedHashMap<>();
       state.stage = "DETAIL_NAVIGATION";
@@ -377,16 +397,17 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         }
         var rule = visit.rule();
         state.stage = "DETAIL_NAVIGATION";
-        var originalRow = originalRows.get(index);
-        String originalMarkup = initialBrowserList.markup().get(index);
+        var listFields = rules.listConnectorsFor(detailFields);
         var consumers = FixedCollectionFields.consumers(detailFields);
         BrowserTab.DetailSnapshot detail;
         BrowserTab.Item browserItem = null;
         try {
-          browserItem = current.reselect(selector, index, originalRow, originalMarkup, rule);
+          browserItem = current.reselect(selector, index, items, rule, listFields);
           detail = tab.openDetail(browserItem, rule);
         } catch (SiteAccessException failure) {
-          if (failure.kind() == Kind.CANCELLED || failure.kind() == Kind.WORK_LIMIT) {
+          if (failure.kind() == Kind.CANCELLED
+              || failure.kind() == Kind.WORK_LIMIT
+              || failure.kind() == Kind.LIST_CHANGED) {
             throw failure;
           }
           state.failureStopReason = stopReason(failure.kind(), state);
@@ -399,15 +420,13 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
               && failure.kind() != Kind.DETAIL_CONTROL_UNAVAILABLE
               && !state.allFailed()) {
             state.stage = "DETAIL_RETURN";
-            current = resumeList(tab, list, selector, index, originalRow, rule);
+            current = resumeList(tab, list, selector, index, items, rule, listFields);
           }
           continue;
         }
         var page = detail.page();
         reportFieldFailures(
-            state,
-            snapshot,
-            rules.extract(detailFields, HtmlScope.parse(page.html()), budget, values));
+            state, rules.extract(detailFields, HtmlScope.parse(page.html()), budget, values));
         details.add(snapshot.captureDetail(page, consumers));
         if (detail.directUrl() != null && !detail.directUrl().equals(list.url())) {
           for (var consumer : consumers) {
@@ -423,7 +442,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
           throw new SiteAccessException(Kind.BROWSER_FAILED, "Detail did not return to the list");
         }
         current = BrowserList.capture(tab, returned, selector);
-        current.reselect(selector, index, originalRow, originalMarkup, rule);
+        current.reselect(selector, index, items, rule, listFields);
       }
       var urls =
           participants.stream()
@@ -465,7 +484,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
   private static String stopReason(Kind kind, CaptureState state) {
     return switch (kind) {
       case ACCESS_BLOCKED, ROBOTS_DENIED, INVALID_URL -> "ACCESS_BLOCKED";
-      case DETAIL_CONTROL_UNAVAILABLE -> "NAVIGATION_FAILED";
+      case DETAIL_CONTROL_UNAVAILABLE, LIST_CHANGED -> "NAVIGATION_FAILED";
       case BROWSER_FAILED, BROWSER_TIMEOUT, REDIRECT_LIMIT ->
           state.stage.equals("LIST_ACCESS") ? "TECHNICAL_FAILURE" : "NAVIGATION_FAILED";
       default -> "TECHNICAL_FAILURE";
@@ -477,7 +496,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         switch (kind) {
           case ACCESS_BLOCKED, ROBOTS_DENIED, INVALID_URL -> "ACCESS_BLOCKED";
           case SITE_UNAVAILABLE, HTTP_TIMEOUT, HTTP_STATUS -> "SITE_UNAVAILABLE";
-          case DETAIL_CONTROL_UNAVAILABLE -> "NAVIGATION_FAILED";
+          case DETAIL_CONTROL_UNAVAILABLE, LIST_CHANGED -> "NAVIGATION_FAILED";
           case BROWSER_FAILED, BROWSER_TIMEOUT, REDIRECT_LIMIT ->
               state.stage.equals("LIST_ACCESS") ? "BROWSER_FAILED" : "NAVIGATION_FAILED";
           default -> "TECHNICAL_FAILURE";
@@ -491,28 +510,15 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         null);
   }
 
-  private void reportFieldFailures(
-      CaptureState state,
-      CollectionSnapshot snapshot,
-      List<FixedCollectionFields.FieldFailure> failures)
+  private static void reportFieldFailures(
+      CaptureState state, List<FixedCollectionFields.FieldFailure> failures)
       throws InterruptedException {
     for (var failure : failures) {
-      String id = failure.projectSourceId();
-      var error = failure.error();
-      if (!failure.rawValues().isEmpty()) {
-        var evidence =
-            snapshot.storeFailure(
-                state.projects.get(id), failure.fieldId(), failure.rawValues(), store);
-        error =
-            new MessageError(
-                error.code(),
-                error.stage(),
-                error.message(),
-                error.details(),
-                error.retryable(),
-                List.of(evidence));
-      }
-      state.fail(id, List.of(failure.fieldId()), error);
+      state.fail(
+          failure.projectSourceId(),
+          List.of(failure.fieldId()),
+          failure.error(),
+          failure.rawValues());
     }
   }
 
@@ -521,8 +527,9 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
       PageSnapshot list,
       String selector,
       int index,
-      HtmlScope original,
-      DetailNavigation rule) {
+      List<HtmlScope> original,
+      DetailNavigation rule,
+      List<FieldConnector> listFields) {
     // A failed modal may still cover the list. Without a verified return this is a source failure.
     if (rule.open().target() == Target.MODAL) {
       throw new SiteAccessException(Kind.BROWSER_FAILED, "Could not confirm the modal return");
@@ -535,13 +542,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
       throw new SiteAccessException(Kind.BROWSER_FAILED, "Could not resume the verified list");
     }
     var resumed = BrowserList.capture(tab, observed, selector);
-    var rows = resumed.document().select(selector);
-    if (index >= rows.size()
-        || !original.markupFingerprint().equals(rows.get(index).markupFingerprint())) {
-      throw new SiteAccessException(
-          Kind.BROWSER_FAILED, "Could not reselect the verified list item");
-    }
-    BrowserList.verifyItems(rows, resumed.markup());
+    resumed.reselect(selector, index, original, rule, listFields);
     return resumed;
   }
 
@@ -601,6 +602,10 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
     final Map<String, CollectionProject> projects = new LinkedHashMap<>();
     final Map<String, MessageError> failures = new LinkedHashMap<>();
     final IssueReporter reporter;
+    final CollectionSnapshot snapshot;
+    final SnapshotUpload store;
+    final boolean deferIssues;
+    final List<PendingIssue> issues = new ArrayList<>();
     final boolean acceptsPartialRecords;
     String failureStopReason = "TECHNICAL_FAILURE";
     String stage = "LIST_ACCESS";
@@ -608,15 +613,28 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
     int segmentRows;
     boolean stoppedEarly;
 
-    CaptureState(CollectionExecute request, IssueReporter reporter) {
+    CaptureState(
+        CollectionExecute request,
+        IssueReporter reporter,
+        CollectionSnapshot snapshot,
+        SnapshotUpload store,
+        boolean deferIssues) {
       this.progress = new CollectionProgress(request.projects());
       this.reporter = reporter;
+      this.snapshot = snapshot;
+      this.store = store;
+      this.deferIssues = deferIssues;
       this.acceptsPartialRecords =
           Set.of("SCHEDULED", "MANUAL").contains(request.executionReason());
       request.projects().forEach(project -> projects.put(project.projectSourceId(), project));
     }
 
     void fail(String id, List<String> fields, MessageError error) throws InterruptedException {
+      fail(id, fields, error, List.of());
+    }
+
+    void fail(String id, List<String> fields, MessageError error, List<String> raw)
+        throws InterruptedException {
       if (failures.containsKey(id)) {
         return;
       }
@@ -633,7 +651,32 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
               error.failureEvidence());
       failures.put(id, scopedError);
       progress.stop(id);
-      reporter.report(id, fieldIds, scopedError);
+      issues.add(new PendingIssue(id, fieldIds, scopedError, raw));
+      if (!deferIssues) {
+        publishIssues();
+      }
+    }
+
+    void publishIssues() throws InterruptedException {
+      for (var issue : issues) {
+        var error = issue.error();
+        if (!issue.raw().isEmpty()) {
+          var evidence =
+              snapshot.storeFailure(
+                  projects.get(issue.id()), issue.fields().getFirst(), issue.raw(), store);
+          error =
+              new MessageError(
+                  error.code(),
+                  error.stage(),
+                  error.message(),
+                  error.details(),
+                  error.retryable(),
+                  List.of(evidence));
+          failures.put(issue.id(), error);
+        }
+        reporter.report(issue.id(), issue.fields(), error);
+      }
+      issues.clear();
     }
 
     boolean hasCandidates() {
@@ -654,4 +697,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
       return stoppedEarly;
     }
   }
+
+  private record PendingIssue(
+      String id, List<String> fields, MessageError error, List<String> raw) {}
 }
