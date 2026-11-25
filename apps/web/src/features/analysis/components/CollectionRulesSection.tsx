@@ -75,7 +75,7 @@ export function CollectionRulesSection({
         <tbody>
           {included.map((rule) => (
             <tr key={rule.project_source_id}>
-              <td>
+              <th scope="row" className="font-normal">
                 <SourceName
                   label={sourceName(rule.project_source_id, sources, candidate)}
                 />
@@ -88,7 +88,7 @@ export function CollectionRulesSection({
                 >
                   Edit list navigation
                 </Button>
-              </td>
+              </th>
               {fields.map((field) => {
                 const connector = connectorForField(rule, field.field_id);
                 return (
