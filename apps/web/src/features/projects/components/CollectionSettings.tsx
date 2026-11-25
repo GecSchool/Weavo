@@ -1,9 +1,9 @@
 "use client";
 
 import {
-  divider,
   muted,
   sectionTitle,
+  sourceTable,
 } from "@/shared/components/workspaceStyles";
 import { readableDate } from "@/shared/model/readableDate";
 import { LoadingTable } from "@/shared/components/LoadingTable";
@@ -69,29 +69,42 @@ export function CollectionSettings({ projectId }: { projectId: string }) {
               </p>
             )}
             {info.sources.length ? (
-              <Table variant="plain">
-                <thead className="text-body-xs text-muted-foreground">
-                  <tr>
+              <Table variant="plain" role="table" className={sourceTable.frame}>
+                <thead role="rowgroup" className={sourceTable.head}>
+                  <tr role="row">
                     {[
                       "Source",
                       "Status",
                       "API version",
                       "Last successful result",
-                    ].map((label) => (
-                      <th key={label} scope="col" className="p-2 font-normal">
+                    ].map((label, index) => (
+                      <th
+                        key={label}
+                        role="columnheader"
+                        scope="col"
+                        className={`p-2 font-normal ${index === 0 ? "lg:w-2/5" : ""}`}
+                      >
                         {label}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup" className={sourceTable.body}>
                   {info.sources.map((source) => (
-                    <tr key={source.id} className={divider}>
-                      <td className="break-all px-2 py-5">{source.listUrl}</td>
-                      <td className="px-2 py-5">
+                    <tr key={source.id} role="row" className={sourceTable.row}>
+                      <td role="cell" className={sourceTable.source}>
+                        {source.listUrl}
+                      </td>
+                      <td role="cell" className={sourceTable.cell}>
+                        <span aria-hidden="true" className={sourceTable.label}>
+                          Status
+                        </span>
                         <StatusText status={source.status} />
                       </td>
-                      <td className="px-2 py-5">
+                      <td role="cell" className={sourceTable.cell}>
+                        <span aria-hidden="true" className={sourceTable.label}>
+                          API version
+                        </span>
                         {activeVersion.isPending ? (
                           <>
                             <span className="sr-only">
@@ -105,7 +118,10 @@ export function CollectionSettings({ projectId }: { projectId: string }) {
                           `v${version}`
                         )}
                       </td>
-                      <td className="px-2 py-5">
+                      <td role="cell" className={sourceTable.cell}>
+                        <span aria-hidden="true" className={sourceTable.label}>
+                          Last successful result
+                        </span>
                         {readableDate(source.lastSuccessAt)}
                       </td>
                     </tr>

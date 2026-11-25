@@ -12,6 +12,7 @@ import {
 import { sourceName, toggleExcludedSource } from "../model/analysisReviewData";
 import { analysisIssueText } from "../model/analysisFeedback";
 import { Table } from "@/shared/components/ui/Table";
+import { sourceTable } from "@/shared/components/workspaceStyles";
 import type {
   AnalysisSnapshot,
   CandidateChanges,
@@ -159,17 +160,22 @@ export function SourceDraftChanges({
           )}
         </p>
       ))}
-      <Table variant="lined">
-        <thead className="text-body-xs text-muted-foreground">
-          <tr>
-            {["Source", "Active", "Draft", "Review"].map((name) => (
-              <th key={name} scope="col" className="text-left font-normal">
+      <Table variant="plain" role="table" className={sourceTable.frame}>
+        <thead role="rowgroup" className={sourceTable.head}>
+          <tr role="row">
+            {["Source", "Active", "Draft", "Review"].map((name, index) => (
+              <th
+                key={name}
+                role="columnheader"
+                scope="col"
+                className={`p-2 text-left font-normal ${index === 0 ? "lg:w-2/5" : ""}`}
+              >
                 {name}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className={sourceTable.body}>
           {ordered.map(([id, url]) => {
             const source = connected.get(id);
             const row = review.rows.find((item) => item.id === id);
@@ -181,18 +187,33 @@ export function SourceDraftChanges({
             const removing =
               pendingChange?.kind === "remove" && pendingChange.sourceId === id;
             return (
-              <tr key={id} aria-busy={removing || addingSource}>
-                <td className="break-all">{url}</td>
-                <td>{added ? "—" : "Connected"}</td>
-                <td>
+              <tr
+                key={id}
+                role="row"
+                className={sourceTable.row}
+                aria-busy={removing || addingSource}
+              >
+                <td role="cell" className={sourceTable.source}>
+                  {url}
+                </td>
+                <td role="cell" className={sourceTable.cell}>
+                  <span aria-hidden="true" className={sourceTable.label}>
+                    Active
+                  </span>
+                  {added ? "—" : "Connected"}
+                </td>
+                <td role="cell" className={sourceTable.cell}>
+                  <span aria-hidden="true" className={sourceTable.label}>
+                    Draft
+                  </span>
                   {queued
                     ? "Excluded in draft"
                     : added
                       ? "Added in draft"
                       : "Included"}
                 </td>
-                <td>
-                  <div className="grid justify-items-start gap-2">
+                <td role="cell" className={`col-span-2 ${sourceTable.cell}`}>
+                  <div className="flex flex-wrap items-start gap-2 lg:grid lg:justify-items-start">
                     {row?.source.error && (
                       <p className={muted}>
                         {analysisIssueText(row.source.error)}

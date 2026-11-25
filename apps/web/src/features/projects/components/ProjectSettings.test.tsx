@@ -28,7 +28,10 @@ const { adapter, navigator } = vi.hoisted(() => ({
   adapter: vi.fn(),
   navigator: { push: vi.fn(), replace: vi.fn() },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => navigator }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/projects/project-1/settings",
+  useRouter: () => navigator,
+}));
 vi.mock("@/features/projects/model/collectionServices", () => ({
   useCollectionService: () =>
     createCollectionService(createApiClient({ adapter })),
