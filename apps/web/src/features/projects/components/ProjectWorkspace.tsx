@@ -52,7 +52,7 @@ export function ProjectWorkspace({
           >
             <Icon name="back" size="sm" /> All projects
           </Link>
-          <span className="mb-4 break-words text-label-sm">{name}</span>
+          <span className="mb-4 wrap-anywhere text-label-sm">{name}</span>
           {sections.map(([title, segment]) => (
             <Link
               key={title}

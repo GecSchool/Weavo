@@ -33,7 +33,6 @@ export function useSignIn() {
     email,
     password,
     emailError,
-    incorrect,
     passwordError:
       passwordError || (incorrect ? "Email or password is incorrect." : ""),
     requestError:
