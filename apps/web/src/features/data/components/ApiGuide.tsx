@@ -5,7 +5,7 @@ import {
 } from "@/shared/components/workspaceStyles";
 import { Table } from "@/shared/components/ui/Table";
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
-import { CopyAction } from "./CopyAction";
+import { CopyableCode } from "./CopyableCode";
 import { apiGuide } from "../model/apiGuide";
 
 export function ApiGuide({
@@ -36,12 +36,11 @@ export function ApiGuide({
             v{version} · {lastConfirmed ? "Last confirmed" : "Active"}
           </span>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <code className="min-w-0 font-code text-code-sm break-all">
-            GET {path}
-          </code>
-          <CopyAction key={path} value={path} label="Copy endpoint path" />
-        </div>
+        <CopyableCode
+          text={`GET ${path}`}
+          copyValue={path}
+          label="endpoint path"
+        />
         {!lastConfirmed && changing && (
           <p className={muted}>
             This version remains available while project changes are being
@@ -62,12 +61,7 @@ export function ApiGuide({
             Send a read-only project key using the X-API-Key header.
           </p>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary p-4">
-          <pre className="m-0 min-w-0 max-w-full font-code text-code-sm whitespace-pre-wrap break-all">
-            {command}
-          </pre>
-          <CopyAction key={command} value={command} label="Copy curl example" />
-        </div>
+        <CopyableCode text={command} label="curl example" />
         <details className="grid gap-4 border-0 border-t border-solid border-border pt-4 text-body-sm">
           <summary className="cursor-pointer text-label-sm">
             Request options and responses

@@ -12,10 +12,11 @@ export function CopyAction({ value, label }: { value: string; label: string }) {
     }
   }
   return (
-    <div className="grid justify-items-start gap-1">
+    <>
       <Button
         size="sm"
         variant="ghost"
+        className="col-start-2 row-start-1 w-20"
         aria-label={label}
         onClick={() => void copy()}
       >
@@ -27,10 +28,13 @@ export function CopyAction({ value, label }: { value: string; label: string }) {
         </span>
       )}
       {status === "failed" && (
-        <span role="alert" className="text-body-xs text-destructive">
+        <span
+          role="alert"
+          className="col-span-full row-start-2 text-body-xs text-destructive"
+        >
           Copy failed. Select the text to copy it.
         </span>
       )}
-    </div>
+    </>
   );
 }
