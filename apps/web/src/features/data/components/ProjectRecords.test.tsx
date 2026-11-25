@@ -308,10 +308,11 @@ describe("published records", () => {
     const drawer = within(
       await screen.findByRole("dialog", { name: "Record details" }),
     );
-    expect(await drawer.findByText(sourceId)).toBeVisible();
-    fireEvent.click(
-      drawer.getByRole("button", { name: "Filter by this source" }),
-    );
+    const filterSource = await drawer.findByRole("button", {
+      name: "Filter by this source",
+    });
+    expect(drawer.queryByText(sourceId)).not.toBeInTheDocument();
+    fireEvent.click(filterSource);
     expect(
       await screen.findByRole("button", {
         name: "Remove filter for Source ID, Equals",
