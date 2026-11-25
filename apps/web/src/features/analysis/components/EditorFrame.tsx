@@ -77,53 +77,73 @@ export function EditorFrame({
     else onClose();
   }
   const form = (
-    <form className="mt-4 grid gap-4" onSubmit={onSubmit} noValidate>
-      {refreshNotice}
-      {validation}
-      {revision !== current && (
-        <div className="grid justify-items-start gap-2">
-          <p role="alert" className="m-0 text-body-sm">
-            The server draft is now revision {current}. Your edits are
-            preserved.
-          </p>
-          {latest}
-          <Button
-            variant="outline"
-            onClick={onRebase}
-            disabled={blocked || saving}
-          >
-            Keep edits and use revision {current}
-          </Button>
-        </div>
-      )}
-      {content}
-      {evidence}
-      {(error || serverError) && (
-        <p role="alert" className="m-0 text-body-sm text-destructive">
-          {error || serverError}
-        </p>
-      )}
+    <form
+      className={drawer ? "mt-4 flex min-h-0 flex-col" : "mt-4 grid gap-4"}
+      onSubmit={onSubmit}
+      noValidate
+    >
       <div
         className={
-          drawer ? "flex flex-wrap gap-2" : "flex flex-wrap justify-end gap-2"
+          drawer
+            ? "grid min-h-0 gap-4 overflow-y-auto overflow-x-hidden pb-4 px-1 -mx-1"
+            : "contents"
         }
       >
-        {extra}
-        <Button variant="outline" onClick={closeEditor} disabled={saving}>
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          disabled={blocked || saving || current !== revision}
-        >
-          {saving ? "Saving…" : saveLabel}
-        </Button>
+        {refreshNotice}
+        {validation}
+        {revision !== current && (
+          <div className="grid justify-items-start gap-2">
+            <p role="alert" className="m-0 text-body-sm">
+              The server draft is now revision {current}. Your edits are
+              preserved.
+            </p>
+            {latest}
+            <Button
+              variant="outline"
+              onClick={onRebase}
+              disabled={blocked || saving}
+            >
+              Keep edits and use revision {current}
+            </Button>
+          </div>
+        )}
+        {content}
+        {evidence}
+        {(error || serverError) && (
+          <p role="alert" className="m-0 text-body-sm text-destructive">
+            {error || serverError}
+          </p>
+        )}
       </div>
-      {drawer && (
-        <p className="m-0 text-body-xs text-muted-foreground">
-          Changes need validation before approval.
-        </p>
-      )}
+      <div
+        className={
+          drawer
+            ? "grid shrink-0 gap-2 border-0 border-t border-solid border-border pt-3"
+            : "contents"
+        }
+      >
+        <div
+          className={
+            drawer ? "flex flex-wrap gap-2" : "flex flex-wrap justify-end gap-2"
+          }
+        >
+          {extra}
+          <Button variant="outline" onClick={closeEditor} disabled={saving}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            disabled={blocked || saving || current !== revision}
+          >
+            {saving ? "Saving…" : saveLabel}
+          </Button>
+        </div>
+        {drawer && (
+          <p className="m-0 text-body-xs text-muted-foreground">
+            Changes need validation before approval.
+          </p>
+        )}
+      </div>
     </form>
   );
   return (
@@ -152,7 +172,7 @@ export function EditorFrame({
           onOpenChange={(open) => {
             if (!open) closeEditor();
           }}
-          className="overflow-y-auto"
+          className={drawer ? "overflow-hidden" : "overflow-y-auto"}
         >
           {form}
         </Dialog>

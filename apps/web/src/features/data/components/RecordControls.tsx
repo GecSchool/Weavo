@@ -68,8 +68,16 @@ export function RecordControls({
         <Button variant="outline" onClick={() => setPanel("filter")}>
           Add filter
         </Button>
-        <Button variant="outline" onClick={() => setPanel("sort")}>
-          Sort: {name(sort.field)} {sort.direction === "asc" ? "↑" : "↓"}
+        <Button
+          variant="outline"
+          className="min-w-0 max-w-full"
+          title={`Sort: ${name(sort.field)}`}
+          onClick={() => setPanel("sort")}
+        >
+          <span className="truncate">Sort: {name(sort.field)}</span>{" "}
+          <span className="shrink-0">
+            {sort.direction === "asc" ? "↑" : "↓"}
+          </span>
         </Button>
         {fields.length > 0 && (
           <Button variant="ghost" onClick={() => setPanel("fields")}>

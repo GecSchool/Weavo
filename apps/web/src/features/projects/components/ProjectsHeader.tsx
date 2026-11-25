@@ -12,7 +12,7 @@ export function ProjectsHeader({
 }) {
   return (
     <header className="flex min-h-workspace-header items-center justify-between gap-4 border-0 border-b border-solid border-border bg-background px-6 font-ui sm:px-workspace-inset">
-      <Link href="/" onNavigate={onNavigate} className="no-underline">
+      <Link href="/" onNavigate={onNavigate} className="shrink-0 no-underline">
         <Logo size="compact" />
       </Link>
       <Link
@@ -20,10 +20,11 @@ export function ProjectsHeader({
         onNavigate={onNavigate}
         className={buttonClasses({
           variant: "ghost",
-          className: "no-underline",
+          className: "min-w-0 no-underline",
         })}
+        title={name}
       >
-        {name || "Account settings"}
+        <span className="truncate">{name || "Account settings"}</span>
       </Link>
     </header>
   );

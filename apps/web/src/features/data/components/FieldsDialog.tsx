@@ -41,11 +41,11 @@ export function FieldsDialog({
         </>
       }
     >
-      <div className="mt-4 grid gap-3">
+      <div className="mt-4 grid min-w-0 gap-3">
         {fields.map(({ api_name, display_name }) => (
           <label
             key={api_name}
-            className="flex items-center gap-2 text-body-sm"
+            className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-2 text-body-sm"
           >
             <Checkbox
               checked={draft.includes(api_name)}
@@ -57,7 +57,7 @@ export function FieldsDialog({
                 )
               }
             />
-            {display_name}
+            <span className="wrap-anywhere">{display_name}</span>
           </label>
         ))}
       </div>
