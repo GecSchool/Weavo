@@ -56,7 +56,7 @@ function redact(data) {
       (key !== "code" || /^\d{6}$/.test(value))
         ? key === "code"
           ? "000000"
-          : "mock-redacted"
+          : "Mock-redacted1!"
         : value,
     ),
   );
