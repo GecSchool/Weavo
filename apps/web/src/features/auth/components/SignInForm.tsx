@@ -12,7 +12,7 @@ export function SignInForm({
   const { signIn, state, retrySession, submitDisabled } = form;
   return (
     <form
-      className={signIn.incorrect ? "grid gap-auth-invalid-gap" : "grid gap-6"}
+      className="grid gap-6"
       noValidate
       onSubmit={signIn.submit}
       aria-busy={signIn.pending}
@@ -79,7 +79,7 @@ export function SignInForm({
         )}
       </FormField>
       <Link
-        className={`w-fit text-body-sm leading-body-sm font-medium text-foreground no-underline hover:underline ${signIn.incorrect ? "-mt-7" : ""}`}
+        className="w-fit text-label-sm text-foreground no-underline hover:underline"
         href="/reset-password"
       >
         Forgot password?

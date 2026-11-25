@@ -3,7 +3,7 @@ import { classes } from "./classNames";
 
 const styles = {
   badge:
-    "inline-flex items-center [min-height:var(--size-badge-min-height)] py-ui-badge-y px-2 border border-solid border-transparent rounded-md text-[length:var(--text-body-xs)] [line-height:var(--leading-body-xs)] font-medium font-ui",
+    "inline-flex items-center [min-height:var(--size-badge-min-height)] py-ui-badge-y px-2 border border-solid border-transparent rounded-md text-label-xs font-ui",
   badge_default: "bg-primary text-primary-foreground",
   badge_secondary: "bg-secondary text-foreground",
   badge_destructive: "bg-destructive text-neutral-white",
