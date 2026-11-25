@@ -8,7 +8,8 @@ const missingSource = () =>
   failure(404, "SOURCE_NOT_FOUND", "The source is unavailable.");
 
 function collect(ctx, project, sources, type) {
-  const held = ctx.scenarios.collectHeld;
+  const held = project.current_job_id !== null || !!ctx.scenarios.collectHeld;
+  const outcome = ctx.scenarios.collectionOutcome;
   const job = newJob(
     ctx,
     project,
@@ -16,62 +17,76 @@ function collect(ctx, project, sources, type) {
     held ? "WAITING" : "COLLECTING",
     sources.map((s) => jobSource(s, held ? "WAITING" : "COLLECTING")),
   );
-  project.current_job_id = job.job_id;
-  if (held) return job;
-  finishLater(ctx.state, project, 1100, () => {
-    job.status =
-      ctx.scenarios.collectionOutcome === "no-change"
-        ? "NO_CHANGE"
-        : "INGESTING";
-    job.sources = sources.map((s) => jobSource(s, "INGESTING"));
-  });
-  finishLater(ctx.state, project, 2800, () => {
-    const errors = {
-      "empty-list": "EMPTY_LIST",
-      "empty-extraction": "EMPTY_EXTRACTION",
-      access: "ACCESS_BLOCKED",
-      technical: "TECHNICAL_FAILURE",
-      partial: "INGESTION_FAILED",
-    };
-    const outcome = ctx.scenarios.collectionOutcome;
-    const code = errors[outcome];
-    job.sources = sources.map((source, index) => {
-      if (code && (outcome !== "partial" || index === 0)) {
-        setIssue(source, code);
-        source.list_item_count = code === "EMPTY_LIST" ? 0 : 2;
-        source.normal_extracted_record_count =
-          code === "EMPTY_EXTRACTION" ? 0 : null;
-        return jobSource(source, "FAILED", {
-          code,
-          message: "Collection needs review",
-          details: {},
-          retryable: false,
-        });
+  if (held) {
+    const resume = () => {
+      if (ctx.scenarios.collectHeld || project.current_job_id) {
+        finishLater(ctx.state, project, 400, resume);
+        return;
       }
-      source.status = "READY";
-      source.current_issue = null;
-      source.last_success_at = now();
-      source.list_item_count = 2;
-      source.normal_extracted_record_count = 2;
-      return jobSource(
-        source,
-        outcome === "no-change" ? "NO_CHANGE" : "SUCCEEDED",
-      );
+      begin();
+    };
+    finishLater(ctx.state, project, 400, resume);
+  } else {
+    begin();
+  }
+
+  function begin() {
+    project.current_job_id = job.job_id;
+    job.status = "COLLECTING";
+    job.sources = sources.map((s) => jobSource(s, "COLLECTING"));
+    finishLater(ctx.state, project, 1100, () => {
+      job.status = outcome === "no-change" ? "NO_CHANGE" : "INGESTING";
+      job.sources = sources.map((s) => jobSource(s, "INGESTING"));
     });
-    const failures = job.sources.filter(
-      (source) => source.status === "FAILED",
-    ).length;
-    job.status =
-      failures === sources.length
-        ? "FAILED"
-        : failures
-          ? "PARTIAL"
-          : outcome === "no-change"
-            ? "NO_CHANGE"
-            : "SUCCEEDED";
-    if (project.current_job_id === job.job_id) project.current_job_id = null;
-    if (failures !== sources.length) project.last_success_at = now();
-  });
+    finishLater(ctx.state, project, 2800, () => {
+      const errors = {
+        "empty-list": "EMPTY_LIST",
+        "empty-extraction": "EMPTY_EXTRACTION",
+        access: "ACCESS_BLOCKED",
+        technical: "TECHNICAL_FAILURE",
+        partial: "INGESTION_FAILED",
+        navigation: "NAVIGATION_FAILED",
+        parsing: "PARSER_FAILED",
+      };
+      const code = errors[outcome];
+      job.sources = sources.map((source, index) => {
+        if (code && (outcome !== "partial" || index === 0)) {
+          setIssue(source, code);
+          source.list_item_count = code === "EMPTY_LIST" ? 0 : 2;
+          source.normal_extracted_record_count =
+            code === "EMPTY_EXTRACTION" ? 0 : null;
+          return jobSource(source, "FAILED", {
+            code,
+            message: "Collection needs review",
+            details: {},
+            retryable: false,
+          });
+        }
+        source.status = "READY";
+        source.current_issue = null;
+        source.last_success_at = now();
+        source.list_item_count = 2;
+        source.normal_extracted_record_count = 2;
+        return jobSource(
+          source,
+          outcome === "no-change" ? "NO_CHANGE" : "SUCCEEDED",
+        );
+      });
+      const failures = job.sources.filter(
+        (source) => source.status === "FAILED",
+      ).length;
+      job.status =
+        failures === sources.length
+          ? "FAILED"
+          : failures
+            ? "PARTIAL"
+            : outcome === "no-change"
+              ? "NO_CHANGE"
+              : "SUCCEEDED";
+      if (project.current_job_id === job.job_id) project.current_job_id = null;
+      if (failures !== sources.length) project.last_success_at = now();
+    });
+  }
   return job;
 }
 
@@ -85,8 +100,7 @@ export function register({ route }) {
           (!ctx.params.s || s.project_source_id === ctx.params.s) &&
           s.status !== "PENDING",
       );
-      if (!sources.length)
-        return failure(409, "NO_ACTIVE_SOURCES", "No active sources.");
+      if (!sources.length) return response(409, { code: "NO_ACTIVE_SOURCES" });
       const job = collect(ctx, project, sources, "MANUAL_COLLECTION");
       return response(202, { job_id: job.job_id, status: "ACCEPTED" });
     });
@@ -102,18 +116,22 @@ export function register({ route }) {
       .map((j) => j.job)
       .reverse();
     return response(200, {
-      jobs: (source
-        ? jobs
-            .filter(
-              (j) =>
-                j.job_type === "MANUAL_COLLECTION" &&
-                j.sources.some((s) => s.project_source_id === source),
-            )
-            .map((j) => ({
-              ...j,
-              sources: j.sources.filter((s) => s.project_source_id === source),
-            }))
-        : jobs
+      jobs: (source && ctx.scenarios.hideSourceHistory
+        ? []
+        : source
+          ? jobs
+              .filter(
+                (j) =>
+                  j.job_type === "MANUAL_COLLECTION" &&
+                  j.sources.some((s) => s.project_source_id === source),
+              )
+              .map((j) => ({
+                ...j,
+                sources: j.sources.filter(
+                  (s) => s.project_source_id === source,
+                ),
+              }))
+          : jobs
       ).slice(0, 5),
     });
   });
@@ -144,9 +162,10 @@ export function register({ route }) {
       sourceIds: [source.project_source_id],
       failed: new Set(),
     });
+    const recheckFails = ctx.scenarios.recheckFailure;
     if (!ctx.scenarios.recheckHeld)
       finishLater(ctx.state, project, 1800, () => {
-        const failed = ctx.scenarios.recheckFailure;
+        const failed = recheckFails;
         job.status = failed ? "FAILED" : "SUCCEEDED";
         job.sources = [jobSource(source, job.status)];
         const draft = ctx.state.drafts.get(recheckId);

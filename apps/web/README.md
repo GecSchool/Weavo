@@ -19,6 +19,15 @@ During development, use the Next.js origin (http://localhost:3000 by default) fo
 
 For a production build, set `NEXT_PUBLIC_API_BASE_URL` to the HTTPS origin of the ALB. The ALB forwards requests by path. If the web origin differs, the API must allow that origin and permit credentialed Auth requests.
 
+## 로컬 HTTP 목업
+
+프론트 이슈의 목업 파일을 합친 체크아웃에서 `npm run dev:mock`을 실행합니다. 기존 프론트가 동일한 Next.js 주소를 호출하고, 로컬 Node 서버가 Auth·Control·Data 응답을 돌려줍니다. 기본 mock 포트는 18081이며 `WEAVO_MOCK_PORT`로 바꿀 수 있습니다.
+
+- 데모 로그인은 `alex@example.test` / `Weavo-demo1!`입니다. 회원가입·초기화 데모 코드는 `001234`입니다.
+- 프로젝트·후보·작업·레코드·키는 메모리에 저장되며 서버를 재시작하면 초기화됩니다.
+- 실제 개발 API에 접속할 때는 일반 `npm run dev`를 사용합니다.
+- 목업은 OpenAPI의 HTTP 경계를 재현합니다. 실제 수집·큐·저장소·메일은 사용하지 않습니다.
+
 ## 제품 라우트
 
 홈, 인증·계정, 프로젝트 운영, 분석, 데이터 조회 및 API 키 관리를 다음 주소에서 이용합니다. 각 화면의 역할과 사용자 흐름은 [화면 및 사용자 경험 기획안](../../docs/ui-ux-screen-plan.md)을 따릅니다.
