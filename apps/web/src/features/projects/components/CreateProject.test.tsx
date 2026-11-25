@@ -135,6 +135,9 @@ describe("project screens", () => {
     render(app());
     fireEvent.click(screen.getByRole("button", { name: "Retry creation" }));
     await screen.findByText(/Your project was created/);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Project created" }),
+    ).toBeInTheDocument();
     const [first, repeated] = adapter.mock.calls.map(
       ([config]) => config as InternalAxiosRequestConfig,
     );
