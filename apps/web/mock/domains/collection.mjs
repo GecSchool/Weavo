@@ -1,3 +1,4 @@
+import { publishSampleRecords } from "./analysis.mjs";
 import { failure, response } from "../http.mjs";
 import { finishLater, jobSource, newJob, now, setIssue } from "../timeline.mjs";
 import { missingProject, ownedProject } from "./projects.mjs";
@@ -52,7 +53,16 @@ function collect(ctx, project, sources, type) {
       job.sources = sources.map((source, index) => {
         if (code && (outcome !== "partial" || index === 0)) {
           setIssue(source, code);
-          source.list_item_count = code === "EMPTY_LIST" ? 0 : 2;
+          source.list_item_count =
+            code === "EMPTY_LIST"
+              ? 0
+              : [
+                    "EMPTY_EXTRACTION",
+                    "PARSER_FAILED",
+                    "INGESTION_FAILED",
+                  ].includes(code)
+                ? 2
+                : null;
           source.normal_extracted_record_count =
             code === "EMPTY_EXTRACTION" ? 0 : null;
           return jobSource(source, "FAILED", {
@@ -65,8 +75,15 @@ function collect(ctx, project, sources, type) {
         source.status = "READY";
         source.current_issue = null;
         source.last_success_at = now();
+        const extracted = outcome === "no-change" ? 0 : 1;
         source.list_item_count = 2;
-        source.normal_extracted_record_count = 2;
+        source.normal_extracted_record_count = extracted;
+        if (extracted && project.schema) {
+          publishSampleRecords(project, source, [
+            "Collection update " + (project.records.length + 1),
+          ]);
+          project.datasetRevision++;
+        }
         return jobSource(
           source,
           outcome === "no-change" ? "NO_CHANGE" : "SUCCEEDED",
