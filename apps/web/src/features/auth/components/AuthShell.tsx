@@ -8,7 +8,6 @@ type AuthShellProps = {
   footer?: ReactNode;
   beforeHeading?: ReactNode;
   centered?: boolean;
-  variant?: "default" | "invalid";
   children: ReactNode;
 };
 
@@ -18,7 +17,6 @@ export function AuthShell({
   footer,
   beforeHeading,
   centered = false,
-  variant = "default",
   children,
 }: AuthShellProps) {
   return (
@@ -32,11 +30,7 @@ export function AuthShell({
         <Logo size="compact" />
       </Link>
       <div className="relative mx-auto w-full max-w-auth-form">
-        <div
-          className={
-            variant === "invalid" ? "grid gap-auth-invalid-gap" : "grid gap-6"
-          }
-        >
+        <div className="grid gap-6">
           <div className="grid gap-2">
             {beforeHeading}
             <h1 className="m-0 text-auth-heading">{title}</h1>
