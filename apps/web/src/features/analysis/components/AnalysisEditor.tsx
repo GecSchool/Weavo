@@ -141,6 +141,7 @@ export function AnalysisEditor({
       title={title}
       drawer={selected.type !== "field"}
       inline={inline}
+      saveLabel={selected.type === "connector" ? "Save to draft" : "Save draft"}
       revision={base}
       current={revision}
       blocked={preventSave}
