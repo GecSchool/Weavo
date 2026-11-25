@@ -5,9 +5,9 @@ const plain = "w-full border-collapse text-left text-body-sm";
 
 const styles = {
   default:
-    "[width:100%] border-collapse text-foreground text-[length:var(--text-body-sm)] [line-height:var(--leading-body-sm)] text-left [&_th]:[height:var(--size-table-row-height)] [&_th]:p-2 [&_td]:[height:var(--size-table-row-height)] [&_td]:p-2 [&_th]:text-muted-foreground [&_th]:font-medium [&_tr[data-state='selected']]:bg-secondary [&_caption]:[caption-side:bottom] [&_caption]:text-muted-foreground [&_caption]:p-2 font-ui",
+    "[width:100%] border-collapse text-foreground text-body-sm text-left [&_th]:[height:var(--size-table-row-height)] [&_th]:p-2 [&_td]:[height:var(--size-table-row-height)] [&_td]:p-2 [&_th]:text-muted-foreground [&_th]:font-medium [&_tr[data-state='selected']]:bg-secondary [&_caption]:[caption-side:bottom] [&_caption]:text-muted-foreground [&_caption]:p-2 font-ui",
   plain,
-  lined: `${plain} [&_th]:font-medium [&_th]:py-3 [&_td]:py-5 [&_td]:pr-4 [&_tbody_tr]:border-0 [&_tbody_tr]:border-t [&_tbody_tr]:border-solid [&_tbody_tr]:border-border`,
+  lined: `${plain} [&_th]:py-3 [&_td]:py-5 [&_td]:pr-4 [&_tbody_tr]:border-0 [&_tbody_tr]:border-t [&_tbody_tr]:border-solid [&_tbody_tr]:border-border`,
 };
 
 type TableProps = ComponentProps<"table"> & {

@@ -21,14 +21,14 @@ export function WorkspaceShell({
 }: WorkspaceShellProps) {
   return (
     <div className="min-h-dvh bg-background font-ui text-foreground md:grid md:grid-cols-[var(--spacing-workspace-sidebar)_minmax(0,1fr)]">
-      <aside className="flex flex-col gap-6 bg-secondary p-4 md:pt-8">
+      <aside className="flex flex-col gap-6 bg-secondary p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:pt-8 md:pb-workspace-sidebar-footer">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link href="/" onNavigate={onNavigate} className="w-fit no-underline">
             <Logo size="compact" />
           </Link>
           {(navigation || footer) && (
             <details className="group w-full md:hidden">
-              <summary className="w-fit cursor-pointer rounded-md px-2 py-1 text-body-sm font-medium focus-visible:outline-2">
+              <summary className="w-fit cursor-pointer rounded-md px-2 py-1 text-label-sm focus-visible:outline-2">
                 Workspace navigation
               </summary>
               {navigation && (
@@ -48,7 +48,7 @@ export function WorkspaceShell({
         {footer && <div className="hidden md:mt-auto md:block">{footer}</div>}
       </aside>
       <div className="min-w-0">
-        <header className="flex min-h-workspace-header items-center justify-between gap-4 border-0 border-b border-solid border-border px-6 text-body-sm lg:px-workspace-inset">
+        <header className="flex min-h-workspace-header items-center justify-between gap-4 border-0 border-b border-solid border-border px-6 text-body-sm-relaxed lg:px-workspace-inset">
           <span className="text-muted-foreground">{title}</span>
           {headerAction}
         </header>
