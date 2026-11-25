@@ -310,6 +310,9 @@ describe("analysis review", () => {
       </QueryProvider>,
     );
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Add source" }),
+    );
     const url = await screen.findByLabelText("Public list URL");
     const review = screen.getByRole("button", { name: "5 Review & approve" });
     const nextUrl = "https://example.test/notices";
@@ -1044,6 +1047,9 @@ describe("analysis review", () => {
         />
       </QueryProvider>,
     );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Add source" }),
+    );
     const input = await screen.findByLabelText("Public list URL");
     fireEvent.change(input, { target: { value: newUrl } });
     fireEvent.click(
@@ -1284,6 +1290,9 @@ describe("analysis review", () => {
     }
 
     const initial = openReview(true);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Add source" }),
+    );
     fireEvent.change(await screen.findByLabelText("Public list URL"), {
       target: { value: newUrl },
     });

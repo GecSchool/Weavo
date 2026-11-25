@@ -2,14 +2,24 @@ import { validateSourceUrl } from "../model/sourceDraftChanges";
 import { useState } from "react";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { Button } from "@/shared/components/ui/Button";
-import { AlertDialog } from "@/shared/components/ui/Dialog";
+import { Dialog } from "@/shared/components/ui/Dialog";
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
-import type { SourceChange } from "../types/analysis";
+import {
+  analysisSourceReview,
+  type SourceRetryStatus,
+} from "../model/analysisSourceReview";
+import { analysisIssueText } from "../model/analysisFeedback";
+import { Table } from "@/shared/components/ui/Table";
+import type { AnalysisSnapshot, SourceChange } from "../types/analysis";
 import { heading, muted } from "./reviewStyles";
 
 type Props = {
   sources: ProjectSource[];
+  snapshot: AnalysisSnapshot;
+  retries: SourceRetryStatus[];
+  retryDisabled: boolean;
+  onRetry: (sourceId: string) => void;
   selectedSource?: string;
   input: string;
   setInput: (value: string) => void;
@@ -25,6 +35,10 @@ type Props = {
 
 export function SourceDraftChanges({
   sources,
+  snapshot,
+  retries,
+  retryDisabled,
+  onRetry,
   selectedSource,
   input,
   setInput,
@@ -38,10 +52,22 @@ export function SourceDraftChanges({
   onChange,
 }: Props) {
   const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
   const [removal, setRemoval] = useState<ProjectSource>();
-  const ordered = [...sources].sort(
-    (left, right) =>
-      Number(right.id === selectedSource) - Number(left.id === selectedSource),
+  const review = analysisSourceReview(
+    snapshot,
+    retries,
+    retryDisabled,
+    removed,
+  );
+  const connected = new Map(sources.map((source) => [source.id, source]));
+  const urls = new Map(sources.map((source) => [source.id, source.listUrl]));
+  for (const rule of snapshot.candidate?.source_rules ?? []) {
+    urls.set(rule.project_source_id, rule.navigation.list_url);
+  }
+  const ordered = [...urls].sort(
+    ([left], [right]) =>
+      Number(right === selectedSource) - Number(left === selectedSource),
   );
   function submitUrl() {
     const result = validateSourceUrl(input, sources);
@@ -55,70 +81,138 @@ export function SourceDraftChanges({
         Changes apply after approval. Current sources and published records
         remain available while you review this draft.
       </p>
-      <form
-        className="grid gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!disabled) submitUrl();
-        }}
-        noValidate
+      <Button
+        variant="ghost"
+        size="sm"
+        className="justify-self-start"
+        aria-expanded={adding}
+        onClick={() => setAdding(!adding)}
       >
-        <FormField
-          id="new-source-url"
-          label="Public list URL"
-          error={error && <span role="alert">{error}</span>}
+        + Add source
+      </Button>
+      {adding && (
+        <form
+          className="grid gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!disabled) submitUrl();
+          }}
+          noValidate
         >
-          {(field) => (
-            <div className="flex flex-wrap gap-2">
-              <Input
-                {...field}
-                type="url"
-                className="min-w-0 flex-1"
-                value={input}
-                onChange={(event) => {
-                  setInput(event.target.value);
-                  setError("");
-                }}
-                disabled={disabled}
-              />
-              <Button type="submit" disabled={disabled || !input.trim()}>
-                {pendingChange?.kind === "add"
-                  ? "Adding…"
-                  : "Add source to draft"}
-              </Button>
-            </div>
-          )}
-        </FormField>
-      </form>
-      {ordered.map((source) => {
-        const queued =
-          removed.includes(source.id) || excluded.includes(source.id);
-        const removing =
-          pendingChange?.kind === "remove" &&
-          pendingChange.sourceId === source.id;
-        return (
-          <div
-            key={source.id}
-            aria-busy={removing}
-            className="flex flex-wrap items-center justify-between gap-2 border-0 border-t border-solid border-border py-3"
+          <FormField
+            id="new-source-url"
+            label="Public list URL"
+            error={error && <span role="alert">{error}</span>}
           >
-            <span className="break-all text-body-sm">{source.listUrl}</span>
-            {queued ? (
-              <span className={muted}>Excluded in draft</span>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={disabled}
-                onClick={() => setRemoval(source)}
-              >
-                {removing ? "Removing…" : "Review removal"}
-              </Button>
+            {(field) => (
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  {...field}
+                  type="url"
+                  className="min-w-0 flex-1"
+                  value={input}
+                  onChange={(event) => {
+                    setInput(event.target.value);
+                    setError("");
+                  }}
+                  disabled={disabled}
+                />
+                <Button type="submit" disabled={disabled || !input.trim()}>
+                  {pendingChange?.kind === "add"
+                    ? "Adding…"
+                    : "Add source to draft"}
+                </Button>
+              </div>
             )}
-          </div>
-        );
-      })}
-      <AlertDialog
+          </FormField>
+        </form>
+      )}
+      <Table variant="lined">
+        <thead className="text-body-xs text-muted-foreground">
+          <tr>
+            {["Source", "Active", "Draft", "Review"].map((name) => (
+              <th key={name} scope="col" className="text-left font-normal">
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {ordered.map(([id, url]) => {
+            const source = connected.get(id);
+            const row = review.rows.find((item) => item.id === id);
+            const queued = removed.includes(id) || excluded.includes(id);
+            const addingSource =
+              pendingChange?.kind === "add" && pendingChange.sourceId === id;
+            const removing =
+              pendingChange?.kind === "remove" && pendingChange.sourceId === id;
+            return (
+              <tr key={id} aria-busy={removing || addingSource}>
+                <td className="break-all">{url}</td>
+                <td>{source && !addingSource ? "Connected" : "—"}</td>
+                <td>
+                  {queued
+                    ? "Excluded in draft"
+                    : addingSource || !source
+                      ? "Added in draft"
+                      : "Included"}
+                </td>
+                <td>
+                  <div className="grid justify-items-start gap-2">
+                    {row?.source.error && (
+                      <p className={muted}>
+                        {analysisIssueText(row.source.error)}
+                      </p>
+                    )}
+                    {addingSource && (
+                      <p className={muted} role="status">
+                        Analyzing new source…
+                      </p>
+                    )}
+                    {row?.retry && (
+                      <p className={muted} role="status">
+                        {row.retry.result ?? "Checking retry status…"}
+                      </p>
+                    )}
+                    {row?.retry?.error && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={row.retry.refresh}
+                      >
+                        Refresh source status
+                      </Button>
+                    )}
+                    {row?.failed && !queued && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={row.retryDisabled}
+                        onClick={() => onRetry(id)}
+                      >
+                        Retry source
+                      </Button>
+                    )}
+                    {source && !queued && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={disabled}
+                        onClick={() => setRemoval(source)}
+                      >
+                        {removing ? "Removing…" : "Review removal"}
+                      </Button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Table>
+      <Dialog
+        kind="alertdialog"
+        placement="drawer"
         open={!!removal}
         onOpenChange={(open) => {
           if (!open && !requestPending) setRemoval(undefined);
@@ -160,7 +254,7 @@ export function SourceDraftChanges({
           Review the impact before final approval. The source stays connected
           until the draft is applied.
         </p>
-      </AlertDialog>
+      </Dialog>
     </section>
   );
 }

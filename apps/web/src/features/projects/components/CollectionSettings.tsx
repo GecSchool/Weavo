@@ -50,11 +50,12 @@ export function CollectionSettings({ projectId }: { projectId: string }) {
         />
       ) : (
         <>
-          <section className="grid gap-3">
+          <section className="grid gap-4">
             <h2 className={sectionTitle}>Current configuration</h2>
             <p className={muted}>
-              These settings are currently used for collection and the active
-              API.
+              {version && version > 1
+                ? `The current configuration uses API v${version}. Older API versions have ended.`
+                : "These settings are currently used for collection and the active API."}
             </p>
             {activeVersion.isError && (
               <RetryNotice

@@ -204,7 +204,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             ))}
           </nav>
         )}
-        {(!candidate || review.step === 0) && (
+        {(!candidate || (review.step === 0 && !(manageSources && project))) && (
           <SourcesSection
             snapshot={snapshot}
             sources={sources}
@@ -218,6 +218,10 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
         )}
         {manageSources && review.step === 0 && project && candidate && (
           <SourceDraftChanges
+            snapshot={snapshot}
+            retries={review.retries}
+            retryDisabled={editBlocked}
+            onRetry={retrySource}
             sources={sources}
             selectedSource={selectedSource}
             input={sourceUrl}

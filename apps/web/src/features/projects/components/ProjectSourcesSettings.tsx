@@ -40,7 +40,7 @@ export function ProjectSourcesSettings() {
                 : "Manage sources"}
         </Button>
       </div>
-      <p className={muted}>
+      <p className="m-0 text-body-xs text-muted-foreground">
         Source additions and removals are reviewed before they are applied.
       </p>
       <DraftStartNotice kind={draftKind} failed={draftFailed} />

@@ -2,6 +2,7 @@
 
 import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
 import { Button } from "@/shared/components/ui/Button";
+import { Label } from "@/shared/components/ui/Label";
 import { Input } from "@/shared/components/ui/Input";
 import { useProjectSettingsContext } from "../model/projectSettingsContext";
 
@@ -30,12 +31,7 @@ export function ProjectGeneralSettings() {
           submitName();
         }}
       >
-        <label
-          htmlFor="project-settings-name"
-          className="text-body-sm font-medium"
-        >
-          Project name
-        </label>
+        <Label htmlFor="project-settings-name">Project name</Label>
         <Input
           id="project-settings-name"
           value={currentName}
@@ -58,7 +54,7 @@ export function ProjectGeneralSettings() {
         )}
       </form>
       <div className="grid gap-1">
-        <p className={muted}>
+        <p className="m-0 text-body-xs text-muted-foreground">
           Collection purpose is set at creation and cannot be changed.
         </p>
         <p className="m-0 break-words text-body-sm">{purpose}</p>
