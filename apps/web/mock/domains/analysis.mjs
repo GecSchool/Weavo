@@ -80,6 +80,9 @@ export function draftFor(ctx, project) {
 }
 
 function snapshot(draft, scenarios, project) {
+  const sampleKinds = scenarios.sampleOutcomes
+    ? ["SUCCESS", "ABSENT", "FAILED"]
+    : ["SUCCESS"];
   const previous =
     draft.validation === "PENDING" ? draft.revision - 1 : draft.revision;
   return {
@@ -87,7 +90,9 @@ function snapshot(draft, scenarios, project) {
     status: draft.status,
     candidate_revision: draft.revision,
     validation_status: draft.validation,
-    recommendation_sample_count: draft.candidate ? 2 : null,
+    recommendation_sample_count: draft.candidate
+      ? draft.sourceIds.length - draft.failed.size
+      : null,
     candidate: draft.candidate,
     approval_block: scenarios.approvalHold
       ? { code: "PREVIOUS_CHANGE_PENDING" }
@@ -126,21 +131,36 @@ function snapshot(draft, scenarios, project) {
               sample_revision: failed ? null : previous,
               samples: failed
                 ? []
-                : [
-                    {
-                      sample_index: 0,
-                      source_url: null,
-                      fields: (draft.candidate?.fields ?? []).map((field) => ({
+                : sampleKinds.map((kind, index) => ({
+                    sample_index: index,
+                    source_url: null,
+                    fields: (draft.candidate?.fields ?? []).map((field) => {
+                      const hasValue =
+                        kind === "SUCCESS" && !scenarios.sampleOutcomes;
+                      const failed = kind === "FAILED";
+                      return {
                         field_id: field.field_id,
-                        raw_values: ["Public grant"],
-                        match_count: 1,
-                        value: "Public grant",
-                        status: "SUCCESS",
-                        error: null,
-                        failure_expires_at: null,
-                      })),
-                    },
-                  ],
+                        raw_values: hasValue
+                          ? ["Public grant"]
+                          : failed
+                            ? ["Unparsed input"]
+                            : [],
+                        match_count: hasValue || failed ? 1 : 0,
+                        value: hasValue
+                          ? sampleValue(field, "Public grant")
+                          : null,
+                        status: kind,
+                        error: failed
+                          ? {
+                              code: "EXTRACTION_FAILED",
+                              message: "No value could be parsed.",
+                              details: {},
+                            }
+                          : null,
+                        failure_expires_at: failed ? now() : null,
+                      };
+                    }),
+                  })),
               error: failed
                 ? { code: "EXTRACTION_FAILED", message: "No matching element" }
                 : null,
@@ -151,9 +171,11 @@ function snapshot(draft, scenarios, project) {
 
 export function validateDraft(ctx, project, draft) {
   draft.validation = "PENDING";
-  finishLater(ctx.state, project, 1100, () => {
-    if (project.current_analysis_id === draft.id)
-      draft.validation = ctx.scenarios.validationFailure ? "FAILED" : "PASSED";
+  const revision = draft.revision;
+  const validationFails = ctx.scenarios.validationFailure;
+  finishLater(ctx.state, project, ctx.scenarios.validationDelay ?? 1100, () => {
+    if (project.current_analysis_id === draft.id && draft.revision === revision)
+      draft.validation = validationFails ? "FAILED" : "PASSED";
   });
 }
 
@@ -169,14 +191,22 @@ function saveDraft(ctx, project, draft) {
     draft.revision++;
     scenarios.forceConflict = false;
   }
-  if (body.expected_revision !== draft.revision) return revisionConflict(draft);
+  if (body.expected_revision !== draft.revision)
+    return response(409, {
+      code: "REVISION_CONFLICT",
+      current_revision: draft.revision,
+    });
   if (!draft.candidate)
-    return failure(422, "INVALID_CANDIDATE", "The candidate is unavailable.");
+    return response(422, {
+      code: "INVALID_CANDIDATE",
+      errors: [{ path: "candidate", message: "The candidate is unavailable." }],
+    });
   const rejected = body.source_rules?.some((rule) =>
     rule.field_connectors?.some((field) => field.selector === ".unsupported"),
   );
   if (rejected)
-    return failure(422, "INVALID_CANDIDATE", "Check the CSS selector.", {
+    return response(422, {
+      code: "INVALID_CANDIDATE",
       errors: [
         {
           path: "source_rules[0].field_connectors[0].selector",
@@ -193,7 +223,8 @@ function saveDraft(ctx, project, draft) {
         (f) =>
           f.field_id === field.field_id &&
           ((field.api_name && f.api_name !== field.api_name) ||
-            (field.type && f.type !== field.type)),
+            (field.type && f.type !== field.type) ||
+            (field.nullable !== undefined && f.nullable !== field.nullable)),
       ) ||
       !candidate.fields.some((f) => f.field_id === field.field_id)
     )
@@ -248,6 +279,48 @@ function saveDraft(ctx, project, draft) {
   });
 }
 
+function sampleValue(field, text) {
+  switch (field.type) {
+    case "integer":
+    case "number":
+      return 42;
+    case "boolean":
+      return true;
+    case "date":
+      return "2026-11-25";
+    case "datetime":
+      return now();
+    default:
+      return text;
+  }
+}
+
+function publishSampleRecords(project, source) {
+  let lastId = Math.max(
+    0,
+    ...project.records.map((record) => record.record_id),
+  );
+  for (const [index, value] of [
+    "Public grant",
+    "Research grant",
+    "Community grant",
+  ].entries()) {
+    project.records.push({
+      record_id: ++lastId,
+      source_id: source.project_source_id,
+      project_source_id: source.project_source_id,
+      source_url: index === 1 ? null : source.list_url + "/" + index,
+      collected_at: now(),
+      ...Object.fromEntries(
+        project.schema.fields.map((field) => [
+          field.api_name,
+          sampleValue(field, value),
+        ]),
+      ),
+    });
+  }
+}
+
 function approve(ctx, project, draft) {
   if (ctx.body.candidate_revision !== draft.revision)
     return revisionConflict(draft);
@@ -299,16 +372,24 @@ function approve(ctx, project, draft) {
   project.current_analysis_id = null;
   project.status = "APPLYING";
   const oldVersion = project.schema?.schema_version;
+  const held = !!ctx.scenarios.applyHeld;
+  const partial =
+    !!ctx.scenarios.partialApply &&
+    kind !== "SCHEMA_REVISION" &&
+    (draft.additions.length || (!oldVersion && sources.length > 1));
+  const failedSource = partial
+    ? (draft.additions[0] ?? sources[0]?.project_source_id)
+    : undefined;
   finishLater(ctx.state, project, 1100, () => {
     job.status = "INGESTING";
     job.sources = sources.map((s) => jobSource(s, "INGESTING"));
   });
-  finishLater(ctx.state, project, 2400, () => {
-    const held = !!ctx.scenarios.applyHeld;
-    const partial = !!(draft.additions.length && ctx.scenarios.partialApply);
+  finishLater(ctx.state, project, ctx.scenarios.applyDelay ?? 2400, () => {
     if (!held) {
-      if (kind === "SCHEMA_REVISION" && oldVersion)
+      if (kind === "SCHEMA_REVISION" && oldVersion) {
         project.removedVersions.add(oldVersion);
+        project.records = [];
+      }
       project.schema = {
         schema_version:
           (oldVersion ?? 0) +
@@ -324,12 +405,13 @@ function approve(ctx, project, draft) {
         );
       }
       for (const source of sources) {
-        if (partial && draft.additions.includes(source.project_source_id)) {
+        if (failedSource === source.project_source_id) {
           setIssue(source, "EMPTY_EXTRACTION");
           continue;
         }
         Object.assign(source, {
           status: "READY",
+          current_issue: null,
           last_success_at: now(),
           list_item_count: 2,
           normal_extracted_record_count: 2,
@@ -339,26 +421,14 @@ function approve(ctx, project, draft) {
             (r) => r.project_source_id === source.project_source_id,
           )
         ) {
-          for (const [i, value] of [
-            "Public grant",
-            "Research grant",
-            "Community grant",
-          ].entries()) {
-            project.records.push({
-              record_id: project.records.length + 1,
-              source_id: source.project_source_id,
-              project_source_id: source.project_source_id,
-              source_url: i === 1 ? null : source.list_url + "/" + i,
-              collected_at: now(),
-              title: value,
-            });
-          }
+          publishSampleRecords(project, source);
         }
       }
       project.datasetRevision++;
       project.last_success_at = now();
     }
-    if (held && sources[0]) setIssue(sources[0], "EMPTY_EXTRACTION");
+    if (held)
+      for (const source of sources) setIssue(source, "EMPTY_EXTRACTION");
     job.status = held ? "FAILED" : partial ? "PARTIAL" : "SUCCEEDED";
     job.sources = sources.map((s) =>
       jobSource(
@@ -454,19 +524,24 @@ export function register({ route }) {
     project.current_analysis_id = draftId;
     project.status = initial ? "ANALYZING" : "AWAITING_APPROVAL";
     if (initial)
-      finishLater(ctx.state, project, 1400, () => {
-        draft.status = failed.size === sources.length ? "FAILED" : "READY";
-        draft.validation = "PASSED";
-        if (draft.status === "FAILED") draft.candidate = null;
-        project.status =
-          draft.status === "FAILED" ? "NEEDS_REVIEW" : "AWAITING_APPROVAL";
-        job.status =
-          draft.status === "FAILED"
-            ? "FAILED"
-            : failed.size
-              ? "PARTIAL"
-              : "SUCCEEDED";
-      });
+      finishLater(
+        ctx.state,
+        project,
+        ctx.scenarios.analysisDelay ?? 1400,
+        () => {
+          draft.status = failed.size === sources.length ? "FAILED" : "READY";
+          draft.validation = "PASSED";
+          if (draft.status === "FAILED") draft.candidate = null;
+          project.status =
+            draft.status === "FAILED" ? "NEEDS_REVIEW" : "AWAITING_APPROVAL";
+          job.status =
+            draft.status === "FAILED"
+              ? "FAILED"
+              : failed.size
+                ? "PARTIAL"
+                : "SUCCEEDED";
+        },
+      );
     return response(202, { analysis_id: draftId, job_id: job.job_id });
   });
   for (const [method, suffix, handler] of [
@@ -498,8 +573,9 @@ export function register({ route }) {
       (ctx, p, draft) => {
         if (!draft.sourceIds.includes(ctx.params.s)) return missingDraft();
         const job = newJob(ctx, p, "ANALYSIS", "RUNNING", []);
+        const retryFails = ctx.scenarios.retryFailure;
         finishLater(ctx.state, p, 1200, () => {
-          if (ctx.scenarios.retryFailure) {
+          if (retryFails) {
             job.status = "FAILED";
             return;
           }
