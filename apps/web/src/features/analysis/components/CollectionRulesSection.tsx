@@ -84,7 +84,7 @@ export function CollectionRulesSection({
                   size="sm"
                   onClick={() => onEdit({ type: "navigation", rule })}
                   disabled={disabled}
-                  className="block h-auto px-0"
+                  className="h-auto min-h-(--size-control-sm) w-fit whitespace-normal px-0 text-start"
                 >
                   Edit list navigation
                 </Button>
