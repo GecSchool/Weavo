@@ -36,39 +36,41 @@ function SourceRow({
   disabled: boolean;
 }) {
   return (
-    <li className={`${divider} grid gap-4 py-4`}>
-      <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
-        <p className="m-0 break-all text-body-sm font-medium">
-          {source.listUrl}
+    <li
+      className={`${divider} grid gap-x-3 gap-y-4 py-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-start`}
+    >
+      <p className="m-0 wrap-anywhere text-body-sm font-medium">
+        {source.listUrl}
+      </p>
+      <div className="grid gap-1">
+        <span className="text-body-xs text-muted-foreground">
+          Last successful run
+        </span>
+        <span className="text-body-sm">
+          {readableDate(source.lastSuccessAt)}
+        </span>
+      </div>
+      <StatusText status={source.status} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 lg:col-span-3">
+        <p className={muted}>Next run {readableDate(source.nextScheduledAt)}</p>
+        <p className={muted}>
+          Duration{" "}
+          {source.durationMs === null
+            ? "—"
+            : `${(source.durationMs / 1000).toLocaleString("en", { maximumFractionDigits: 2 })} s`}
         </p>
-        <div className="grid gap-1">
-          <span className="text-body-xs text-muted-foreground">
-            Last successful run
-          </span>
-          <span className="text-body-sm">
-            {readableDate(source.lastSuccessAt)}
-          </span>
-        </div>
-        <StatusText status={source.status} />
+        <p className={muted}>
+          List items {source.listItemCount ?? "—"} · Extractions{" "}
+          {source.normalExtractedRecordCount ?? "—"}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 lg:col-start-4 lg:row-span-2 lg:row-start-1 lg:flex-col lg:items-end lg:self-stretch lg:justify-between">
         <Link
           className={compactTextLink}
           href={dashboardHref(projectId, { sourceId: source.id })}
         >
           View details
         </Link>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className={muted}>Next run {readableDate(source.nextScheduledAt)}</p>
-        <p className={muted}>
-          Duration{" "}
-          {source.durationMs === null
-            ? "—"
-            : `${(source.durationMs / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} s`}
-        </p>
-        <p className={muted}>
-          List items {source.listItemCount ?? "—"} · Extractions{" "}
-          {source.normalExtractedRecordCount ?? "—"}
-        </p>
         {run && (
           <Button variant="ghost" size="sm" disabled={disabled} onClick={run}>
             Run now

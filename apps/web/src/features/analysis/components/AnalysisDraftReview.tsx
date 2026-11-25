@@ -21,7 +21,7 @@ import { SourceDraftChanges } from "./SourceDraftChanges";
 import { muted } from "./reviewStyles";
 import { workspaceTitle } from "@/shared/components/workspaceStyles";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useAnalysisReviewContext } from "../model/analysisReviewContext";
 import { AnalysisConfirmationDialog } from "./AnalysisConfirmationDialog";
 
@@ -67,6 +67,30 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
     retrySchema,
     beginConfirmation,
   } = useAnalysisReviewContext();
+
+  const steps = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = steps.current;
+    const selected = strip?.querySelector('[aria-current="step"]');
+    if (!strip || !selected) return;
+
+    const keepSelectedVisible = () => {
+      const bounds = strip.getBoundingClientRect();
+      const current = selected.getBoundingClientRect();
+      if (current.left < bounds.left) {
+        strip.scrollLeft += Math.floor(current.left - bounds.left);
+      } else if (current.right > bounds.right) {
+        strip.scrollLeft += Math.ceil(current.right - bounds.right);
+      }
+    };
+
+    keepSelectedVisible();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(keepSelectedVisible);
+    observer.observe(strip);
+    observer.observe(selected);
+    return () => observer.disconnect();
+  }, [review.step, candidate, showStatus]);
 
   if (showStatus || !snapshot) return null;
   const announceValidation = pending && review.step !== 3;
@@ -129,7 +153,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       viewer={viewerName}
       onNavigate={unsaved.onNavigate}
     >
-      <div className="grid max-w-workspace-content gap-8">
+      <div className="grid min-w-0 max-w-workspace-content gap-8">
         {!editor && !confirmation && refreshNotices}
         <div className="grid gap-2">
           <p className="m-0 text-body-xs-relaxed text-muted-foreground">
@@ -200,22 +224,27 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
           </div>
         )}
         {candidate && (
-          <nav aria-label="Review steps" className="grid gap-2 sm:grid-cols-5">
-            <p className="m-0 text-body-xs-relaxed text-muted-foreground sm:col-span-5">
+          <nav aria-label="Review steps" className="grid min-w-0 gap-2">
+            <p className="m-0 text-body-xs-relaxed text-muted-foreground">
               REVIEW STEPS · You can move between steps before approval.
             </p>
-            {reviewSteps.map((label, index) => (
-              <Button
-                key={label}
-                aria-current={index === review.step ? "step" : undefined}
-                variant={index === review.step ? "default" : "secondary"}
-                className="h-10 w-full whitespace-normal px-2 font-normal"
-                onClick={() => selectStep(index)}
-                disabled={inlineEditor}
-              >
-                {index + 1} {label}
-              </Button>
-            ))}
+            <div
+              ref={steps}
+              className="flex min-w-0 gap-2 overflow-x-auto p-1 -m-1 lg:grid lg:grid-cols-5"
+            >
+              {reviewSteps.map((label, index) => (
+                <Button
+                  key={label}
+                  aria-current={index === review.step ? "step" : undefined}
+                  variant={index === review.step ? "default" : "secondary"}
+                  className="h-10 shrink-0 px-3 font-normal lg:w-full lg:whitespace-normal lg:px-2"
+                  onClick={() => selectStep(index)}
+                  disabled={inlineEditor}
+                >
+                  {index + 1} {label}
+                </Button>
+              ))}
+            </div>
           </nav>
         )}
         {candidate && sampleCount != null && sampleCount < 10 && (
