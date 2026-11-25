@@ -39,9 +39,7 @@ export function AuthShell({
         >
           <div className="grid gap-2">
             {beforeHeading}
-            <h1 className="m-0 text-auth-heading leading-auth-heading font-semibold">
-              {title}
-            </h1>
+            <h1 className="m-0 text-auth-heading">{title}</h1>
             {description && (
               <p className="m-0 text-body-sm leading-body-sm text-muted-foreground">
                 {description}

@@ -70,6 +70,17 @@ export function useProjectCreation(userId: string) {
   });
   const analyze = useStartInitialAnalysis(service, userId);
 
+  function changeInput(next: NewProject) {
+    setInput(next);
+    setErrors((current) => ({
+      name: next.name === input.name ? current.name : undefined,
+      purpose: next.purpose === input.purpose ? current.purpose : undefined,
+      sourceUrls: next.sourceUrls.map((url, index) =>
+        url === input.sourceUrls[index] ? current.sourceUrls[index] : undefined,
+      ),
+    }));
+  }
+
   function remember(current: CreationAttempt | null) {
     writeCreationAttempt(creationStorage(), userId, current);
     setAttempt(current);
@@ -149,7 +160,7 @@ export function useProjectCreation(userId: string) {
   return {
     dirty,
     input,
-    setInput,
+    setInput: changeInput,
     errors,
     message,
     attempt,

@@ -25,6 +25,8 @@ Figma `Review / Lanorx UI`의 기본 형태를 Weavo의 React와 Tailwind CSS에
 
 색상·글꼴·글자 크기·radius 토큰은 `src/app/globals.css`에 정의합니다. `--ui-*`는 Figma의 Lanorx / Color Light 의미 토큰에 대응하고, `--color-neutral-*`은 원시 색상입니다. `showcase-*`와 `example-*`은 기존 예시 화면 전용 값이며 Figma 토큰이 아닙니다. Figma 변경 시 코드를 자동 동기화하지 않으므로 두 정의를 함께 확인해야 합니다.
 
+본문에는 `text-body-xs`, `text-body-sm`을, 버튼과 라벨에는 `text-label-xs`, `text-label-sm`을 사용합니다. 일반 페이지 제목은 `text-auth-heading`, 작업공간의 강조 제목은 `text-display-workspace`, 섹션 제목은 피그마에 맞는 `text-title-base`, `text-title-lg`, `text-title-workspace`를 사용합니다. API 코드 예제는 `font-code text-code-sm`으로 Geist Mono를 적용합니다. 이 스타일에는 줄 높이가 포함되고, 제목과 라벨에는 굵기도 포함됩니다. 새 텍스트 스타일을 `classes()`를 사용하는 컴포넌트에 붙이면 `classNames.ts`의 글자 크기 그룹에도 등록합니다.
+
 간격은 Figma의 `spacing/1`, `2`, `3`, `4`, `6`, `8`에 대응하는 `--spacing-1`, `2`, `3`, `4`, `6`, `8`을 사용하며 Tailwind에서는 `p-4`, `gap-2`처럼 씁니다. `spacing-ui-*`와 `spacing-showcase-*`, `spacing-example-*`은 기존 화면을 유지하기 위해 추가한 코드 전용 값입니다. Figma 표준 간격이 아니므로 새 UI에서는 우선 표준 토큰을 사용합니다.
 
 프로젝트별 카드와 상태는 `features/projects/components/ProjectCard.tsx`에 둡니다. 기본 `Card`는 도메인에 종속되지 않는 컨테이너입니다.

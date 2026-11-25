@@ -38,9 +38,7 @@ export function ProjectsList() {
           }
         >
           {!hasProjects && (
-            <h2 className="m-0 text-title-lg leading-title-lg font-semibold">
-              Could not load projects
-            </h2>
+            <h2 className="m-0 text-title-lg">Could not load projects</h2>
           )}
           <p
             className="m-0 text-body-sm leading-body-sm text-muted-foreground"
@@ -61,9 +59,7 @@ export function ProjectsList() {
       )}
       {empty && (
         <section className={listState}>
-          <h2 className="m-0 text-title-lg leading-title-lg font-semibold">
-            No projects yet
-          </h2>
+          <h2 className="m-0 text-title-lg">No projects yet</h2>
           <p className="m-0 text-body-sm leading-body-sm text-muted-foreground">
             Create a project to connect public sources and review the data you
             want to collect.
@@ -82,7 +78,10 @@ export function ProjectsList() {
         </p>
       )}
       {hasDeleting && (
-        <p className="mb-4 text-body-sm text-muted-foreground" role="status">
+        <p
+          className="fixed inset-x-4 bottom-4 z-20 m-0 rounded-lg border border-solid border-border bg-background px-4 py-3 text-body-sm text-foreground shadow-ui-popover sm:right-6 sm:left-auto"
+          role="status"
+        >
           Project deletion was requested. Cleanup continues in the background.
         </p>
       )}

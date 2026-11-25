@@ -1,18 +1,22 @@
 import type { ReactNode } from "react";
-import { dashboardTitle, muted } from "./workspaceStyles";
+import { muted, pageTitle, workspaceTitle } from "./workspaceStyles";
 
 export function PageHeading({
   title,
   description,
   eyebrow,
   action,
+  prominent = false,
 }: {
   title: string;
   description?: string;
   eyebrow?: ReactNode;
   action?: ReactNode;
+  prominent?: boolean;
 }) {
-  const heading = <h1 className={dashboardTitle}>{title}</h1>;
+  const heading = (
+    <h1 className={prominent ? workspaceTitle : pageTitle}>{title}</h1>
+  );
   return (
     <header className="grid gap-2">
       {eyebrow}
@@ -24,7 +28,15 @@ export function PageHeading({
       ) : (
         heading
       )}
-      {description && <p className={muted}>{description}</p>}
+      {description && (
+        <p
+          className={
+            prominent ? "m-0 text-body-sm-relaxed text-muted-foreground" : muted
+          }
+        >
+          {description}
+        </p>
+      )}
     </header>
   );
 }

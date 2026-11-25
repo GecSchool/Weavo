@@ -62,6 +62,8 @@
   /* Figma: Weavo / Project workspace and Account settings (125:5071). */
   --spacing-workspace-sidebar: 240px;
   --spacing-workspace-header: 72px;
+  --spacing-workspace-nav-row: 46px;
+  --spacing-workspace-sidebar-footer: clamp(16px, calc(100dvh - 1192px), 128px);
   --spacing-workspace-inset: 64px;
   /* Figma: Dashboard application content (125:3195). */
   --spacing-workspace-content: 1000px;
@@ -83,6 +85,8 @@
   --container-auth-form: 440px;
   --text-auth-brand: 20.4px;
   --text-auth-heading: 28px;
+  --text-auth-heading--line-height: var(--leading-auth-heading);
+  --text-auth-heading--font-weight: var(--font-weight-semibold);
   --leading-auth-heading: 36px;
   --spacing-1: 4px;
   --spacing-2: 8px;
@@ -126,6 +130,7 @@
   --leading-showcase-heading: 1.2;
   --leading-showcase-body: 1.65;
   --font-ui: Inter, Arial, sans-serif;
+  --font-code: "Geist Mono", ui-monospace, monospace;
   --font-showcase: Arial, sans-serif;
   /* Figma project card dimensions, not general-purpose spacing. */
   --size-project-card-min-height: 210px;
@@ -177,9 +182,50 @@
   --text-brand: 24px;
   --tracking-brand: -0.02em;
   --text-body-xs: 12px;
+  --text-body-xs--line-height: var(--leading-body-xs);
   --text-body-sm: 14px;
+  --text-body-sm--line-height: var(--leading-body-sm);
+  --text-body-xs-relaxed: var(--text-body-xs);
+  --text-body-xs-relaxed--line-height: 18px;
+  --text-body-sm-relaxed: var(--text-body-sm);
+  --text-body-sm-relaxed--line-height: 22px;
+  --text-label-xs: var(--text-body-xs);
+  --text-label-xs--line-height: var(--leading-body-xs);
+  --text-label-xs--font-weight: var(--font-weight-medium);
+  --text-label-sm: var(--text-body-sm);
+  --text-label-sm--line-height: var(--leading-body-sm);
+  --text-label-sm--font-weight: var(--font-weight-medium);
   --text-title-base: 16px;
+  --text-title-base--line-height: var(--leading-body-xs);
+  --text-title-base--font-weight: var(--font-weight-semibold);
   --text-title-lg: 18px;
+  --text-title-lg--line-height: var(--leading-title-lg);
+  --text-title-lg--font-weight: var(--font-weight-semibold);
+  --text-title-workspace: 20px;
+  --text-title-workspace--line-height: 30px;
+  --text-title-workspace--font-weight: var(--font-weight-bold);
+  --text-display-workspace: var(--text-auth-heading);
+  --text-display-workspace--line-height: 40px;
+  --text-display-workspace--font-weight: var(--font-weight-bold);
+  /* Figma collection rules use auto line-height for these local styles. */
+  --text-rule-title: var(--text-title-workspace);
+  --text-rule-title--line-height: normal;
+  --text-rule-title--font-weight: var(--font-weight-semibold);
+  --text-rule-label: var(--text-body-xs);
+  --text-rule-label--line-height: normal;
+  --text-rule-label--font-weight: var(--font-weight-medium);
+  --text-rule-caption: 11px;
+  --text-rule-caption--line-height: normal;
+  --text-rule-caption--font-weight: var(--font-weight-medium);
+  --text-rule-column: 13px;
+  --text-rule-column--line-height: normal;
+  --text-rule-column--font-weight: var(--font-weight-medium);
+  --text-stat-value: var(--text-title-base);
+  --text-stat-value--line-height: 24px;
+  --text-stat-value--font-weight: var(--font-weight-medium);
+  --text-code-sm: var(--text-body-xs);
+  --text-code-sm--line-height: var(--leading-body-sm);
+  --text-code-sm--font-weight: var(--font-weight-normal);
   --text-showcase-xs: 10px;
   --text-showcase-code: 11px;
   --text-showcase-sm: 13px;
@@ -253,6 +299,13 @@ body {
 }
 a:not([class]) {
   color: var(--color-example-link);
+}
+
+@media (min-width: 768px) and (min-height: 960px) {
+  .ui-dialog[data-placement="centered"] {
+    margin-block-start: 25dvh;
+    max-height: calc(75dvh - var(--size-dialog-viewport-inset));
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

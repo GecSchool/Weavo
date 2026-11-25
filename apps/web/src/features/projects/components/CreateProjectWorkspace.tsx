@@ -18,7 +18,7 @@ export function CreateProjectWorkspace({
     <CreateProjectLayout
       name={name}
       onNavigate={unsaved.onNavigate}
-      intro={intro}
+      intro={form.attempt ? undefined : intro}
     >
       <CreateProjectForm form={form} />
     </CreateProjectLayout>
