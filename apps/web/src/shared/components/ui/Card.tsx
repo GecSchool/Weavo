@@ -3,10 +3,8 @@ import { classes } from "./classNames";
 
 const styles = {
   card: "flex flex-col gap-ui-card-gap p-6 [border:var(--border-width-ui)_solid_var(--color-border)] rounded-xl bg-background [box-shadow:var(--shadow-ui-control)] font-ui",
-  cardTitle:
-    "m-0 text-foreground text-[length:var(--text-title-base)] font-semibold [line-height:var(--leading-body-xs)]",
-  cardDescription:
-    "m-0 text-muted-foreground text-[length:var(--text-body-sm)] [line-height:var(--leading-body-sm)]",
+  cardTitle: "m-0 text-foreground text-title-base",
+  cardDescription: "m-0 text-muted-foreground text-body-sm",
 };
 
 export function Card({ className, ...props }: ComponentProps<"div">) {

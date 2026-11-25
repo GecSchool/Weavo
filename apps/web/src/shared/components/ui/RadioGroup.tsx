@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps, ReactNode } from "react";
-import { twMerge } from "tailwind-merge";
+import { classes } from "./classNames";
 
 type RadioOption = { value: string; label: ReactNode; disabled?: boolean };
 type RadioGroupProps = Omit<ComponentProps<"fieldset">, "onChange"> & {
@@ -29,18 +29,18 @@ export function RadioGroup({
 }: RadioGroupProps) {
   return (
     <fieldset
-      className={twMerge(
+      className={classes(
         "m-0 grid gap-2 border-0 p-0 font-ui text-foreground",
         className,
       )}
       {...props}
     >
       <legend
-        className={twMerge(
-          "mb-2 p-0 font-medium",
+        className={classes(
+          "mb-2 p-0",
           layout === "inline"
-            ? "text-body-xs leading-body-xs text-muted-foreground"
-            : "text-body-sm leading-body-sm",
+            ? "text-rule-caption uppercase text-muted-foreground"
+            : "text-label-sm",
         )}
       >
         {legend}
@@ -53,11 +53,11 @@ export function RadioGroup({
         {options.map((option) => (
           <label
             key={option.value}
-            className={twMerge(
+            className={classes(
               "inline-flex items-center has-[:disabled]:opacity-50",
               layout === "inline"
-                ? "gap-1 text-body-xs leading-body-xs"
-                : "gap-2 text-body-sm leading-body-sm",
+                ? "gap-1 text-rule-caption font-normal"
+                : "gap-2 text-body-sm",
             )}
           >
             <input
@@ -71,7 +71,7 @@ export function RadioGroup({
               disabled={option.disabled}
               required={required}
               onChange={(event) => onValueChange?.(event.currentTarget.value)}
-              className={twMerge(
+              className={classes(
                 "m-0 inline-grid size-5 shrink-0 appearance-none place-content-center rounded-full border border-solid border-border bg-background cursor-pointer before:size-2 before:rounded-full before:bg-primary before:content-[''] before:scale-0 checked:border-primary checked:before:scale-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-ring disabled:cursor-not-allowed",
                 layout === "inline" && "size-4",
               )}

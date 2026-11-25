@@ -4,7 +4,7 @@ import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { connectorForField } from "../model/analysisRules";
 import type { AnalysisField, Candidate } from "../types/analysis";
 import type { EditorSelection } from "../types/analysisEditor";
-import { heading, muted } from "./reviewStyles";
+import { muted } from "./reviewStyles";
 import { SourceName } from "./SourceName";
 import { sourceName, includedRules } from "../model/analysisReviewData";
 
@@ -33,10 +33,7 @@ export function CollectionRulesSection({
   return (
     <section className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className={heading}>Collection rules</h2>
-        <Button variant="outline" onClick={onAdd} disabled={disabled}>
-          Add field
-        </Button>
+        <h2 className="m-0 text-rule-title">Collection rules</h2>
       </div>
       <p className={muted}>
         Select a source to change list navigation or select a field cell to edit
@@ -45,12 +42,34 @@ export function CollectionRulesSection({
       <Table variant="lined">
         <thead>
           <tr>
-            <th scope="col">Source</th>
+            <th scope="col" className="text-rule-caption uppercase">
+              Source
+            </th>
             {fields.map((field) => (
-              <th scope="col" key={field.field_id}>
-                {field.display_name}
+              <th scope="col" key={field.field_id} className="text-rule-column">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() =>
+                    onEdit({ type: "field", field, existing: true })
+                  }
+                  className="text-rule-column"
+                >
+                  {field.display_name}
+                </Button>
               </th>
             ))}
+            <th scope="col">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAdd}
+                disabled={disabled}
+              >
+                Add field
+              </Button>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -89,11 +108,11 @@ export function CollectionRulesSection({
                         })
                       }
                     >
-                      <span className="break-all">
+                      <span className="break-all font-normal">
                         {connector.selector ||
                           locationLabel[connector.location]}
                       </span>
-                      <span className="text-body-xs text-muted-foreground">
+                      <span className="text-rule-caption font-normal text-muted-foreground">
                         {connector.selector
                           ? locationLabel[connector.location]
                           : "No value"}
@@ -102,6 +121,7 @@ export function CollectionRulesSection({
                   </td>
                 );
               })}
+              <td />
             </tr>
           ))}
         </tbody>

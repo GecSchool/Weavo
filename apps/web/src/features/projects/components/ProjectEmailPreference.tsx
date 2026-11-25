@@ -25,8 +25,8 @@ export function ProjectEmailPreference({
       <label
         className={
           block
-            ? "flex items-start gap-3"
-            : "flex items-center gap-2 font-medium"
+            ? "flex items-start gap-3 text-label-sm"
+            : "flex items-center gap-2 text-label-sm"
         }
         htmlFor={id}
       >
@@ -43,8 +43,8 @@ export function ProjectEmailPreference({
         id={descriptionId}
         className={
           block
-            ? "m-0 pl-8 text-body-xs leading-body-xs text-muted-foreground"
-            : "m-0 text-muted-foreground"
+            ? "m-0 pl-8 text-body-xs text-muted-foreground"
+            : "m-0 text-body-xs text-muted-foreground"
         }
       >
         Get notified about issues or changes that need your review.

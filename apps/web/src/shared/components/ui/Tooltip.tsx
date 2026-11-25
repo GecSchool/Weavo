@@ -1,7 +1,7 @@
 "use client";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { twMerge } from "tailwind-merge";
+import { classes } from "./classNames";
 import { overlayOffset } from "./ui-metrics";
 export function TooltipProvider({
   delayDuration = 400,
@@ -33,8 +33,8 @@ export function Tooltip({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={overlayOffset.tooltip}
-          className={twMerge(
-            "z-50 rounded-md bg-primary px-3 py-2 font-ui text-primary-foreground text-[length:var(--text-body-xs)] [line-height:var(--leading-body-xs)] [max-width:var(--radix-tooltip-content-available-width)]",
+          className={classes(
+            "z-50 rounded-md bg-primary px-3 py-2 font-ui text-primary-foreground text-body-xs [max-width:var(--radix-tooltip-content-available-width)]",
             className,
           )}
         >
