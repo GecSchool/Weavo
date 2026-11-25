@@ -4,13 +4,13 @@ import { hintStyle } from "./fieldStyles";
 
 const styles = {
   field: "grid gap-2 font-ui",
-  error:
-    "text-destructive-hover text-[length:var(--text-body-sm)] [line-height:var(--leading-body-sm)]",
+  error: "text-destructive-hover text-body-sm",
 };
 
 type FormFieldProps = {
   id: string;
   label: ReactNode;
+  labelClassName?: string;
   hint?: ReactNode;
   error?: ReactNode;
   required?: boolean;
@@ -25,6 +25,7 @@ type FormFieldProps = {
 export function FormField({
   id,
   label,
+  labelClassName,
   hint,
   error,
   required,
@@ -35,7 +36,7 @@ export function FormField({
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div className={styles.field}>
-      <Label htmlFor={id}>
+      <Label htmlFor={id} className={labelClassName}>
         {label}
         {required && <span aria-hidden="true"> *</span>}
       </Label>
