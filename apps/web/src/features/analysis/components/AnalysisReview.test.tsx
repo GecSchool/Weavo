@@ -1315,7 +1315,9 @@ describe("analysis review", () => {
         await screen.findByRole("button", { name: "2 Common fields" }),
       );
       fireEvent.click(screen.getByRole("button", { name: "Edit Title" }));
-      const editor = await screen.findByRole("dialog");
+      const editor = await screen.findByRole("region", {
+        name: "Edit common field",
+      });
       const displayName = within(editor).getByLabelText("Display name");
       fireEvent.change(displayName, { target: { value: "Notice title" } });
 
@@ -1324,7 +1326,9 @@ describe("analysis review", () => {
       const reloadEditorDraft = await within(editor).findByRole("button", {
         name: reloadLabel,
       });
-      expect(screen.getByRole("dialog")).toBe(editor);
+      expect(screen.getByRole("region", { name: "Edit common field" })).toBe(
+        editor,
+      );
       expect(displayName).toHaveValue("Notice title");
       const save = within(editor).getByRole("button", { name: "Save draft" });
       expect(save).toBeDisabled();
