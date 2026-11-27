@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { isHttpStatus } from "@/shared/model/apiFailure";
 import { ApiError } from "@/shared/types/ApiError";
+import { sessionChanged } from "./sessionFailure";
 import type {
   Credentials,
   SessionService,
@@ -21,15 +22,6 @@ function isUncertainRefresh(error: unknown) {
       error.status === 408 ||
       error.code === "INVALID_SESSION_RESPONSE")
   );
-}
-
-export function sessionChanged() {
-  return new ApiError({
-    kind: "canceled",
-    code: "SESSION_CHANGED",
-    message: "The original session is no longer available.",
-    retryable: false,
-  });
 }
 
 export function createSession(
