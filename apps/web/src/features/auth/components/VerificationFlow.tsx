@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { Button, buttonClasses } from "@/shared/components/ui/Button";
 import { classes } from "@/shared/components/ui/classNames";
 import { Icon } from "@/shared/components/ui/Icon";
+import type { FormFeedback } from "@/shared/components/ui/FormFieldFeedback";
 import { useVerification } from "../model/useVerification";
 import type { VerificationPurpose } from "../types/account";
 import { AuthShell } from "./AuthShell";
@@ -71,7 +72,7 @@ export function VerificationFlow({
   children: ReactNode;
 }) {
   const form = useVerification(purpose);
-  const { step, error, pending, mustResend } = form;
+  const { step, error, pending, mustResend, values, setField } = form;
   const copy = content[purpose][step];
   if (step === "complete") {
     return (
@@ -90,6 +91,10 @@ export function VerificationFlow({
   const reset = purpose === "reset";
   const codeBlocked = step === "code" && mustResend;
   const invalidResetCode = reset && step === "code" && error?.field === "code";
+  const requestMessage: FormFeedback["message"] =
+    error && !error.field
+      ? { kind: "form-error", text: error.text }
+      : undefined;
 
   return (
     <AuthShell
@@ -122,10 +127,48 @@ export function VerificationFlow({
         aria-busy={pending}
         onSubmit={form.submit}
       >
-        {step === "email" && <VerificationEmailFields form={form} />}
-        {step === "code" && <VerificationCodeFields form={form} />}
+        {step === "email" && (
+          <VerificationEmailFields
+            value={values.email}
+            onChange={(value) => setField("email", value)}
+            readOnly={pending}
+            message={
+              error?.field === "email"
+                ? { kind: "field-error", text: error.text }
+                : requestMessage
+            }
+          />
+        )}
+        {step === "code" && (
+          <VerificationCodeFields
+            value={values.code}
+            onChange={(value) => setField("code", value)}
+            disabled={mustResend}
+            readOnly={pending}
+            message={
+              error?.field === "code"
+                ? { kind: "field-error", text: error.text }
+                : (requestMessage ??
+                  (form.notice
+                    ? { kind: "status", text: form.notice }
+                    : undefined))
+            }
+            onResend={() => void form.resend()}
+          />
+        )}
         {step === "password" && (
-          <VerificationPasswordFields form={form} reset={reset} />
+          <VerificationPasswordFields
+            reset={reset}
+            readOnly={pending}
+            password={values.password}
+            confirmation={values.confirmation}
+            onPasswordChange={(value) => setField("password", value)}
+            onConfirmationChange={(value) => setField("confirmation", value)}
+            passwordError={error?.field === "password" ? error.text : undefined}
+            confirmationError={
+              error?.field === "confirmation" ? error.text : undefined
+            }
+          />
         )}
         <Button
           type="submit"

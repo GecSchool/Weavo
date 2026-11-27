@@ -1,42 +1,34 @@
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
-import { useVerification } from "../model/useVerification";
-import { VerificationFeedback } from "./VerificationFeedback";
+import type { FormFeedback } from "@/shared/components/ui/FormFieldFeedback";
+
 export function VerificationEmailFields({
-  form,
+  value,
+  onChange,
+  readOnly,
+  message,
 }: {
-  form: ReturnType<typeof useVerification>;
+  value: string;
+  onChange: (value: string) => void;
+  readOnly: boolean;
+  message?: FormFeedback["message"];
 }) {
-  const { pending, setField, values, error } = form;
   return (
     <FormField
       id="verification-email"
       label="Email address"
-      reserveErrorSpace={!error || error.field === "email"}
-      error={
-        error?.field === "email" && (
-          <VerificationFeedback text={error.text} error />
-        )
-      }
-      hint={
-        error &&
-        !error.field && (
-          <div className="-mt-2 py-0.5">
-            <VerificationFeedback text={error.text} error />
-          </div>
-        )
-      }
+      feedback={{ message }}
     >
       {(field) => (
         <Input
           {...field}
           type="email"
           required
-          readOnly={pending}
+          readOnly={readOnly}
           autoComplete="email"
           placeholder="you@example.com"
-          value={values.email}
-          onChange={(event) => setField("email", event.target.value)}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
         />
       )}
     </FormField>

@@ -1,21 +1,18 @@
 import {
-  normalizeVerificationCode,
-  normalizeVerificationDraft,
+  editVerificationCode,
   verificationCodeLength,
 } from "../model/verificationCode";
 import { useRef, useState } from "react";
 import { classes } from "@/shared/components/ui/classNames";
 import { FormField } from "@/shared/components/ui/FormField";
-import { VerificationFeedback } from "./VerificationFeedback";
+import type { FormFeedback } from "@/shared/components/ui/FormFieldFeedback";
 
 type VerificationCodeProps = {
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
   readOnly: boolean;
-  error?: string;
-  notice?: string;
-  requestError?: string;
+  message?: FormFeedback["message"];
 };
 
 export function VerificationCode({
@@ -23,13 +20,12 @@ export function VerificationCode({
   onChange,
   disabled,
   readOnly,
-  error,
-  notice,
-  requestError,
+  message,
 }: VerificationCodeProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [cursor, setCursor] = useState(value.length);
   const lastIndex = verificationCodeLength - 1;
+  const invalid = message?.kind === "field-error";
 
   function selectDigit(input: HTMLInputElement, index: number, length: number) {
     const start = Math.max(0, Math.min(index, length, lastIndex));
@@ -41,7 +37,7 @@ export function VerificationCode({
     if (input.value !== code) {
       input.value = code;
     }
-    onChange(code);
+    if (code !== value) onChange(code);
     selectDigit(input, index, code.length);
   }
 
@@ -56,16 +52,7 @@ export function VerificationCode({
     <FormField
       id="verification-code"
       label="Verification code"
-      hint={
-        !error && (
-          <VerificationFeedback
-            text={requestError || notice}
-            error={Boolean(requestError)}
-            twoLines
-          />
-        )
-      }
-      error={error && <VerificationFeedback text={error} error twoLines />}
+      feedback={{ message, lines: 2 }}
     >
       {(field) => (
         <div className="group relative w-full min-w-0">
@@ -76,9 +63,9 @@ export function VerificationCode({
                 className={classes(
                   "grid h-12 place-items-center rounded-md border border-solid text-body-sm sm:h-auth-code-cell",
                   !disabled && !readOnly && "cursor-text",
-                  error ? "border-destructive" : "border-input",
+                  invalid ? "border-destructive" : "border-input",
                   index === Math.min(cursor, value.length, lastIndex) &&
-                    (error
+                    (invalid
                       ? "group-focus-within:ring-1 group-focus-within:ring-destructive"
                       : "group-focus-within:border-foreground group-focus-within:ring-1 group-focus-within:ring-foreground"),
                 )}
@@ -118,46 +105,32 @@ export function VerificationCode({
               }
             }}
             onPaste={(event) => {
+              event.preventDefault();
               if (readOnly) return;
-              const code = normalizeVerificationCode(
-                event.clipboardData.getData("text"),
-              );
-              if (code.length === verificationCodeLength) {
-                event.preventDefault();
-                updateCode(event.currentTarget, code, lastIndex);
-              }
+              const input = event.currentTarget;
+              const start = input.selectionStart ?? value.length;
+              const draft = editVerificationCode(value, {
+                kind: "paste",
+                text: event.clipboardData.getData("text"),
+                start,
+                end: input.selectionEnd ?? start,
+              });
+              updateCode(input, draft.value, draft.cursor);
             }}
             onChange={(event) => {
               const input = event.currentTarget;
-              const position = input.selectionStart ?? input.value.length;
-              const removed = value.length - input.value.length;
-              const edit = event.nativeEvent;
-
-              if (
-                edit instanceof InputEvent &&
-                edit.inputType.startsWith("delete") &&
-                removed > 0
-              ) {
-                const end = position + removed;
-                const draft =
-                  value.slice(0, position).padEnd(end, " ") + value.slice(end);
-                const backspaceOnEmpty =
-                  edit.inputType === "deleteContentBackward" &&
-                  removed === 1 &&
-                  value[position] === " ";
-                updateCode(
-                  input,
-                  draft.trimEnd(),
-                  backspaceOnEmpty ? position - 1 : position,
-                );
-                return;
-              }
-
-              const code = normalizeVerificationDraft(input.value).trimEnd();
-              const nextIndex = normalizeVerificationDraft(
-                input.value.slice(0, position),
-              ).length;
-              updateCode(input, code, nextIndex);
+              const native =
+                event.nativeEvent instanceof InputEvent
+                  ? event.nativeEvent
+                  : undefined;
+              const draft = editVerificationCode(value, {
+                kind: "input",
+                text: input.value,
+                cursor: input.selectionStart ?? input.value.length,
+                inputType: native?.inputType,
+                data: native?.data,
+              });
+              updateCode(input, draft.value, draft.cursor);
             }}
           />
         </div>

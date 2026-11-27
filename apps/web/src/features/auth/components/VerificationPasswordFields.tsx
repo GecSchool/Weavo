@@ -1,63 +1,72 @@
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
-import { passwordRule, useVerification } from "../model/useVerification";
-import { VerificationFeedback } from "./VerificationFeedback";
+import { passwordRule } from "../model/verificationValidation";
+
 export function VerificationPasswordFields({
-  form,
+  password,
+  confirmation,
+  onPasswordChange,
+  onConfirmationChange,
+  passwordError,
+  confirmationError,
+  readOnly,
   reset,
 }: {
-  form: ReturnType<typeof useVerification>;
+  password: string;
+  confirmation: string;
+  onPasswordChange: (value: string) => void;
+  onConfirmationChange: (value: string) => void;
+  passwordError?: string;
+  confirmationError?: string;
+  readOnly: boolean;
   reset: boolean;
 }) {
-  const { pending, setField, values, error } = form;
   return (
     <>
       <FormField
         id="verification-password"
         label={reset ? "New password" : "Password"}
         hint={passwordRule}
-        reserveErrorSpace
-        error={
-          error?.field === "password" && (
-            <VerificationFeedback text={error.text} error />
-          )
-        }
+        feedback={{
+          message: passwordError
+            ? { kind: "field-error", text: passwordError }
+            : undefined,
+        }}
       >
         {(field) => (
           <Input
             {...field}
             type="password"
             required
-            readOnly={pending}
+            readOnly={readOnly}
             autoComplete="new-password"
             placeholder={reset ? "Enter a new password" : "Create a password"}
-            value={values.password}
-            onChange={(event) => setField("password", event.target.value)}
+            value={password}
+            onChange={(event) => onPasswordChange(event.target.value)}
           />
         )}
       </FormField>
       <FormField
         id="verification-confirmation"
         label={reset ? "Confirm new password" : "Confirm password"}
-        reserveErrorSpace
-        error={
-          error?.field === "confirmation" && (
-            <VerificationFeedback text={error.text} error />
-          )
-        }
+        feedback={{
+          message: confirmationError
+            ? { kind: "field-error", text: confirmationError }
+            : undefined,
+        }}
       >
         {(field) => (
           <Input
             {...field}
             type="password"
             required
-            readOnly={pending}
+            readOnly={readOnly}
             autoComplete="new-password"
             placeholder={
               reset ? "Re-enter your new password" : "Re-enter your password"
             }
-            value={values.confirmation}
-            onChange={(event) => setField("confirmation", event.target.value)}
+            value={confirmation}
+            onChange={(event) => onConfirmationChange(event.target.value)}
           />
         )}
       </FormField>

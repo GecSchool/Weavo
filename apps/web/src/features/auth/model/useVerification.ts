@@ -1,18 +1,18 @@
 "use client";
 
-import { isRejectedRequest } from "@/shared/model/apiFailure";
+import { readEmailAddress } from "./authValidation";
 import { isVerificationCode } from "./verificationCode";
+import {
+  canRetryVerificationStep,
+  validateVerificationPassword,
+} from "./verificationValidation";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
-import { ApiError } from "@/shared/types/ApiError";
 import type { VerificationPurpose } from "../types/account";
 import { useAuthRuntime } from "./AuthProvider";
 
 type Step = "email" | "code" | "password" | "complete";
 type Field = "email" | "code" | "password" | "confirmation";
-
-export const passwordRule =
-  "Use at least 10 characters, including a letter, a number, and a special character.";
 
 const emptyValues = { email: "", code: "", password: "", confirmation: "" };
 
@@ -85,8 +85,8 @@ export function useVerification(purpose: VerificationPurpose) {
   }
 
   async function submitEmail() {
-    const email = values.email.trim();
-    if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
+    const email = readEmailAddress(values.email);
+    if (!email) {
       setError({ field: "email", text: "Enter a valid email address." });
       return;
     }
@@ -113,7 +113,7 @@ export function useVerification(purpose: VerificationPurpose) {
       setValues((previous) => ({ ...previous, code: "" }));
       setStep("password");
     } catch (failure) {
-      if (isRejectedRequest(failure)) {
+      if (canRetryVerificationStep("code", failure)) {
         setError({
           field: "code",
           text: "The code couldn’t be verified. Check it or request a new code.",
@@ -131,17 +131,12 @@ export function useVerification(purpose: VerificationPurpose) {
 
   async function submitPassword() {
     const { email, password, confirmation } = values;
-    const strong =
-      password.length >= 10 &&
-      /[A-Za-z]/.test(password) &&
-      /[0-9]/.test(password) &&
-      /[!-/:-@\[-`{-~]/.test(password);
-    if (!strong) {
-      setError({ field: "password", text: "Check the password requirements." });
-      return;
-    }
-    if (password !== confirmation) {
-      setError({ field: "confirmation", text: "Passwords don’t match." });
+    const validationError = validateVerificationPassword(
+      password,
+      confirmation,
+    );
+    if (validationError) {
+      setError(validationError);
       return;
     }
     try {
@@ -151,11 +146,7 @@ export function useVerification(purpose: VerificationPurpose) {
       setStep("complete");
       if (purpose === "reset") session.forget();
     } catch (failure) {
-      if (
-        failure instanceof ApiError &&
-        failure.status === 422 &&
-        failure.code === "INVALID_PASSWORD"
-      ) {
+      if (canRetryVerificationStep("password", failure)) {
         setError({
           field: "password",
           text: "Choose another password.",
