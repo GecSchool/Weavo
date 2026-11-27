@@ -13,3 +13,9 @@ export type SessionState =
   "checking" | "signedIn" | "signedOut" | "sessionLost" | "unavailable";
 
 export type SessionTicket = { generation: number; accessToken: string };
+
+export type SessionAccess = {
+  ticket: () => SessionTicket | undefined;
+  renew: (previous: SessionTicket) => Promise<SessionTicket>;
+  rejectAccess: (previous: SessionTicket) => void;
+};
