@@ -24,6 +24,10 @@ export function isTransientReadError(error: unknown) {
   );
 }
 
+export function mayHaveApplied(error: unknown) {
+  return !isCanceledRequest(error) && !isRejectedRequest(error);
+}
+
 export function isHttpStatus(error: unknown, ...statuses: number[]) {
   return (
     error instanceof ApiError &&

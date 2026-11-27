@@ -3,7 +3,7 @@
 import {
   isCanceledRequest,
   isHttpStatus,
-  isRejectedRequest,
+  mayHaveApplied,
 } from "@/shared/model/apiFailure";
 import { apiKeyListOptions, projectApiKeysKey } from "./apiKeyQueries";
 import { useDataServices } from "./dataServices";
@@ -15,10 +15,6 @@ import { ApiError } from "@/shared/types/ApiError";
 import type { ProjectApiKey } from "../types/apiKeys";
 
 type RevocationResult = "revoked" | "listed" | "absent" | "unconfirmed";
-
-function mayHaveApplied(error: unknown) {
-  return !isCanceledRequest(error) && !isRejectedRequest(error);
-}
 
 function useProjectApiKeyList(projectId: string, enabled: boolean) {
   const { keys } = useDataServices();
