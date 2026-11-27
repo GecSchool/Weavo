@@ -1,9 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import {
-  isCanceledRequest,
-  isRejectedRequest,
-} from "@/shared/model/apiFailure";
+import { mayHaveApplied } from "@/shared/model/apiFailure";
 import { useAuthRuntime } from "./AuthProvider";
 
 export function useAccountWithdrawal() {
@@ -18,7 +15,7 @@ export function useAccountWithdrawal() {
       session.forget();
     },
     onError: (error) => {
-      if (!isCanceledRequest(error) && !isRejectedRequest(error)) {
+      if (mayHaveApplied(error)) {
         setState("uncertain");
         setConfirmOpen(false);
       }
