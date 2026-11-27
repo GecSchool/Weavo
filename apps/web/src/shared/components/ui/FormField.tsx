@@ -4,7 +4,7 @@ import { Label } from "./Label";
 import { hintStyle } from "./fieldStyles";
 
 const styles = {
-  field: "grid gap-2 font-ui",
+  field: "grid gap-form-field font-ui",
   error: "text-destructive-hover text-body-sm",
 };
 

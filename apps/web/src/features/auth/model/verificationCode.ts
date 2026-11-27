@@ -1,5 +1,9 @@
 export const verificationCodeLength = 6;
 
+export function getVerificationCodeSlot(index: number, length: number) {
+  return Math.max(0, Math.min(index, length, verificationCodeLength - 1));
+}
+
 function digitsOnly(value: string) {
   return value.replace(/\D/g, "").slice(0, verificationCodeLength);
 }

@@ -1,5 +1,6 @@
 import {
   editVerificationCode,
+  getVerificationCodeSlot,
   verificationCodeLength,
 } from "../model/verificationCode";
 import { useRef, useState } from "react";
@@ -24,11 +25,11 @@ export function VerificationCode({
 }: VerificationCodeProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [cursor, setCursor] = useState(value.length);
-  const lastIndex = verificationCodeLength - 1;
+  const activeSlot = getVerificationCodeSlot(cursor, value.length);
   const invalid = message?.kind === "field-error";
 
   function selectDigit(input: HTMLInputElement, index: number, length: number) {
-    const start = Math.max(0, Math.min(index, length, lastIndex));
+    const start = getVerificationCodeSlot(index, length);
     input.setSelectionRange(start, Math.min(start + 1, length));
     setCursor(start);
   }
@@ -56,15 +57,21 @@ export function VerificationCode({
     >
       {(field) => (
         <div className="group relative w-full min-w-0">
-          <div aria-hidden="true" className="grid grid-cols-6 gap-2">
+          <div
+            aria-hidden="true"
+            className="grid gap-2"
+            style={{
+              gridTemplateColumns: `repeat(${verificationCodeLength}, minmax(0, 1fr))`,
+            }}
+          >
             {Array.from({ length: verificationCodeLength }, (_, index) => (
               <span
                 key={index}
                 className={classes(
-                  "grid h-12 place-items-center rounded-md border border-solid text-body-sm sm:h-auth-code-cell",
+                  "grid aspect-square min-h-auth-code-cell-compact w-full place-items-center rounded-md border border-solid text-body-sm sm:min-h-auth-code-cell",
                   !disabled && !readOnly && "cursor-text",
                   invalid ? "border-destructive" : "border-input",
-                  index === Math.min(cursor, value.length, lastIndex) &&
+                  index === activeSlot &&
                     (invalid
                       ? "group-focus-within:ring-1 group-focus-within:ring-destructive"
                       : "group-focus-within:border-foreground group-focus-within:ring-1 group-focus-within:ring-foreground"),

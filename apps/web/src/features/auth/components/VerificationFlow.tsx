@@ -173,7 +173,7 @@ export function VerificationFlow({
         <Button
           type="submit"
           className={classes(
-            "mt-3",
+            "mt-auth-submit",
             pending && !codeBlocked && "disabled:[opacity:1]",
           )}
           disabled={pending || codeBlocked}

@@ -13,7 +13,11 @@ export function FormFieldFeedback({
   return (
     <div
       id={id}
-      className={lines === 2 ? "min-h-10" : "-mt-2 box-border min-h-6 py-0.5"}
+      className={
+        lines === 2
+          ? "min-h-form-feedback-two-lines"
+          : "-mt-form-field box-border min-h-form-feedback-line py-form-feedback-y"
+      }
     >
       {message && (
         <p
