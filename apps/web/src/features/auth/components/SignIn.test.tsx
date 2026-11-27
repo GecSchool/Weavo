@@ -33,7 +33,7 @@ vi.mock("@/shared/services/apiClients", async (importOriginal) => {
           };
           if (config.url === "/auth/v1/login") {
             const credentials = JSON.parse(String(config.data));
-            loginAttempts(credentials);
+            await loginAttempts(credentials);
             if (credentials.password === "good-password") {
               return {
                 ...response,
@@ -72,31 +72,47 @@ describe("SignInScreen", () => {
     ).toBeVisible();
     expect(loginAttempts).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText("Email address"), {
+    const email = screen.getByLabelText("Email address");
+    const password = screen.getByLabelText("Password");
+    const attempt = Promise.withResolvers<void>();
+    loginAttempts.mockReturnValueOnce(attempt.promise);
+    fireEvent.change(email, {
       target: { value: " user@example.test " },
     });
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(password, {
       target: { value: "wrong-password" },
     });
     fireEvent.click(submit);
+    expect(
+      await screen.findByRole("button", { name: "Signing in…" }),
+    ).toBeDisabled();
+    for (const input of [email, password]) {
+      expect(input).toBeEnabled();
+      expect(input).toHaveAttribute("readonly");
+    }
+    attempt.resolve();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Email or password is incorrect.",
     );
-    expect(screen.getByLabelText("Password")).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
-    expect(screen.getByLabelText("Email address")).toHaveValue(
-      "user@example.test",
-    );
+    expect(password).toHaveAttribute("aria-invalid", "true");
+    expect(password).not.toHaveAttribute("readonly");
+    expect(email).toHaveValue("user@example.test");
+    expect(submit).toBeEnabled();
 
-    fireEvent.change(screen.getByLabelText("Password"), {
+    fireEvent.change(password, {
       target: { value: "good-password" },
     });
+    loginAttempts.mockRejectedValueOnce(new Error("Unavailable"));
+    fireEvent.click(submit);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn’t sign you in. Try again.",
+    );
+    expect(password).not.toHaveAttribute("aria-invalid");
+
     fireEvent.click(submit);
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/projects/example/data"),
     );
-    expect(loginAttempts).toHaveBeenCalledTimes(2);
+    expect(loginAttempts).toHaveBeenCalledTimes(3);
   });
 });

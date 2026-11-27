@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { Button } from "@/shared/components/ui/Button";
+import { classes } from "@/shared/components/ui/classNames";
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
 import type { useSignInFlow } from "../model/useSignInFlow";
+
+const errorAnimation = "motion-safe:animate-fade-in";
 
 export function SignInForm({
   form,
@@ -10,20 +13,21 @@ export function SignInForm({
   form: ReturnType<typeof useSignInFlow>;
 }) {
   const { signIn, state, retrySession, submitDisabled } = form;
+  const submitting = signIn.pending || state === "signedIn";
   return (
     <form
-      className="grid gap-6"
+      className="grid"
       noValidate
       onSubmit={signIn.submit}
-      aria-busy={signIn.pending}
+      aria-busy={submitting}
     >
       {state === "sessionLost" && (
-        <p className="m-0 text-body-sm" role="status">
+        <p className="m-0 mb-6 text-body-sm" role="status">
           Your session ended. Sign in again.
         </p>
       )}
       {state === "unavailable" && (
-        <div className="grid gap-2">
+        <div className="mb-6 grid gap-2">
           <p className="m-0 text-body-sm" role="alert">
             We couldn’t restore your session.
           </p>
@@ -39,8 +43,13 @@ export function SignInForm({
       <FormField
         id="sign-in-email"
         label="Email address"
+        reserveErrorSpace
         error={
-          signIn.emailError && <span role="alert">{signIn.emailError}</span>
+          signIn.emailError && (
+            <span role="alert" className={errorAnimation}>
+              {signIn.emailError}
+            </span>
+          )
         }
       >
         {(field) => (
@@ -51,7 +60,7 @@ export function SignInForm({
             autoComplete="username"
             placeholder="you@example.com"
             value={signIn.email}
-            disabled={signIn.pending}
+            readOnly={submitting}
             onChange={(event) => signIn.changeEmail(event.target.value)}
           />
         )}
@@ -59,9 +68,20 @@ export function SignInForm({
       <FormField
         id="sign-in-password"
         label="Password"
+        labelAction={
+          <Link
+            className="-my-0.5 ml-auto rounded-sm py-0.5 text-label-sm text-foreground underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+            href="/reset-password"
+          >
+            Forgot password?
+          </Link>
+        }
+        reserveErrorSpace={!signIn.requestError}
         error={
           signIn.passwordError && (
-            <span role="alert">{signIn.passwordError}</span>
+            <span role="alert" className={errorAnimation}>
+              {signIn.passwordError}
+            </span>
           )
         }
       >
@@ -73,24 +93,28 @@ export function SignInForm({
             autoComplete="current-password"
             placeholder="Enter your password"
             value={signIn.password}
-            disabled={signIn.pending}
+            readOnly={submitting}
             onChange={(event) => signIn.changePassword(event.target.value)}
           />
         )}
       </FormField>
-      <Link
-        className="w-fit text-label-sm text-foreground no-underline hover:underline"
-        href="/reset-password"
-      >
-        Forgot password?
-      </Link>
       {signIn.requestError && (
-        <p role="alert" className="m-0 text-body-sm text-destructive">
+        <p
+          role="alert"
+          className={classes(
+            "m-0 box-border min-h-6 py-0.5 text-body-sm wrap-anywhere text-destructive",
+            errorAnimation,
+          )}
+        >
           {signIn.requestError}
         </p>
       )}
-      <Button type="submit" disabled={submitDisabled}>
-        {signIn.pending ? "Signing in…" : "Sign in"}
+      <Button
+        type="submit"
+        disabled={submitDisabled}
+        className={classes("mt-3", submitting && "disabled:[opacity:1]")}
+      >
+        {submitting ? "Signing in…" : "Sign in"}
       </Button>
     </form>
   );
