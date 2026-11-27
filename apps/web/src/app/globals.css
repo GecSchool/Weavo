@@ -49,6 +49,13 @@
   --color-showcase-shadow: #222a3508;
   /* Figma spacing/1, /2, /3, /4, /6 and /8. */
   --spacing: 4px;
+  --spacing-form-field: calc(var(--spacing) * 2);
+  --spacing-form-feedback-y: calc(var(--spacing) / 2);
+  --spacing-form-feedback-line: calc(
+    var(--leading-body-sm) + 2 * var(--spacing-form-feedback-y)
+  );
+  --spacing-form-feedback-two-lines: calc(2 * var(--leading-body-sm));
+  --spacing-auth-submit: calc(var(--spacing) * 3);
   --spacing-brand: 9px;
   /* Figma: Weavo / Template / Authentication shell (25:83). */
   --spacing-auth-brand: 7.65px;
@@ -270,6 +277,11 @@
   --color-border: var(--ui-border);
   --color-input: var(--ui-input);
   --color-ring: var(--ui-ring);
+}
+
+@utility control-focus {
+  outline: var(--border-width-ui) solid var(--ui-ring);
+  outline-offset: 0;
 }
 
 :root {

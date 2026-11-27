@@ -65,7 +65,7 @@ export function SignInForm({
         label="Password"
         labelAction={
           <Link
-            className="-my-0.5 ml-auto rounded-sm py-0.5 text-label-sm text-foreground underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+            className="-my-0.5 ml-auto rounded-sm py-0.5 text-label-sm text-foreground underline underline-offset-4 hover:decoration-2 focus-visible:[outline:var(--border-width-emphasis)_solid_var(--ui-foreground)] focus-visible:outline-offset-2"
             href="/reset-password"
           >
             Forgot password?
@@ -95,7 +95,10 @@ export function SignInForm({
       <Button
         type="submit"
         disabled={submitDisabled}
-        className={classes("mt-3", submitting && "disabled:[opacity:1]")}
+        className={classes(
+          "mt-auth-submit",
+          submitting && "disabled:[opacity:1]",
+        )}
       >
         {submitting ? "Signing in…" : "Sign in"}
       </Button>
