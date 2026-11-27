@@ -164,6 +164,7 @@
   --animate-pulse: pulse var(--duration-ui-skeleton)
     cubic-bezier(0.4, 0, 0.6, 1) infinite;
   --animate-fade-in: fade-in var(--duration-ui-fast) ease-out both;
+  --animate-content-enter: content-enter var(--duration-ui-fast) ease-out;
 
   @keyframes fade-in {
     from {
@@ -171,6 +172,17 @@
     }
     to {
       opacity: 1;
+    }
+  }
+
+  @keyframes content-enter {
+    from {
+      opacity: 0;
+      transform: translateY(var(--spacing));
+    }
+    to {
+      opacity: 1;
+      transform: none;
     }
   }
 

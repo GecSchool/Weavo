@@ -76,7 +76,12 @@ export function VerificationFlow({
   const copy = content[purpose][step];
   if (step === "complete") {
     return (
-      <AuthShell title={copy.title} description={copy.description} centered>
+      <AuthShell
+        title={copy.title}
+        description={copy.description}
+        motionKey={step}
+        centered
+      >
         <Link
           href="/login"
           className={buttonClasses({ className: "w-full no-underline" })}
@@ -98,6 +103,7 @@ export function VerificationFlow({
 
   return (
     <AuthShell
+      motionKey={step === "email" ? undefined : step}
       title={invalidResetCode ? "Check your code" : copy.title}
       description={
         codeBlocked ? "Request a new code to continue." : copy.description
