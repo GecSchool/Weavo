@@ -103,7 +103,7 @@ export function VerificationFlow({
 
   return (
     <AuthShell
-      motionKey={step === "email" ? undefined : step}
+      motionKey={step}
       title={invalidResetCode ? "Check your code" : copy.title}
       description={
         codeBlocked ? "Request a new code to continue." : copy.description
