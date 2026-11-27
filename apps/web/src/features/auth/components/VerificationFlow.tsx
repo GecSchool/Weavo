@@ -6,6 +6,7 @@ import { VerificationEmailFields } from "./VerificationEmailFields";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button, buttonClasses } from "@/shared/components/ui/Button";
+import { classes } from "@/shared/components/ui/classNames";
 import { Icon } from "@/shared/components/ui/Icon";
 import { useVerification } from "../model/useVerification";
 import type { VerificationPurpose } from "../types/account";
@@ -94,9 +95,7 @@ export function VerificationFlow({
     <AuthShell
       title={invalidResetCode ? "Check your code" : copy.title}
       description={
-        codeBlocked
-          ? "Request a new verification code to continue."
-          : copy.description
+        codeBlocked ? "Request a new code to continue." : copy.description
       }
       beforeHeading={
         <>
@@ -104,7 +103,7 @@ export function VerificationFlow({
             <Button
               variant="ghost"
               size="sm"
-              className="absolute -top-auth-back left-0"
+              className="absolute -top-auth-back left-0 disabled:[opacity:1]"
               disabled={pending}
               onClick={form.back}
             >
@@ -118,7 +117,7 @@ export function VerificationFlow({
       footer={children}
     >
       <form
-        className="grid gap-6"
+        className="grid"
         noValidate
         aria-busy={pending}
         onSubmit={form.submit}
@@ -128,12 +127,14 @@ export function VerificationFlow({
         {step === "password" && (
           <VerificationPasswordFields form={form} reset={reset} />
         )}
-        {error && !error.field && (
-          <p className="m-0 text-body-sm text-destructive" role="alert">
-            {error.text}
-          </p>
-        )}
-        <Button type="submit" disabled={pending || codeBlocked}>
+        <Button
+          type="submit"
+          className={classes(
+            "mt-3",
+            pending && !codeBlocked && "disabled:[opacity:1]",
+          )}
+          disabled={pending || codeBlocked}
+        >
           {pending ? "Please wait…" : action}
         </Button>
       </form>

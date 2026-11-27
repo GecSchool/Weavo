@@ -1,6 +1,7 @@
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
 import { useVerification } from "../model/useVerification";
+import { VerificationFeedback } from "./VerificationFeedback";
 export function VerificationEmailFields({
   form,
 }: {
@@ -11,14 +12,27 @@ export function VerificationEmailFields({
     <FormField
       id="verification-email"
       label="Email address"
-      error={error?.field === "email" && <span role="alert">{error.text}</span>}
+      reserveErrorSpace={!error || error.field === "email"}
+      error={
+        error?.field === "email" && (
+          <VerificationFeedback text={error.text} error />
+        )
+      }
+      hint={
+        error &&
+        !error.field && (
+          <div className="-mt-2 py-0.5">
+            <VerificationFeedback text={error.text} error />
+          </div>
+        )
+      }
     >
       {(field) => (
         <Input
           {...field}
           type="email"
           required
-          disabled={pending}
+          readOnly={pending}
           autoComplete="email"
           placeholder="you@example.com"
           value={values.email}

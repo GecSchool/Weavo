@@ -8,28 +8,24 @@ export function VerificationCodeFields({
 }) {
   const { pending, setField, values, error, mustResend, resend, notice } = form;
   return (
-    <div className="grid justify-items-start gap-3">
-      <div className="w-full">
-        <VerificationCode
-          value={values.code}
-          onChange={(code) => setField("code", code)}
-          disabled={pending || mustResend}
-          error={error?.field === "code" ? error.text : undefined}
-        />
-      </div>
+    <div className="grid gap-2">
+      <VerificationCode
+        value={values.code}
+        onChange={(code) => setField("code", code)}
+        disabled={mustResend}
+        readOnly={pending}
+        error={error?.field === "code" ? error.text : undefined}
+        requestError={error && !error.field ? error.text : undefined}
+        notice={notice}
+      />
       <Button
         variant="link"
-        className="h-auto px-0"
+        className="h-auto justify-self-start px-0 disabled:[opacity:1]"
         disabled={pending}
         onClick={() => void resend()}
       >
         Resend code
       </Button>
-      {notice && (
-        <p className="m-0 text-body-xs text-muted-foreground" role="status">
-          {notice}
-        </p>
-      )}
     </div>
   );
 }

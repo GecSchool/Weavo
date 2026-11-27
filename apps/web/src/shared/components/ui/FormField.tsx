@@ -5,6 +5,8 @@ import { hintStyle } from "./fieldStyles";
 const styles = {
   field: "grid gap-2 font-ui",
   error: "text-destructive-hover text-body-sm",
+  // Offset the field's grid gap so the slot fits within the form's spacing.
+  reservedError: "-mt-2 box-border min-h-6 py-0.5 wrap-anywhere",
 };
 
 type FormFieldProps = {
@@ -13,6 +15,7 @@ type FormFieldProps = {
   labelClassName?: string;
   hint?: ReactNode;
   error?: ReactNode;
+  reserveErrorSpace?: boolean;
   required?: boolean;
   children: (props: {
     id: string;
@@ -28,6 +31,7 @@ export function FormField({
   labelClassName,
   hint,
   error,
+  reserveErrorSpace,
   required,
   children,
 }: FormFieldProps) {
@@ -51,8 +55,15 @@ export function FormField({
           {hint}
         </div>
       )}
-      {error && (
-        <div id={errorId} className={styles.error}>
+      {(error || reserveErrorSpace) && (
+        <div
+          id={errorId}
+          className={
+            reserveErrorSpace
+              ? `${styles.error} ${styles.reservedError}`
+              : styles.error
+          }
+        >
           {error}
         </div>
       )}

@@ -53,11 +53,12 @@ export function useVerification(purpose: VerificationPurpose) {
           : "Verification code requested. Check your inbox.",
       );
     } catch {
+      if (step === "code") requireNewCode();
       setError({
         text:
           step === "code"
-            ? "We couldn’t confirm the resend. Request a fresh code before continuing."
-            : "We couldn’t request a verification code. Try again.",
+            ? "We couldn’t confirm the resend. Request a fresh code."
+            : "Couldn’t send the code. Try again.",
       });
     } finally {
       send.reset();
@@ -120,7 +121,7 @@ export function useVerification(purpose: VerificationPurpose) {
       } else {
         requireNewCode();
         setError({
-          text: "Verification could not be confirmed. Request a new code before trying again.",
+          text: "Verification could not be confirmed. Request a new code.",
         });
       }
     } finally {
@@ -136,7 +137,7 @@ export function useVerification(purpose: VerificationPurpose) {
       /[0-9]/.test(password) &&
       /[!-/:-@\[-`{-~]/.test(password);
     if (!strong) {
-      setError({ field: "password", text: passwordRule });
+      setError({ field: "password", text: "Check the password requirements." });
       return;
     }
     if (password !== confirmation) {
@@ -157,15 +158,15 @@ export function useVerification(purpose: VerificationPurpose) {
       ) {
         setError({
           field: "password",
-          text: "Choose another password that meets the requirements.",
+          text: "Choose another password.",
         });
       } else {
         requireNewCode();
         setError({
           text:
             purpose === "signup"
-              ? "We couldn’t confirm account creation. Sign in if your account is ready, or request a new code."
-              : "We couldn’t confirm the password update. Request a new code before trying again.",
+              ? "We couldn’t confirm account creation. Sign in or request a new code."
+              : "We couldn’t confirm the password update. Request a new code.",
         });
       }
     } finally {
@@ -205,11 +206,7 @@ export function useVerification(purpose: VerificationPurpose) {
         setStep("email");
       }
     },
-    resend: () =>
-      attempt(async () => {
-        requireNewCode();
-        await sendCode(values.email);
-      }),
+    resend: () => attempt(() => sendCode(values.email)),
     submit,
   };
 }

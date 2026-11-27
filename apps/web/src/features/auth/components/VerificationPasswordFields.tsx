@@ -1,6 +1,7 @@
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
 import { passwordRule, useVerification } from "../model/useVerification";
+import { VerificationFeedback } from "./VerificationFeedback";
 export function VerificationPasswordFields({
   form,
   reset,
@@ -15,8 +16,11 @@ export function VerificationPasswordFields({
         id="verification-password"
         label={reset ? "New password" : "Password"}
         hint={passwordRule}
+        reserveErrorSpace
         error={
-          error?.field === "password" && <span role="alert">{error.text}</span>
+          error?.field === "password" && (
+            <VerificationFeedback text={error.text} error />
+          )
         }
       >
         {(field) => (
@@ -24,7 +28,7 @@ export function VerificationPasswordFields({
             {...field}
             type="password"
             required
-            disabled={pending}
+            readOnly={pending}
             autoComplete="new-password"
             placeholder={reset ? "Enter a new password" : "Create a password"}
             value={values.password}
@@ -35,9 +39,10 @@ export function VerificationPasswordFields({
       <FormField
         id="verification-confirmation"
         label={reset ? "Confirm new password" : "Confirm password"}
+        reserveErrorSpace
         error={
           error?.field === "confirmation" && (
-            <span role="alert">{error.text}</span>
+            <VerificationFeedback text={error.text} error />
           )
         }
       >
@@ -46,7 +51,7 @@ export function VerificationPasswordFields({
             {...field}
             type="password"
             required
-            disabled={pending}
+            readOnly={pending}
             autoComplete="new-password"
             placeholder={
               reset ? "Re-enter your new password" : "Re-enter your password"

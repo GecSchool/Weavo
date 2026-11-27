@@ -34,16 +34,9 @@ describe("email verification", () => {
 
   it("replaces an expired signup code before sending the password and proof", async () => {
     sendCode.mockResolvedValue(undefined);
+    const verification = Promise.withResolvers<string>();
     confirmCode
-      .mockRejectedValueOnce(
-        new ApiError({
-          kind: "http",
-          status: 410,
-          code: "CODE_EXPIRED",
-          message: "Code expired",
-          retryable: false,
-        }),
-      )
+      .mockReturnValueOnce(verification.promise)
       .mockResolvedValue("signup-proof");
     submitPassword.mockResolvedValue(undefined);
     render(
@@ -60,7 +53,46 @@ describe("email verification", () => {
     click("Send verification code");
     await screen.findByText("Check your inbox");
     fill("Verification code", "001233");
+    const code = screen.getByLabelText<HTMLInputElement>("Verification code");
+    fireEvent.click(screen.getByText("2", { exact: true }));
+    expect(code).toHaveFocus();
+    expect(code.selectionStart).toBe(3);
+    expect(code.selectionEnd).toBe(4);
+    fireEvent.input(code, {
+      inputType: "deleteContentBackward",
+      target: { value: "00133", selectionStart: 3, selectionEnd: 3 },
+    });
+    expect(code).toHaveValue("001 33");
+    fireEvent.input(code, {
+      inputType: "deleteContentBackward",
+      target: { value: "00133", selectionStart: 3, selectionEnd: 3 },
+    });
+    expect(code).toHaveValue("001 33");
+    expect(code.selectionStart).toBe(2);
+    expect(code.selectionEnd).toBe(3);
     click("Verify email");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter the 6-digit code.",
+    );
+    expect(confirmCode).not.toHaveBeenCalled();
+
+    fill("Verification code", "001233");
+    click("Verify email");
+    expect(
+      await screen.findByRole("button", { name: "Please wait…" }),
+    ).toBeDisabled();
+    expect(code).toBeEnabled();
+    expect(code).toHaveAttribute("readonly");
+    expect(code).toHaveValue("001233");
+    verification.reject(
+      new ApiError({
+        kind: "http",
+        status: 410,
+        code: "CODE_EXPIRED",
+        message: "Code expired",
+        retryable: false,
+      }),
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /request a new code/i,
     );
@@ -70,7 +102,10 @@ describe("email verification", () => {
       expect(screen.getByLabelText("Verification code")).toHaveValue(""),
     );
     expect(sendCode).toHaveBeenCalledTimes(2);
-    fill("Verification code", "001234");
+    fireEvent.paste(code, {
+      clipboardData: { getData: () => "001 234" },
+    });
+    expect(code).toHaveValue("001234");
     click("Verify email");
     await screen.findByText("Set your password");
     expect(confirmCode).toHaveBeenLastCalledWith("signup", {

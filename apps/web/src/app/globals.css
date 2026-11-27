@@ -155,6 +155,16 @@
   --animate-spin: spin var(--duration-ui-spinner) linear infinite;
   --animate-pulse: pulse var(--duration-ui-skeleton)
     cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-fade-in: fade-in var(--duration-ui-fast) ease-out both;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
   --breakpoint-showcase: 700px;
   --shadow-ui-control: 0 1px 3px var(--color-black-13);
   --shadow-ui-input: 0 1px 3px var(--color-black-6);
