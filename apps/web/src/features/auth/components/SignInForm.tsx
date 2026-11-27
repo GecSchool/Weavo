@@ -5,8 +5,6 @@ import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
 import type { useSignInFlow } from "../model/useSignInFlow";
 
-const errorAnimation = "motion-safe:animate-fade-in";
-
 export function SignInForm({
   form,
 }: {
@@ -43,14 +41,11 @@ export function SignInForm({
       <FormField
         id="sign-in-email"
         label="Email address"
-        reserveErrorSpace
-        error={
-          signIn.emailError && (
-            <span role="alert" className={errorAnimation}>
-              {signIn.emailError}
-            </span>
-          )
-        }
+        feedback={{
+          message: signIn.emailError
+            ? { kind: "field-error", text: signIn.emailError }
+            : undefined,
+        }}
       >
         {(field) => (
           <Input
@@ -76,14 +71,13 @@ export function SignInForm({
             Forgot password?
           </Link>
         }
-        reserveErrorSpace={!signIn.requestError}
-        error={
-          signIn.passwordError && (
-            <span role="alert" className={errorAnimation}>
-              {signIn.passwordError}
-            </span>
-          )
-        }
+        feedback={{
+          message: signIn.passwordError
+            ? { kind: "field-error", text: signIn.passwordError }
+            : signIn.requestError
+              ? { kind: "form-error", text: signIn.requestError }
+              : undefined,
+        }}
       >
         {(field) => (
           <Input
@@ -98,17 +92,6 @@ export function SignInForm({
           />
         )}
       </FormField>
-      {signIn.requestError && (
-        <p
-          role="alert"
-          className={classes(
-            "m-0 box-border min-h-6 py-0.5 text-body-sm wrap-anywhere text-destructive",
-            errorAnimation,
-          )}
-        >
-          {signIn.requestError}
-        </p>
-      )}
       <Button
         type="submit"
         disabled={submitDisabled}
