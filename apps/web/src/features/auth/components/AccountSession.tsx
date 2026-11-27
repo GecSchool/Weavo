@@ -1,12 +1,12 @@
 "use client";
 
 import { Button } from "@/shared/components/ui/Button";
-import { useAccountSettingsContext } from "../model/accountSettingsContext";
+import { useAccountSessionSettings } from "../model/accountSettingsContext";
 import { sectionTitle } from "@/shared/components/workspaceStyles";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountSession() {
-  const account = useAccountSettingsContext("session");
+  const account = useAccountSessionSettings();
 
   return (
     <section

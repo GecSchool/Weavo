@@ -1,11 +1,11 @@
 "use client";
 
 import { Button } from "@/shared/components/ui/Button";
-import { useAccountSettingsContext } from "../model/accountSettingsContext";
+import { useAccountWithdrawalSettings } from "../model/accountSettingsContext";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountDeletionVerification() {
-  const account = useAccountSettingsContext("deletion");
+  const account = useAccountWithdrawalSettings();
 
   return (
     <div className="grid justify-items-start gap-4">

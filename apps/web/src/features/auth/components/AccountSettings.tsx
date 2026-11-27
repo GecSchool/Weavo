@@ -6,7 +6,11 @@ import { WorkspaceShell } from "@/shared/components/WorkspaceShell";
 import { useAccountSettings } from "../model/useAccountSettings";
 import { RequireSession } from "./RequireSession";
 import type { ReactNode } from "react";
-import { AccountSettingsContext } from "../model/accountSettingsContext";
+import {
+  AccountProfileProvider,
+  AccountSessionProvider,
+  AccountWithdrawalProvider,
+} from "../model/accountSettingsContext";
 import { AccountDeletionReceipt } from "./AccountDeletionReceipt";
 import { AccountDeletionVerification } from "./AccountDeletionVerification";
 export function AccountSettings({ children }: { children: ReactNode }) {
@@ -46,13 +50,17 @@ export function AccountSettings({ children }: { children: ReactNode }) {
           )
         }
       >
-        <AccountSettingsContext.Provider value={account}>
+        <AccountWithdrawalProvider value={account.deletion}>
           {account.withdrawal === "uncertain" ? (
             <AccountDeletionVerification />
           ) : (
-            <div className="grid gap-8">{children}</div>
+            <AccountProfileProvider value={account.profile}>
+              <AccountSessionProvider value={account.session}>
+                <div className="grid gap-8">{children}</div>
+              </AccountSessionProvider>
+            </AccountProfileProvider>
           )}
-        </AccountSettingsContext.Provider>
+        </AccountWithdrawalProvider>
       </WorkspaceShell>
     </RequireSession>
   );

@@ -1,15 +1,19 @@
-import { createContext, useContext } from "react";
+import { createServiceContext } from "@/shared/model/createServiceContext";
 import type { useAccountSettings } from "./useAccountSettings";
 
-export const AccountSettingsContext = createContext<ReturnType<
-  typeof useAccountSettings
-> | null>(null);
+type AccountSettings = ReturnType<typeof useAccountSettings>;
 
-type Section = "profile" | "session" | "deletion";
+export const {
+  Provider: AccountProfileProvider,
+  useService: useAccountProfileSettings,
+} = createServiceContext<AccountSettings["profile"]>("Account profile");
 
-export function useAccountSettingsContext<Key extends Section>(section: Key) {
-  const account = useContext(AccountSettingsContext);
-  if (!account)
-    throw new Error("An account settings section requires AccountSettings.");
-  return account[section];
-}
+export const {
+  Provider: AccountSessionProvider,
+  useService: useAccountSessionSettings,
+} = createServiceContext<AccountSettings["session"]>("Account session");
+
+export const {
+  Provider: AccountWithdrawalProvider,
+  useService: useAccountWithdrawalSettings,
+} = createServiceContext<AccountSettings["deletion"]>("Account withdrawal");

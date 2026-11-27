@@ -5,12 +5,12 @@ import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { Button } from "@/shared/components/ui/Button";
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
-import { useAccountSettingsContext } from "../model/accountSettingsContext";
+import { useAccountProfileSettings } from "../model/accountSettingsContext";
 import { sectionTitle } from "@/shared/components/workspaceStyles";
 const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
 
 export function AccountProfile() {
-  const account = useAccountSettingsContext("profile");
+  const account = useAccountProfileSettings();
 
   return (
     <>
