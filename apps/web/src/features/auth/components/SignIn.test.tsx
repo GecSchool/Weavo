@@ -3,13 +3,18 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AppProviders } from "@/app/AppProviders";
 import LoginPage from "@/app/login/page";
+import { RequireSession } from "./RequireSession";
 
-const { replace, loginAttempts } = vi.hoisted(() => ({
+const { replace, loginAttempts, route } = vi.hoisted(() => ({
   replace: vi.fn(),
   loginAttempts: vi.fn(),
+  route: { pathname: "/login" },
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("next/navigation", () => {
+  const router = { replace };
+  return { useRouter: () => router, usePathname: () => route.pathname };
+});
 
 vi.mock("@/shared/services/apiClients", async (importOriginal) => {
   const actual =
@@ -63,7 +68,7 @@ const login = await LoginPage({
 
 describe("SignInScreen", () => {
   it("validates input, displays invalid credentials, and returns to the protected destination", async () => {
-    render(<AppProviders>{login}</AppProviders>);
+    const view = render(<AppProviders>{login}</AppProviders>);
     const submit = screen.getByRole("button", { name: "Sign in" });
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.click(submit);
@@ -114,5 +119,26 @@ describe("SignInScreen", () => {
       expect(replace).toHaveBeenCalledWith("/projects/example/data"),
     );
     expect(loginAttempts).toHaveBeenCalledTimes(3);
+
+    route.pathname = "/projects/example/data";
+    view.rerender(
+      <AppProviders>
+        <RequireSession>
+          <main>Protected content</main>
+        </RequireSession>
+      </AppProviders>,
+    );
+    const main = await screen.findByRole("main");
+    const animationClass = "motion-safe:animate-sign-in-destination";
+    expect(main.parentElement).toHaveClass(animationClass);
+    // React uses the prefixed event in jsdom because AnimationEvent is missing.
+    const animationEnd = Object.assign(
+      new Event("webkitAnimationEnd", { bubbles: true }),
+      { animationName: "content-enter" },
+    );
+    fireEvent(main, animationEnd);
+    await waitFor(() =>
+      expect(main.parentElement).not.toHaveClass(animationClass),
+    );
   });
 });

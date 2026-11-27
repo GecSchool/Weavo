@@ -38,6 +38,7 @@ export function useSignIn() {
     requestError:
       login.isError && !incorrect ? "We couldn’t sign you in. Try again." : "",
     pending: login.isPending,
+    succeeded: login.isSuccess,
     changeEmail(value: string) {
       setEmail(value);
       setEmailError("");

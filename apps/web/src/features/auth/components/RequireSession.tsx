@@ -5,12 +5,15 @@ import { useEffect, type ReactNode } from "react";
 import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
 import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { Button } from "@/shared/components/ui/Button";
+import { classes } from "@/shared/components/ui/classNames";
 import { useSessionState, useAuthRuntime } from "../model/AuthProvider";
+import { useSignInMotion } from "../model/signInMotion";
 
 export function RequireSession({ children }: { children: ReactNode }) {
   const state = useSessionState();
   const { session } = useAuthRuntime();
   const router = useRouter();
+  const motion = useSignInMotion();
 
   useEffect(() => {
     if (state === "signedOut" || state === "sessionLost") {
@@ -21,7 +24,25 @@ export function RequireSession({ children }: { children: ReactNode }) {
   }, [router, state]);
 
   if (state === "signedIn") {
-    return children;
+    return (
+      <div
+        className={classes(
+          "contents",
+          motion?.active && "motion-safe:animate-sign-in-destination",
+        )}
+        onAnimationEnd={(event) => {
+          if (
+            event.animationName === "content-enter" &&
+            event.target instanceof HTMLElement &&
+            event.target.tagName === "MAIN"
+          ) {
+            motion?.setDestination(null);
+          }
+        }}
+      >
+        {children}
+      </div>
+    );
   }
   if (state === "unavailable") {
     return (
