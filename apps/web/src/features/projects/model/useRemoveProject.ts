@@ -1,9 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import {
-  isCanceledRequest,
-  isRejectedRequest,
-} from "@/shared/model/apiFailure";
+import { isCanceledRequest, mayHaveApplied } from "@/shared/model/apiFailure";
 import type { ProjectDetails, ProjectListItem } from "../types/projectApi";
 import {
   projectDetailKey,
@@ -29,7 +26,7 @@ export function useRemoveProject(projectId: string) {
           await service.remove(projectId);
           return { kind: "accepted" };
         } catch (error) {
-          if (isCanceledRequest(error) || isRejectedRequest(error)) throw error;
+          if (!mayHaveApplied(error)) throw error;
         }
       }
       try {
