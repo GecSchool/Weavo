@@ -108,6 +108,9 @@ public final class ContractValidator {
               member(project, "collection_mode", itemPath, false),
               itemPath + ".collection_mode",
               Set.of("FULL", "INCREMENTAL"));
+      if (executionReason.equals("REVISION") && !mode.equals("FULL")) {
+        invalid(itemPath + ".collection_mode");
+      }
       hasFullCollection |= mode.equals("FULL");
       JsonNode projectSchema = member(project, "schema", itemPath, false);
       schema(projectSchema, itemPath + ".schema", false);

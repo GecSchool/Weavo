@@ -49,6 +49,31 @@
       "if": {
         "properties": {
           "execution_reason": {
+            "const": "REVISION"
+          }
+        },
+        "required": [
+          "execution_reason"
+        ]
+      },
+      "then": {
+        "properties": {
+          "projects": {
+            "items": {
+              "properties": {
+                "collection_mode": {
+                  "const": "FULL"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_reason": {
             "not": {
               "const": "SCHEDULED"
             }

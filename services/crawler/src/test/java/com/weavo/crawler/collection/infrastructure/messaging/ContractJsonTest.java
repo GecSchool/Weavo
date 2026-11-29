@@ -273,7 +273,6 @@ class ContractJsonTest {
     "MANUAL, FULL, 300",
     "SCHEDULED, INCREMENTAL, 300",
     "MANUAL, INCREMENTAL, 60",
-    "REVISION, INCREMENTAL, 60",
     "RECOVERY, INCREMENTAL, 60"
   })
   void collectionBudgetDependsOnExecutionReasonAndMode(String reason, String mode, int limit)
@@ -295,6 +294,18 @@ class ContractJsonTest {
     assertThatThrownBy(() -> processor.read(json.writeValueAsString(command)))
         .isInstanceOf(ContractViolationException.class)
         .hasMessageContaining("max_duration_seconds");
+  }
+
+  @Test
+  void rejectsARevisionRequestWithAnIncrementalTarget() throws IOException {
+    ObjectNode command = (ObjectNode) json.readTree(fixture("collection.execute"));
+    var payload = (ObjectNode) command.get("payload");
+    payload.put("execution_reason", "REVISION");
+    payload.put("max_duration_seconds", 60);
+
+    assertThatThrownBy(() -> contract.readCommand(json.writeValueAsString(command)))
+        .isInstanceOf(ContractViolationException.class)
+        .hasMessageContaining("projects[0].collection_mode");
   }
 
   @Test

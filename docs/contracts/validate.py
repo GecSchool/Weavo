@@ -198,7 +198,11 @@ def main():
     expect_rejected(collect, case, "SCHEDULED INCREMENTAL exceeds 300 seconds")
     case["max_duration_seconds"] = 60
     validate_instance(collect, case, "SCHEDULED INCREMENTAL accepts previous 60-second budget")
-    for reason in ("INITIAL", "MANUAL", "REVISION", "RECOVERY"):
+    case = copy.deepcopy(source_collect)
+    case["execution_reason"] = "REVISION"
+    case["max_duration_seconds"] = 60
+    expect_rejected(collect, case, "REVISION cannot be incremental")
+    for reason in ("INITIAL", "MANUAL", "RECOVERY"):
         case = copy.deepcopy(source_collect)
         case["execution_reason"] = reason
         case["max_duration_seconds"] = 60
