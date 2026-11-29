@@ -3,6 +3,9 @@ package com.weavo.analysis.job.infrastructure.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
+import com.weavo.worker.infrastructure.messaging.ContractViolationException;
+import com.weavo.worker.infrastructure.messaging.EventEnvelope;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
