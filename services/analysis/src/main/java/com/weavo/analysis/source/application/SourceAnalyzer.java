@@ -175,6 +175,11 @@ public final class SourceAnalyzer {
       if (error.kind() == SiteAccessException.Kind.CANCELLED) {
         throw new CancellationException("Final verification was cancelled");
       }
+      if (error.kind() == SiteAccessException.Kind.ACCESS_BLOCKED
+          || error.kind() == SiteAccessException.Kind.ROBOTS_DENIED
+          || error.kind() == SiteAccessException.Kind.INVALID_URL) {
+        throw error;
+      }
       return false;
     } catch (InvalidCandidate | IllegalArgumentException failure) {
       return false;

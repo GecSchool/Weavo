@@ -399,6 +399,49 @@ class SourceAnalysisBrowserSmokeTest {
     }
   }
 
+  @Test
+  void rejectsTheCandidateWhenHttpProbeReceives403() throws Exception {
+    try (var site = new TestSite(false)) {
+      var httpDenials = new AtomicInteger();
+      site.server.createContext(
+          "/probe-403",
+          exchange -> {
+            try (exchange) {
+              String accept = exchange.getRequestHeaders().getFirst("Accept");
+              if ("text/html,application/xhtml+xml;q=0.9,*/*;q=0.8".equals(accept)) {
+                httpDenials.incrementAndGet();
+                exchange.sendResponseHeaders(403, -1);
+                return;
+              }
+              exchange.getResponseHeaders().set("Content-Type", "text/html;charset=utf-8");
+              byte[] html =
+                  ("<main>"
+                          + TestSite.item(1)
+                          + TestSite.item(2)
+                          + TestSite.item(3)
+                          + "<a class=next href=/next>Next</a></main>")
+                      .getBytes(StandardCharsets.UTF_8);
+              exchange.sendResponseHeaders(200, html.length);
+              exchange.getResponseBody().write(html);
+            }
+          });
+      var analyzer =
+          analyzer(
+              site,
+              (input, budget) -> {
+                throw new AssertionError("Use approved candidate");
+              });
+      var verified =
+          analyzer.verify(
+              candidate(site.url("/probe-403"), "h2", null, "a.next"),
+              budget(Duration.ofSeconds(15)));
+      assertThat(httpDenials.get()).isEqualTo(1);
+      assertThat(verified.failure().stage()).isEqualTo("ACCESS");
+      assertThat(verified.failure().reason()).isEqualTo("ACCESS_BLOCKED");
+      assertThat(verified.navigation()).isNull();
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void finalVerificationUsesHttpOnlyForEquivalentLists(boolean browserOnly) throws Exception {
