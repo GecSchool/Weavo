@@ -95,6 +95,8 @@ def main():
         "project-data.deleted": ("16.4", 1),
     }
     variants = {
+        "collection-completed-null-skips": ("7.3", 1, "collection.completed"),
+        "collection-empty-extraction-null-skips": ("16.3", 2, "job.issue.detected"),
         "scheduler-template": ("7.1", 0, "scheduler-template"),
         "analysis-failed": ("16.2", 0, "analysis.completed"),
         "ingestion-failed": ("16.2", 1, "ingestion.completed"),
@@ -139,6 +141,11 @@ def main():
         if example != source_examples(source, section)[index]:
             raise AssertionError(f"Original source example changed: {name}")
         validate_instance(SCHEMAS / "messages" / f"{schema_name}.schema.json", example, name)
+
+    completion = SCHEMAS / "messages/collection.completed.schema.json"
+    skipped = read(ROOT / "examples/messages/collection-completed-null-skips.json")
+    skipped["project_results"][0]["null_skipped_record_count"] = 0
+    expect_rejected(completion, skipped, "omitted-only zero null skip count")
 
     analysis = SCHEMAS / "messages/analysis.execute.schema.json"
     source_analysis = read(ROOT / "examples/messages/analysis.execute.json")
