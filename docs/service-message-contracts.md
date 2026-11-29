@@ -1560,7 +1560,7 @@ Control은 반복 수집과 같이 Data 측 공개 스키마를 조회해 현재
 | 1b | Ingestion → Control | SQS 결과 | SNAPSHOT_READ_FAILED 등 DB에 결과를 기록할 수 있는 오류 | 유효한 스냅샷이 있는지 확인 |
 | 1c | Ingestion / Control | 요청 재전달·DLQ·기한 점검 | DB 접속 불가로 receipt·Outbox 기록 불가 | 성공 삭제하지 않고 재처리; 결과 이벤트의 발행을 보장한다고 가정하지 않음 |
 | 2a | 실행 서비스 → 외부 대상 | 제한된 내부 재시도 | 네트워크·408·429·5xx, 기존 2초/5초 최대 2회 | 동일 실행 예산 내 재시도. 개별 시도마다 새 Control 작업을 만들지 않음 |
-| 2b | 실행 서비스 → Control | 최종 결과의 error | 401·403·캡차·명시적 차단 | 우회·사이트 접근 재시도 없이 중단. Control에 확인 필요 전달 |
+| 2b | 실행 서비스 → Control | 최종 결과의 error | 401·403·캡차·명시적 차단 | 우회·사이트 접근 재시도 없이 중단. Control에 확인 필요 전달 및 복구 시 영향 대상 전체를 ACCESS_BLOCKED(retryable=false)로 종료 |
 | 3a | Control → Crawler | SQS collection.execute | 재수집이 필요한 일시 오류, 새 명시적 작업 | 스냅샷 확보부터 다시 수행. SQS 단순 재전달이면 기존 job_id 유지 |
 | 3b | Control → Ingestion | SQS ingestion.execute | 같은 유효 snapshot_ref, 동일 규칙 | 화면 재방문 없이 읽기·적재 재시도. 기술 재전달은 같은 작업 |
 | 4 | Analysis·Crawler·Ingestion → Control | SQS `analysis.completed`, `collection.completed`, `ingestion.completed` | 성공·실패, 영향 범위. 파서 호출 기술 실패는 error.code=TECHNICAL_FAILURE, error.stage=PARSER_CALL | 성공하면 후속 처리를 계속하고 기술 재처리 한도 소진 시 작업을 종료하고 문제를 표시한다. |

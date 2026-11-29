@@ -141,7 +141,14 @@ public final class RecoveryAnalysis {
         previous = proposed;
         last = new ArrayList<>();
         for (var target : targets) {
-          last.add(check(target, proposed, shared, affected, attempt));
+          var checked = check(target, proposed, shared, affected, attempt);
+          var observed = checked.failure();
+          if (observed != null
+              && "ACCESS".equals(observed.stage())
+              && isAccessBlocked(observed.reason())) {
+            return accessBlocked(request, attempt, observed.reason());
+          }
+          last.add(checked);
         }
         if (last.stream().allMatch(Checked::accepted)) {
           return result(jobId, request, attempt, last, true, false);
@@ -167,7 +174,11 @@ public final class RecoveryAnalysis {
         if (error.kind() == SiteAccessException.Kind.CANCELLED) {
           throw new CancellationException("The recovery attempt was cancelled");
         }
-        return unavailable(request, attempt, everyTarget(request, error.kind().name(), true));
+        String reason = error.kind().name();
+        if (isAccessBlocked(reason)) {
+          return accessBlocked(request, attempt, reason);
+        }
+        return unavailable(request, attempt, everyTarget(request, reason, true));
       }
     }
     if (!schemaProposal.isEmpty()
@@ -440,6 +451,26 @@ public final class RecoveryAnalysis {
         new ListAccess(AccessMethod.BROWSER, browserRule.listAccess().waitSelector()),
         browserRule.itemSelector(),
         browserRule.pagination());
+  }
+
+  private static boolean isAccessBlocked(String reason) {
+    return "ACCESS_BLOCKED".equals(reason)
+        || "ROBOTS_DENIED".equals(reason)
+        || "INVALID_URL".equals(reason);
+  }
+
+  private static AnalysisCompleted accessBlocked(
+      AnalysisExecute request, AttemptContext attempt, String reason) {
+    var error =
+        new MessageError(
+            "ACCESS_BLOCKED", "ACCESS", "출처의 접근이 차단되었습니다.", Map.of("reason", reason), false, null);
+    var results =
+        request.recoveryBaselines().stream()
+            .map(target ->
+                new AnalysisSourceResult(
+                    target.projectSourceId(), "FAILED", "UNVERIFIABLE", null, error, null))
+            .toList();
+    return completed(request, attempt, "FAILED", false, null, results, error);
   }
 
   private static boolean technical(SourceAnalyzer.Failure failure) {

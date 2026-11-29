@@ -15,6 +15,8 @@ import com.weavo.analysis.source.application.SourceCandidate;
 import com.weavo.extraction.FieldExtractor;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.extraction.FieldValueProcessor;
+import com.weavo.siteaccess.SiteAccessException;
+import com.weavo.siteaccess.SiteAccessException.Kind;
 import com.weavo.siteaccess.rule.FieldConnector;
 import com.weavo.siteaccess.rule.FieldConnector.Location;
 import com.weavo.siteaccess.rule.Navigation;
@@ -42,6 +44,49 @@ import tools.jackson.databind.json.JsonMapper;
 class RecoveryAnalysisTest {
   private static final String URL = "https://source.example/notices";
   private static final Instant NOW = Instant.parse("2026-11-24T00:00:00Z");
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void stopsAllRecoveryTargetsOnExplicitAccessDenial(boolean duringProposal) throws Exception {
+    var target = target(List.of("Notice"));
+    var command = request(Purpose.REPAIR_NAVIGATION, List.of(target, target(List.of("Other"))));
+    var proposals = new AtomicInteger();
+    var checks = new AtomicInteger();
+    var repair =
+        new RecoveryAnalysis(
+            (rules, previous, failure, purpose, shared, attempt) -> {
+              proposals.incrementAndGet();
+              if (duringProposal) {
+                throw new SiteAccessException(Kind.ACCESS_BLOCKED, "Fixture denial");
+              }
+              return proposal(target, ".new-list", ".new-text");
+            },
+            (rules, comparison, attempt) -> {
+              checks.incrementAndGet();
+              return new SourceAnalyzer.Verification(
+                  null, List.of(), new SourceAnalyzer.Failure("ACCESS", null, "ACCESS_BLOCKED"));
+            },
+            (rules, purpose, affected, comparison, attempt) -> {
+              throw new AssertionError("Expected a shared navigation recovery");
+            },
+            artifacts(new LinkedHashMap<>()));
+
+    var result = repair.execute(id(), command, attempt());
+    assertThat(result.status()).isEqualTo("FAILED");
+    assertThat(result.candidate()).isNull();
+    assertThat(result.schemaChangeRequired()).isFalse();
+    assertThat(proposals.get()).isEqualTo(1);
+    assertThat(checks.get()).isEqualTo(duringProposal ? 0 : 1);
+    assertThat(result.error().code()).isEqualTo("ACCESS_BLOCKED");
+    assertThat(result.error().retryable()).isFalse();
+    assertThat(result.sourceResults())
+        .hasSize(2)
+        .allSatisfy(sourceResult -> {
+          assertThat(sourceResult.validationStatus()).isEqualTo("UNVERIFIABLE");
+          assertThat(sourceResult.error()).isEqualTo(result.error());
+          assertThat(sourceResult.sampleRef()).isNull();
+        });
+  }
 
   @Test
   void rejectsADifferentApprovedSchemaEvenAtTheSameConnectorRevision() throws Exception {
