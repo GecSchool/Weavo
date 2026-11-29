@@ -184,7 +184,13 @@ public final class SourceAnalyzer {
         var tab = browser.newTab()) {
       candidate =
           validateWithRecapture(
-                  browser, tab, candidate, budget, new LinkedHashMap<>(), capture, purpose)
+                  browser,
+                  tab,
+                  candidate,
+                  budget,
+                  new LinkedHashMap<>(),
+                  capture,
+                  purpose == null ? null : new Discovery(purpose))
               .candidate();
       var rule = candidate.navigation();
       if (httpEquivalent(session, rule, capture, budget)) {
@@ -332,9 +338,10 @@ public final class SourceAnalyzer {
       Map<String, String> observedScreens,
       String purpose) {
     var preferred = preferNewDetailTabs(candidate);
+    var discovery = new Discovery(purpose);
     try {
       return validateWithRecapture(
-          browser, tab, preferred, budget, observedScreens, new Capture(false), purpose);
+          browser, tab, preferred, budget, observedScreens, new Capture(false), discovery);
     } catch (SiteAccessException failure) {
       if (preferred == candidate
           || (failure.kind() != SiteAccessException.Kind.BROWSER_FAILED
@@ -344,7 +351,7 @@ public final class SourceAnalyzer {
       }
       observedScreens.clear();
       return validateWithRecapture(
-          browser, tab, candidate, budget, observedScreens, new Capture(false), purpose);
+          browser, tab, candidate, budget, observedScreens, new Capture(false), discovery);
     }
   }
 
@@ -389,9 +396,9 @@ public final class SourceAnalyzer {
       WorkBudget budget,
       Map<String, String> observedScreens,
       Capture capture,
-      String purpose) {
+      Discovery discovery) {
     try {
-      return validate(browser, tab, candidate, budget, observedScreens, capture, purpose);
+      return validate(browser, tab, candidate, budget, observedScreens, capture, discovery);
     } catch (SiteAccessException changed) {
       if (changed.kind() != SiteAccessException.Kind.LIST_CHANGED) {
         throw changed;
@@ -403,7 +410,7 @@ public final class SourceAnalyzer {
       }
       observedScreens.clear();
       try {
-        return validate(browser, tab, candidate, budget, observedScreens, capture, purpose);
+        return validate(browser, tab, candidate, budget, observedScreens, capture, discovery);
       } catch (SiteAccessException retry) {
         if (retry.kind() == SiteAccessException.Kind.LIST_CHANGED) {
           capture.clear();
@@ -420,7 +427,7 @@ public final class SourceAnalyzer {
       WorkBudget budget,
       Map<String, String> observedScreens,
       Capture capture,
-      String discoveryPurpose) {
+      Discovery discovery) {
     var rule = candidate.navigation();
     var firstPage = openList(tab, rule);
     var first = checkedList(tab, firstPage, rule.itemSelector());
@@ -454,12 +461,12 @@ public final class SourceAnalyzer {
       try {
         row.values.putAll(listValues(candidate, firstItems.get(index), row.fields));
         Map<DetailNavigation, DetailSnapshot> detailSamples = Map.of();
-        if (index == 0 && discoveryPurpose != null && !detailRefinement.isEmpty()) {
+        if (index == 0 && discovery != null && !detailRefinement.isEmpty()) {
           var refined =
               refineDetails(
                   tab,
                   candidate,
-                  discoveryPurpose,
+                  discovery.purpose(),
                   first,
                   detailRefinement,
                   listFields,
@@ -506,7 +513,7 @@ public final class SourceAnalyzer {
         budget,
         observedScreens,
         capture,
-        discoveryPurpose == null || capture.repairFields != null);
+        discovery == null || capture.repairFields != null);
     return new Result(candidate, List.copyOf(samples), null);
   }
 
@@ -998,6 +1005,8 @@ public final class SourceAnalyzer {
           links.size() == 1 ? links.iterator().next() : null, List.copyOf(fields), complete);
     }
   }
+
+  private record Discovery(String purpose) {}
 
   private record RefinedDetails(
       SourceCandidate candidate, BrowserList list, Map<DetailNavigation, DetailSnapshot> details) {}

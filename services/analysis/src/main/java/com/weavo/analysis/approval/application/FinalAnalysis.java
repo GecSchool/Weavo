@@ -76,6 +76,8 @@ public final class FinalAnalysis {
       }
     } catch (Unavailable error) {
       return technical(request, attempt, "LLM_CALL", error.getMessage());
+    } catch (AnalysisArtifacts.ReadFailed error) {
+      return technical(request, attempt, "STORAGE_READ", "ANALYSIS_ARTIFACT_READ_FAILED");
     } catch (SiteAccessException error) {
       if (error.kind() == SiteAccessException.Kind.CANCELLED) {
         throw new java.util.concurrent.CancellationException("The analysis attempt was cancelled");

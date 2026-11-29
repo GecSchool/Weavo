@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisSource;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.IntermediateReference;
+import com.weavo.analysis.job.infrastructure.messaging.Messages.ObjectReference;
 import com.weavo.analysis.source.application.SourceCandidate;
 import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.extraction.FieldValueConverter.Type;
@@ -131,9 +132,9 @@ class JointAnalysisTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void preservesTheExistingSchemaWhenARetrySuggestsANewField(boolean hasExistingMatch)
-      throws Exception {
+  @CsvSource({"true,News", "true,", "false,"})
+  void preservesTheExistingSchemaWhenARetrySuggestsANewField(
+      boolean hasExistingMatch, String requestedPurpose) throws Exception {
     var storage = new LinkedHashMap<String, byte[]>();
     var firstTask = request(A);
     var initial =
@@ -151,7 +152,7 @@ class JointAnalysisTest {
             firstTask.projectId(),
             "RETRY_SOURCE",
             2L,
-            "News",
+            requestedPurpose,
             30,
             List.of(b),
             initial.candidate(),
@@ -162,7 +163,15 @@ class JointAnalysisTest {
                     a.projectSourceId(), initial.intermediates().get(a.projectSourceId()))));
     var result =
         new JointAnalysis(
-                (url, purpose, attempt) -> source(url, 1, "label"),
+                (url, purpose, attempt) -> {
+                  assertThat(url).isEqualTo(B);
+                  if (requestedPurpose == null) {
+                    assertThat(purpose).startsWith("Collect the existing schema fields: title (");
+                  } else {
+                    assertThat(purpose).isEqualTo(requestedPurpose);
+                  }
+                  return source(url, 1, "label");
+                },
                 artifacts(storage, new AtomicInteger()),
                 (input, budget) -> {
                   var previous = input.existingFields().getFirst();
@@ -212,6 +221,65 @@ class JointAnalysisTest {
               throw new AssertionError("never recommend");
             });
     assertThatThrownBy(() -> joint.prepare(id(), request(A), attempt())).hasMessage("read failed");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void rejectsAMissingOrUnownedRetryReferenceBeforeReanalysis(boolean missing) throws Exception {
+    var storage = new LinkedHashMap<String, byte[]>();
+    var initialRequest = request(A);
+    var initial =
+        new JointAnalysis(
+                (url, purpose, attempt) -> source(url, 1, "label"),
+                artifacts(storage, new AtomicInteger()),
+                (input, budget) ->
+                    List.of(field("title", map(input.sources().getFirst(), "label", null))))
+            .prepare(id(), initialRequest, attempt());
+    String retained = initialRequest.sources().getFirst().projectSourceId();
+    var target = new AnalysisSource(id(), null, B);
+    var ref = initial.intermediates().get(retained);
+    var input =
+        new AnalysisExecute(
+            initialRequest.analysisId(),
+            initialRequest.projectId(),
+            "RETRY_SOURCE",
+            3L,
+            null,
+            30,
+            List.of(target),
+            initial.candidate(),
+            null,
+            null,
+            List.of(
+                new IntermediateReference(
+                    retained,
+                    missing ? ref : new ObjectReference(ref.bucket(), ref.key() + ".foreign"))));
+    var reads = new AtomicInteger();
+    var worker =
+        new JointAnalysis(
+            (url, purpose, attempt) -> {
+              throw new AssertionError("Check known inputs before discovery");
+            },
+            new AnalysisArtifacts(
+                ref.bucket(),
+                key -> {
+                  reads.incrementAndGet();
+                  throw new AnalysisArtifacts.ReadFailed(
+                      true, new IllegalStateException("Missing test object"));
+                },
+                (key, mime, bytes) -> {
+                  throw new AssertionError("Must not write a new intermediate");
+                }),
+            (prepared, budget) -> {
+              throw new AssertionError("No recommendation on invalid input");
+            });
+    var result = worker.prepare(id(), input, attempt());
+    assertThat(result.candidate()).isNull();
+    assertThat(result.intermediates()).isEmpty();
+    assertThat(result.failures()).containsOnlyKeys(target.projectSourceId());
+    assertThat(result.failures().get(target.projectSourceId()).reason())
+        .isEqualTo(missing ? "RETRY_INTERMEDIATE_MISSING" : "INVALID_RETRY_INTERMEDIATE");
+    assertThat(reads.get()).isEqualTo(missing ? 1 : 0);
   }
 
   private static JointRecommender.Field field(String name, JointRecommender.Mapping... mappings) {

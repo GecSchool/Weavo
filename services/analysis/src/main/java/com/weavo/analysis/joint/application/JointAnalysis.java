@@ -16,6 +16,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import tools.jackson.core.JacksonException;
 
 public final class JointAnalysis {
   private static final int SAMPLE_LIMIT = 50;
@@ -37,18 +39,51 @@ public final class JointAnalysis {
     if (!List.of("INITIAL", "RETRY_SOURCE").contains(request.purpose())) {
       throw new IllegalArgumentException("Joint analysis requires INITIAL or RETRY_SOURCE");
     }
+    boolean retry = request.purpose().equals("RETRY_SOURCE");
+    var previous = retry ? request.currentCandidate() : null;
+    if (retry && (previous == null || previous.schema() == null)) {
+      throw new IllegalArgumentException("Retry requires an existing schema");
+    }
+    var oldFields = retry ? previous.schema().fields() : List.<SchemaField>of();
+    String purpose = request.collectionPurpose();
+    if (retry && purpose == null) {
+      purpose =
+          oldFields.stream()
+              .map(field ->
+                  "%s (%s, %s, %s)"
+                      .formatted(
+                          field.apiName(),
+                          field.displayName() == null ? field.apiName() : field.displayName(),
+                          field.type(),
+                          Boolean.TRUE.equals(field.nullable()) ? "optional" : "required"))
+              .collect(Collectors.joining(", ", "Collect the existing schema fields: ", ""));
+    }
     var budget =
         new WorkBudget(
             attempt.workDeadline(), attempt::isCancellationRequested, attempt::requireWorkAllowed);
     Map<String, Material> materials = new LinkedHashMap<>();
     Map<String, SourceValidation.Failure> failures = new LinkedHashMap<>();
-    Set<String> incoming = new HashSet<>();
+    var incoming =
+        request.sources().stream().map(AnalysisSource::projectSourceId).collect(Collectors.toSet());
+    if (incoming.size() != request.sources().size()) {
+      throw new IllegalArgumentException("Duplicate joint analysis input");
+    }
+    Map<String, Material> reusable = Map.of();
+    if (retry) {
+      try {
+        reusable = reusable(request, previous, incoming, attempt);
+      } catch (AnalysisArtifacts.ReadFailed error) {
+        if (!error.missing()) {
+          throw error;
+        }
+        return retryFailed(request, "RETRY_INTERMEDIATE_MISSING");
+      } catch (IllegalArgumentException | JacksonException error) {
+        return retryFailed(request, "INVALID_RETRY_INTERMEDIATE");
+      }
+    }
     for (var source : request.sources()) {
       String id = source.projectSourceId();
-      if (!incoming.add(id)) {
-        throw new IllegalArgumentException("Duplicate joint analysis input");
-      }
-      var result = discovery.analyze(source.url(), request.collectionPurpose(), attempt);
+      var result = discovery.analyze(source.url(), purpose, attempt);
       if (result.failure() != null) {
         failures.put(id, result.failure());
         continue;
@@ -65,39 +100,11 @@ public final class JointAnalysis {
     }
 
     var fresh = Set.copyOf(materials.keySet());
-    var previous = request.purpose().equals("RETRY_SOURCE") ? request.currentCandidate() : null;
-    if (request.purpose().equals("RETRY_SOURCE")) {
-      if (previous == null || previous.schema() == null) {
-        throw new IllegalArgumentException("Retry requires an existing schema");
-      }
-      for (var old : request.intermediateRefs()) {
-        String id = old.projectSourceId();
-        if (incoming.contains(id) || previous.excludedProjectSourceIds().contains(id)) {
-          continue;
-        }
-        boolean known =
-            previous.candidateMappings().stream()
-                .anyMatch(mapping ->
-                    id.equals(mapping.projectSourceId())
-                        && old.intermediateRef().equals(mapping.intermediateRef()));
-        if (!known || materials.containsKey(id)) {
-          throw new IllegalArgumentException(
-              "Retry intermediate does not belong to the current candidate");
-        }
-        materials.put(
-            id,
-            new Material(old.intermediateRef(), read(request, id, old.intermediateRef(), attempt)));
-      }
-    }
+    materials.putAll(reusable);
     var sampleCounts = allocateSamples(materials);
-    var oldFields =
-        previous == null || previous.schema() == null
-            ? List.<SchemaField>of()
-            : previous.schema().fields();
     var fields =
         recommender.recommend(
-            new JointRecommender.Input(
-                request.collectionPurpose(), oldFields, samples(materials, sampleCounts)),
+            new JointRecommender.Input(purpose, oldFields, samples(materials, sampleCounts)),
             budget);
     budget.check();
     var candidate = build(fields, materials, previous, fresh, failures);
@@ -114,6 +121,39 @@ public final class JointAnalysis {
         sampleCounts.values().stream().mapToInt(Integer::intValue).sum());
   }
 
+  private Map<String, Material> reusable(
+      AnalysisExecute request, Candidate previous, Set<String> incoming, AttemptContext attempt)
+      throws InterruptedException {
+    Map<String, Material> materials = new LinkedHashMap<>();
+    for (var old : request.intermediateRefs()) {
+      String id = old.projectSourceId();
+      if (incoming.contains(id) || previous.excludedProjectSourceIds().contains(id)) {
+        continue;
+      }
+      boolean known =
+          previous.candidateMappings().stream()
+              .anyMatch(mapping ->
+                  id.equals(mapping.projectSourceId())
+                      && old.intermediateRef().equals(mapping.intermediateRef()));
+      if (!known || materials.containsKey(id)) {
+        throw new IllegalArgumentException(
+            "Retry intermediate does not belong to the current candidate");
+      }
+      materials.put(
+          id,
+          new Material(old.intermediateRef(), read(request, id, old.intermediateRef(), attempt)));
+    }
+    return materials;
+  }
+
+  private static Result retryFailed(AnalysisExecute request, String reason) {
+    var failure = new SourceValidation.Failure("CANDIDATE", null, reason);
+    var failures =
+        request.sources().stream()
+            .collect(Collectors.toMap(AnalysisSource::projectSourceId, source -> failure));
+    return new Result(null, Map.of(), failures, 0);
+  }
+
   private SourceIntermediate read(
       AnalysisExecute request, String id, ObjectReference ref, AttemptContext attempt)
       throws InterruptedException {
@@ -123,7 +163,8 @@ public final class JointAnalysis {
     }
     var body = artifacts.get(ref, SourceIntermediate.class, attempt);
     String suffix = ref.key().substring(base.length());
-    if (body.formatVersion() != 1
+    if (body == null
+        || body.formatVersion() != 1
         || !request.analysisId().equals(body.analysisId())
         || !request.projectId().equals(body.projectId())
         || !id.equals(body.projectSourceId())
