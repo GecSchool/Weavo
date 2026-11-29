@@ -88,6 +88,8 @@ public final class SourceAnalyzer {
           return new Result(null, List.of(), new Failure("LLM_CALL", null, error.getMessage()));
         } catch (FieldValueProcessor.ParserUnavailable error) {
           return new Result(null, List.of(), new Failure("PARSER_CALL", null, error.getMessage()));
+        } catch (SourceCandidateGenerator.InvalidPagination error) {
+          failure = error.failure();
         } catch (InvalidCandidate error) {
           failure = error.failure();
         } catch (CancellationException error) {

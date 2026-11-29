@@ -2,6 +2,7 @@ package com.weavo.analysis.source.infrastructure.http;
 
 import com.weavo.analysis.source.application.SourceCandidate;
 import com.weavo.analysis.source.application.SourceCandidateGenerator;
+import com.weavo.analysis.source.application.SourceCandidateGenerator.InvalidPagination;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.siteaccess.WorkBudget;
 import com.weavo.siteaccess.rule.FieldConnector;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,7 +33,11 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
       selectors. Initial actions are needed only to expose the requested list. Choose NEXT_LINK
       for a real next link, URL_TEMPLATE only with a supported absolute URL pattern containing
       {value}, CLICK_NEXT for page replacement, LOAD_MORE or SCROLL for cumulative lists,
-      and NONE when no next step is visible. Detail uses BROWSER and a verified return action.
+      and NONE when no next step is visible. For CLICK_NEXT and LOAD_MORE, pagination.selector
+      must identify the control. For CLICK_NEXT, LOAD_MORE and SCROLL, pagination.wait_selector
+      must be a nonblank selector for observed list content that is ready after the action.
+      If previous_failure.reason identifies a missing pagination selector, fix the named
+      pagination property using the observed DOM. Detail uses BROWSER and a verified return action.
       For DETAIL only, specify how to open, await, and return. If the purpose requires detail
       and the list shows its entry control, body is acceptable as a provisional wait selector.
       A separate step will confirm the extraction selector from the actual detail DOM. Keep a
@@ -95,7 +101,9 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
 
   private SourceCandidate candidate(String output, String listUrl) {
     try {
-      Proposal proposal = json.readValue(output, Proposal.class);
+      var candidate = json.readTree(output);
+      validatePagination(candidate.path("navigation").path("pagination"));
+      Proposal proposal = json.treeToValue(candidate, Proposal.class);
       var fields = new ArrayList<SourceCandidate.Field>();
       for (var field : proposal.fields()) {
         var connector =
@@ -119,6 +127,8 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
               navigation.itemSelector(),
               navigation.pagination()),
           fields);
+    } catch (InvalidPagination invalid) {
+      throw invalid;
     } catch (JacksonException | IllegalArgumentException | NullPointerException malformed) {
       throw new IllegalArgumentException("Invalid structured analysis candidate");
     }
@@ -140,6 +150,21 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
     } catch (JacksonException | NullPointerException malformed) {
       throw new IllegalArgumentException("Invalid structured detail fields");
     }
+  }
+
+  private static void validatePagination(JsonNode pagination) {
+    String type = pagination.path("type").asText();
+    boolean usesControl = type.equals("CLICK_NEXT") || type.equals("LOAD_MORE");
+    if ((usesControl || type.equals("SCROLL")) && !hasText(pagination.path("wait_selector"))) {
+      throw new InvalidPagination("PAGINATION_WAIT_SELECTOR_REQUIRED");
+    }
+    if (usesControl && !hasText(pagination.path("selector"))) {
+      throw new InvalidPagination("PAGINATION_SELECTOR_REQUIRED");
+    }
+  }
+
+  private static boolean hasText(JsonNode value) {
+    return value.isTextual() && !value.asText().isBlank();
   }
 
   private record DetailProposal(List<DetailField> fields) {}

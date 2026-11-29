@@ -21,6 +21,16 @@ public interface SourceCandidateGenerator {
 
   record DetailField(String fieldId, String selector, Extract extract, String parserCode) {}
 
+  final class InvalidPagination extends IllegalArgumentException {
+    public InvalidPagination(String reason) {
+      super(reason);
+    }
+
+    public SourceAnalyzer.Failure failure() {
+      return new SourceAnalyzer.Failure("LIST_NAVIGATION", null, getMessage());
+    }
+  }
+
   final class Unavailable extends RuntimeException {
     public Unavailable(String reason) {
       super(reason);
