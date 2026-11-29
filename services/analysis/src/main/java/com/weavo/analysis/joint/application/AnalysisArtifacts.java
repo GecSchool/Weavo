@@ -2,6 +2,7 @@ package com.weavo.analysis.joint.application;
 
 import com.weavo.analysis.job.infrastructure.messaging.Messages.ObjectReference;
 import com.weavo.worker.application.AttemptContext;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -11,7 +12,10 @@ public final class AnalysisArtifacts {
   private final Read read;
   private final Write write;
   private final JsonMapper json =
-      JsonMapper.builder().propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE).build();
+      JsonMapper.builder()
+          .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+          .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+          .build();
 
   public AnalysisArtifacts(String bucket, Read read, Write write) {
     this.bucket = bucket;

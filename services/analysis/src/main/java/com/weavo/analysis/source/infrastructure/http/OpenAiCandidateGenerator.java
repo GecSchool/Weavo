@@ -46,6 +46,12 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
       with null selector, extract, parser_code and detail_navigation. Java parser_code is
       optional; use it only for value transformations and supply a function body returning
       String or null, reading List<String> rawValues. Provide the reason for each field.
+      If repair_scope is NAVIGATION, propose only updated list navigation and copy all previous
+      field definitions. If repair_scope is CONNECTOR, keep list navigation and use the exact
+      approved IDs from previous_candidate.fields[].connector.field_id as existing_field_id.
+      For all other requests, set existing_field_id to null. Use the previous failure to select
+      which extraction rules to repair.
+      If evidence requires a changed type or nullability, propose it explicitly for user review.
       """;
 
   private static final String DETAIL_INSTRUCTIONS =
@@ -87,6 +93,9 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
     var evidence = json.createObjectNode();
     evidence.put("list_url", input.listUrl());
     evidence.put("collection_purpose", input.collectionPurpose());
+    if (input.repairScope() != null) {
+      evidence.put("repair_scope", input.repairScope());
+    }
     evidence.put("first_list_dom", AnalysisDom.compact(input.firstListDom(), true));
     evidence.set("previous_candidate", json.valueToTree(input.previousCandidate()));
     evidence.set("previous_failure", json.valueToTree(input.previousFailure()));
@@ -96,10 +105,12 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
         .forEach((stage, html) ->
             observations.put(stage, AnalysisDom.compact(html, !stage.equals("DETAIL"))));
     return candidate(
-        provider.request("source_candidate", INSTRUCTIONS, evidence, budget), input.listUrl());
+        provider.request("source_candidate", INSTRUCTIONS, evidence, budget),
+        input.listUrl(),
+        "CONNECTOR".equals(input.repairScope()));
   }
 
-  private SourceCandidate candidate(String output, String listUrl) {
+  private SourceCandidate candidate(String output, String listUrl, boolean connectorRepair) {
     try {
       var candidate = json.readTree(output);
       validatePagination(candidate.path("navigation").path("pagination"));
@@ -108,7 +119,7 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
       for (var field : proposal.fields()) {
         var connector =
             new FieldConnector(
-                UUID.randomUUID().toString(),
+                connectorRepair ? field.existingFieldId() : UUID.randomUUID().toString(),
                 field.location(),
                 field.selector(),
                 field.extract(),
@@ -178,6 +189,7 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
       Navigation.Pagination pagination) {}
 
   private record Field(
+      String existingFieldId,
       String name,
       Type type,
       boolean nullable,

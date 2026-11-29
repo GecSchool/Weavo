@@ -26,6 +26,17 @@ final class ApprovalSamples {
       List<SourceAnalyzer.Sample> observed,
       AttemptContext attempt)
       throws InterruptedException {
+    return save(jobId, request, request.projectId(), source, observed, attempt);
+  }
+
+  ObjectReference save(
+      String jobId,
+      AnalysisExecute request,
+      String project,
+      String source,
+      List<SourceAnalyzer.Sample> observed,
+      AttemptContext attempt)
+      throws InterruptedException {
     if (observed.isEmpty()) {
       return null;
     }
@@ -72,7 +83,7 @@ final class ApprovalSamples {
                       1,
                       request.analysisId(),
                       request.revision(),
-                      request.projectId(),
+                      project,
                       source,
                       index,
                       field.fieldId(),
@@ -103,7 +114,7 @@ final class ApprovalSamples {
             1,
             request.analysisId(),
             request.revision(),
-            request.projectId(),
+            project,
             source,
             captured.toString(),
             samples),

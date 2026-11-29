@@ -193,6 +193,9 @@
       "items": {
         "type": "object",
         "properties": {
+          "existing_field_id": {
+            "type": ["string", "null"]
+          },
           "name": {
             "type": "string"
           },
@@ -386,6 +389,7 @@
           }
         },
         "required": [
+          "existing_field_id",
           "name",
           "type",
           "nullable",

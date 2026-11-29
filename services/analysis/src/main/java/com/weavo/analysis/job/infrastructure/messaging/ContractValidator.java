@@ -137,7 +137,7 @@ public final class ContractValidator {
     }
     JsonNode context = payload.get("failure_context");
     if (context != null && !context.isNull()) {
-      failureContext(context, path + ".failure_context");
+      failureContext(context, path + ".failure_context", purpose.equals("RECHECK_SOURCE"));
     }
     if (repair && (baselines == null || baselines.isEmpty())) {
       invalid(path + ".recovery_baselines");
@@ -166,6 +166,10 @@ public final class ContractValidator {
 
   /** Checks relationships between the typed rule sets after validation of their JSON shape. */
   static void validateRepairTargets(Messages.AnalysisExecute command) {
+    if (command.purpose().equals("RECHECK_SOURCE")) {
+      validateRecheckTarget(command);
+      return;
+    }
     boolean shared = command.purpose().equals("REPAIR_NAVIGATION");
     if (!shared && !command.purpose().equals("REPAIR_CONNECTOR")) {
       return;
@@ -200,6 +204,26 @@ public final class ContractValidator {
               || !baseline.projectSourceId().equals(failure.projectSourceId()))) {
         invalid("$.payload.failure_context");
       }
+    }
+  }
+
+  private static void validateRecheckTarget(Messages.AnalysisExecute command) {
+    var target = command.sources().getFirst();
+    var failure = command.failureContext();
+    if (failure.scope().equals("PROJECT_SOURCE")
+        && (!command.projectId().equals(failure.projectId())
+            || !target.projectSourceId().equals(failure.projectSourceId()))) {
+      invalid("$.payload.failure_context");
+    }
+    if (!java.util.Objects.equals(failure.sourceId(), target.sourceId())) {
+      invalid("$.payload.failure_context.source_id");
+    }
+    long configs =
+        command.currentCandidate().sourceConfigs().stream()
+            .filter(config -> config.projectSourceId().equals(target.projectSourceId()))
+            .count();
+    if (configs != 1) {
+      invalid("$.payload.current_candidate.source_configs");
     }
   }
 
@@ -321,7 +345,7 @@ public final class ContractValidator {
     fieldConnectors(member(baseline, "field_connectors", path, false), path + ".field_connectors");
   }
 
-  private static void failureContext(JsonNode context, String path) {
+  private static void failureContext(JsonNode context, String path, boolean recheck) {
     object(context, path, false);
     uuid(member(context, "source_job_id", path, false), path + ".source_job_id", false);
     String scope =
@@ -329,7 +353,8 @@ public final class ContractValidator {
             member(context, "scope", path, false),
             path + ".scope",
             Set.of("SOURCE", "PROJECT_SOURCE"));
-    uuid(member(context, "source_id", path, false), path + ".source_id", false);
+    boolean unshared = recheck && scope.equals("PROJECT_SOURCE");
+    uuid(member(context, "source_id", path, unshared), path + ".source_id", unshared);
     uuid(member(context, "project_id", path, true), path + ".project_id", scope.equals("SOURCE"));
     uuid(
         member(context, "project_source_id", path, true),

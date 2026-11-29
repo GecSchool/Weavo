@@ -261,7 +261,7 @@ Control은 각 영향 프로젝트의 공개 스키마를 Data 측에서 조회�
 | 3 | Control → Analysis / SQS analysis.execute | purpose=REPAIR_NAVIGATION, 현재 규칙, recovery_baselines, failure_context | 6.1, 16.3 — 메시지 형식 | 브라우저에서 새 이동 후보 실행·검증 |
 | 4 | Analysis ↔ S3 / 승인 샘플 조회 | DB 0건 대상의 approved_sample_ref | 1.3, 6.1, 6.2 — 참조·후보 형식; S3 저장 명세 2~3절 — 객체 형식·정리 조건 | DB 1~2건은 전부 일치해야 하며 0건은 승인 샘플 사용. 기준 없거나 검증 불가면 자동 적용하지 않음 |
 | 5a | Analysis → Control / SQS analysis.completed | validation PASSED, schema_change_required=false, 모든 영향 대상 검증 | 6.2, 16.2 — 메시지 형식 | 규칙 revision 갱신 및 자동 적용. 사용자 승인 없이 재수집 |
-| 5b | Analysis → Control / SQS analysis.completed | schema_change_required=true, 후보·샘플 | 6.2, 16.2 — 메시지 형식 | 해당 프로젝트별 사용자 검토·승인 흐름으로 연결 |
+| 5b | Analysis → Control / SQS analysis.completed | FAILED, schema_change_required=true, candidate=null, 영향을 받은 프로젝트 출처·실패 샘플 | 6.2, 15.8, 16.2 — 메시지 형식 | 공유 규칙 적용을 보류하고 PROJECT_SCHEMA_REVIEW_REQUIRED가 표시된 프로젝트만 별도 분석·승인으로 연결 |
 | 5c | Analysis → Control / SQS analysis.completed | 복구 후보의 FAILED 또는 UNVERIFIABLE, error | 6.2, 16.2, 1.4 — 메시지 형식 | 확인 필요 상태 유지. 사용자 수정·재검증 안내. 파서 호출 기술 실패는 3.7 적용 |
 | 6a | Control → Crawler / 우선 큐 collection.execute | execution_reason=RECOVERY, 새 navigation_revision | 7.2 — 메시지 형식 | 해당 규칙·대상으로 수집 실행 |
 | 6b | Crawler → Control / SQS collection.completed | 작업 ID, snapshot_ref, 종료 사유·대상별 결과 | 7.3 — 메시지 형식 | 영향 범위 재수집. 다른 프로젝트의 규칙을 임의로 변경하지 않음 |

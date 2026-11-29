@@ -39,7 +39,25 @@ public interface SourceCandidateGenerator {
       String firstListDom,
       SourceCandidate previousCandidate,
       SourceAnalyzer.Failure previousFailure,
-      Map<String, String> observedScreens) {
+      Map<String, String> observedScreens,
+      String repairScope) {
+    public Input(
+        String listUrl,
+        String collectionPurpose,
+        String firstListDom,
+        SourceCandidate previousCandidate,
+        SourceAnalyzer.Failure previousFailure,
+        Map<String, String> observedScreens) {
+      this(
+          listUrl,
+          collectionPurpose,
+          firstListDom,
+          previousCandidate,
+          previousFailure,
+          observedScreens,
+          null);
+    }
+
     public Input(
         String listUrl,
         String collectionPurpose,

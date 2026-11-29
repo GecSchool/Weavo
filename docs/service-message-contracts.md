@@ -1595,7 +1595,7 @@ Control은 반복 수집과 같이 Data 측 공개 스키마를 조회해 현재
 | 1b | Ingestion → Control | SQS 결과 | SNAPSHOT_READ_FAILED 등 DB에 결과를 기록할 수 있는 오류 | 유효한 스냅샷이 있는지 확인 |
 | 1c | Ingestion / Control | 요청 재전달·DLQ·기한 점검 | DB 접속 불가로 receipt·Outbox 기록 불가 | 성공 삭제하지 않고 재처리; 결과 이벤트의 발행을 보장한다고 가정하지 않음 |
 | 2a | 실행 서비스 → 외부 대상 | 제한된 내부 재시도 | 네트워크·408·429·5xx, 기존 2초/5초 최대 2회 | 동일 실행 예산 내 재시도. 개별 시도마다 새 Control 작업을 만들지 않음 |
-| 2b | 실행 서비스 → Control | 최종 결과의 error | 401·403·캡차·명시적 차단 | 우회·사이트 접근 재시도 없이 중단. Control에 확인 필요 전달 |
+| 2b | 실행 서비스 → Control | 최종 결과의 error | 401·403·캡차·명시적 차단 | 우회·사이트 접근 재시도 없이 중단. Control에 확인 필요 전달 및 복구 시 영향 대상 전체를 ACCESS_BLOCKED(retryable=false)로 종료 |
 | 3a | Control → Crawler | SQS collection.execute | 재수집이 필요한 일시 오류, 새 명시적 작업 | 스냅샷 확보부터 다시 수행. SQS 단순 재전달이면 기존 job_id 유지 |
 | 3b | Control → Ingestion | SQS ingestion.execute | 같은 유효 snapshot_ref, 동일 규칙 | 화면 재방문 없이 읽기·적재 재시도. 기술 재전달은 같은 작업 |
 | 4 | Analysis·Crawler·Ingestion → Control | SQS `analysis.completed`, `collection.completed`, `ingestion.completed` | 성공·실패, 영향 범위. 파서 호출 기술 실패는 error.code=TECHNICAL_FAILURE, error.stage=PARSER_CALL | 성공하면 후속 처리를 계속하고 기술 재처리 한도 소진 시 작업을 종료하고 문제를 표시한다. |
@@ -1616,13 +1616,15 @@ Control은 영향 대상마다 Data의 공개 스키마 또는 공개 전 승인
 | 3 | Control → Analysis | SQS analysis.execute | purpose=REPAIR_NAVIGATION, 현재 규칙, recovery_baselines, failure_context | 브라우저에서 새 이동 후보 실행·검증 |
 | 4 | Analysis ↔ S3 | 승인 샘플 조회 | DB 0건 대상의 approved_sample_ref | 기준이 없거나 검증 불가이면 자동 적용하지 않음 |
 | 5a | Analysis → Control | SQS analysis.completed | validation PASSED, schema_change_required=false, 모든 영향 대상 검증 | 규칙 revision 갱신 및 자동 적용. 사용자 승인 없이 재수집 |
-| 5b | Analysis → Control | SQS analysis.completed | schema_change_required=true, 후보·샘플 | 해당 프로젝트별 사용자 검토·승인 흐름으로 연결 |
+| 5b | Analysis → Control | SQS analysis.completed | status=FAILED, schema_change_required=true, candidate=null, 별도 분석이 필요한 출처의 결과·샘플 | 공유 규칙 자동 적용을 보류하고 표시된 프로젝트만 별도 분석·사용자 승인으로 연결 |
 | 5c | Analysis → Control | SQS analysis.completed | 복구 후보의 FAILED 또는 UNVERIFIABLE, error | 확인 필요 상태 유지. 사용자 수정·재검증 안내. 파서 호출 기술 실패는 15.7 적용 |
 | 6a | Control → Crawler | SQS collection.execute | execution_reason=RECOVERY, 새 navigation_revision | 해당 규칙·대상으로 수집 실행 |
 | 6b | Crawler → Control | SQS collection.completed | 작업 ID, snapshot_ref, 종료 사유·대상별 결과 | 영향 범위 재수집. 다른 프로젝트의 규칙을 임의로 변경하지 않음 |
 | 7a | Control → Ingestion | SQS ingestion.execute | 새 규칙으로 확보한 스냅샷·대상별 커넥터 | 해당 적재·준비·적용·삭제 작업 실행 |
 | 7b | Ingestion → Control | SQS ingestion.completed | 원래 job_id와 프로젝트·출처별 status·error, 해당 결과 필드 | 적재까지 성공해야 복구 완료 |
 | 8 | Control → 웹·이메일 | 상태 조회 응답·필요한 이메일 | 완료 또는 확인 필요·승인 대기 | 재수집/적재 실패는 관찰된 오류 흐름으로 복귀 |
+
+공유 이동 규칙으로 실제 추출한 값이 프로젝트의 기존 스키마에서 타입 변환 또는 필수값 검증에 실패하면 Analysis는 해당 `source_results[]`의 `project_source_id`, 실패 샘플 참조와 `error.details`에 `reason=PROJECT_SCHEMA_REVIEW_REQUIRED`, `project_id`, `field_id`, `observed_reason`을 기록한다. 이 표시는 프로젝트별 분석에 넘기는 근거다. Control은 유효한 공유 복구 결과의 표시된 프로젝트만 현재 승인 설정을 기준으로 별도 분석에 연결한다. 해당 분석에서 스키마 변경이 확인되면 기존 사용자 승인과 스키마 리비전 절차를 적용한다. 단순 기준값 불일치나 파서 실행기 기술 장애로 이 분기를 시작하지 않는다.
 
 ### 15.9 필드 커넥터와 파싱 오류 복구
 
@@ -2453,7 +2455,7 @@ API 키 발급 개수는 제한하지 않는다. 발급과 프로젝트 삭제�
 ### 21.1 샘플과 분석 입력
 
 - Analysis 완료 결과의 출처별 샘플은 `sample_ref`로 전달한다. Control은 해당 참조의 S3 샘플 본문에서 `analysis_id`, `project_id`, `project_source_id`, `revision`과 시도 소유 범위를 확인하고, 본문의 실제 생성 `revision`을 `sample_revision`으로 저장한다. 경로 문자열만 해석해 신뢰하거나 현재 후보 revision으로 덮어쓰지 않는다. 샘플 조회·검증 실패는 성공으로 처리하지 않는다. 해당 샘플이 없는 경우 sample_ref와 보관할 sample_revision은 null이다. 검증 승계는 11절을 따른다. 메시지에 별도 sample_revision을 추가할 필요는 없다.
-- REVALIDATE는 검증할 영향 출처를 `sources`, 현재 수정 후보를 `current_candidate`에 담는다. RECHECK_SOURCE는 대상 한 건을 `sources`, 현재 승인 스키마·해당 출처 규칙을 기존 candidate 구조의 `current_candidate`, 문제 정보를 `failure_context`에 담는다. 각각 최상위 project_id·revision을 함께 사용한다. 기존 구조에 없는 별도 승인 설정 필드는 만들지 않는다. 비어 있는 candidate_mappings나 excluded_project_source_ids는 빈 배열로 전달한다. RECHECK_SOURCE의 source_id는 공유 연결이 있으면 실제 ID이며 기존 구조상 없는 경우에만 null이다.
+- REVALIDATE는 검증할 영향 출처를 `sources`, 현재 수정 후보를 `current_candidate`에 담는다. RECHECK_SOURCE는 대상 한 건을 `sources`, 현재 승인 스키마·해당 출처 규칙을 기존 candidate 구조의 `current_candidate`, 문제 정보를 `failure_context`에 담는다. 각각 최상위 project_id·revision을 함께 사용한다. 기존 구조에 없는 별도 승인 설정 필드는 만들지 않는다. 비어 있는 candidate_mappings나 excluded_project_source_ids는 빈 배열로 전달한다. RECHECK_SOURCE에서 공유 연결이 있으면 대상과 장애 정보의 source_id를 동일한 실제 ID로 전달한다. PROJECT_SOURCE 범위에서 공유 연결이 없으면 양쪽의 source_id를 null로 전달하고 프로젝트·출처 ID를 대조한다. SOURCE 범위는 공유 source_id가 필수다.
 
 ### 21.2 추출·오류·변경 결과
 
