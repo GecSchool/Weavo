@@ -1508,6 +1508,10 @@
               "type": "null"
             }
           ]
+        },
+        "null_skipped_record_count": {
+          "$ref": "#/definitions/positive",
+          "description": "정기·수동 수집에서 필수 값 null로 제외가 완료된 레코드 수. 양수일 때만 전송한다."
         }
       },
       "required": [

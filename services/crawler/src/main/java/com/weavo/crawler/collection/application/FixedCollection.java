@@ -26,6 +26,7 @@ import com.weavo.siteaccess.rule.Navigation.PaginationType;
 import com.weavo.worker.application.AttemptContext;
 import com.weavo.worker.application.JobProcessor.Job;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -132,6 +133,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
             null,
             error("TECHNICAL_FAILURE", "PARSER_CALL", "격리 파서의 응답을 확인하지 못했습니다."));
       }
+      state.reportEmptyAfterNullSkips();
       state.publishIssues();
       if (state.listCount != null && state.listCount == 0) {
         var error =
@@ -379,8 +381,16 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         }
       }
       var participants = List.copyOf(values.keySet());
+      var nullSkipped = new HashSet<String>();
       reportFieldFailures(
-          state, rules.extract(rules.listFields(), items.get(index), budget, values));
+          state,
+          rules.extract(
+              rules.listFields(),
+              items.get(index),
+              budget,
+              values,
+              nullSkipped,
+              state.acceptsPartialRecords));
       var details = new ArrayList<CollectionSnapshot.Detail>();
       Map<String, List<String>> directLinks = new LinkedHashMap<>();
       var detailVisit = new CollectionDetailVisit(tab, current, list, selector, index, items);
@@ -422,7 +432,14 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         }
         var page = detail.page();
         reportFieldFailures(
-            state, rules.extract(detailFields, HtmlScope.parse(page.html()), budget, values));
+            state,
+            rules.extract(
+                detailFields,
+                HtmlScope.parse(page.html()),
+                budget,
+                values,
+                nullSkipped,
+                state.acceptsPartialRecords));
         details.add(snapshot.captureDetail(page, consumers));
         if (detail.directUrl() != null && !detail.directUrl().equals(list.url())) {
           for (var consumer : consumers) {
@@ -442,6 +459,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
               .toList();
       var failedParticipants = participants.stream().filter(id -> !values.containsKey(id)).toList();
       snapshot.addItem(index, urls, details, failedParticipants);
+      nullSkipped.forEach(id -> state.nullSkippedRecords.merge(id, 1L, Long::sum));
       state.progress.observe(values);
       if (state.allFailed()) {
         state.stoppedEarly = true;
@@ -546,6 +564,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
                   projectStatus,
                   canIngest,
                   measured ? state.progress.count(id) : null,
+                  state.nullSkippedRecords.get(id),
                   projectError);
             })
             .toList();
@@ -573,6 +592,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
     final CollectionProgress progress;
     final Map<String, CollectionProject> projects = new LinkedHashMap<>();
     final Map<String, MessageError> failures = new LinkedHashMap<>();
+    final Map<String, Long> nullSkippedRecords = new LinkedHashMap<>();
     final IssueReporter reporter;
     final CollectionSnapshot snapshot;
     final SnapshotUpload store;
@@ -649,6 +669,30 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         reporter.report(issue.id(), issue.fields(), error);
       }
       issues.clear();
+    }
+
+    void reportEmptyAfterNullSkips() throws InterruptedException {
+      for (var skipped : nullSkippedRecords.entrySet()) {
+        String id = skipped.getKey();
+        if (failures.containsKey(id) || progress.count(id) != 0) {
+          continue;
+        }
+        var error =
+            new MessageError(
+                "EMPTY_EXTRACTION",
+                "FIELD_VALIDATION",
+                "필수 필드가 null인 항목을 제외한 뒤 정상 추출 건수가 0건입니다.",
+                Map.of(
+                    "reason",
+                    "NULL_NOT_ALLOWED",
+                    "normal_extracted_record_count",
+                    0,
+                    "null_skipped_record_count",
+                    skipped.getValue()),
+                false,
+                null);
+        fail(id, List.of(), error);
+      }
     }
 
     boolean hasCandidates() {

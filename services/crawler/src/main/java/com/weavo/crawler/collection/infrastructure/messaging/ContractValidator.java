@@ -178,6 +178,12 @@ public final class ContractValidator {
           member(result, "normal_extracted_record_count", itemPath, true),
           itemPath + ".normal_extracted_record_count",
           true);
+      if (result.has("null_skipped_record_count")) {
+        positive(
+            result.get("null_skipped_record_count"),
+            itemPath + ".null_skipped_record_count",
+            false);
+      }
       messageError(member(result, "error", itemPath, true), itemPath + ".error", true);
     }
     messageError(member(payload, "error", path, true), path + ".error", true);

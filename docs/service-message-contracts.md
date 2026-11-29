@@ -829,6 +829,8 @@ execution_reason은 INITIAL, SCHEDULED, MANUAL, REVISION, RECOVERY다. collectio
 
 프로젝트별 비교 기준은 작업 발행 시점 값이다. Control은 관련 적재 종료까지 동일 출처의 다음 논리 작업을 대기시킨다. 기준 조회 건수는 min(3, 저장 건수)다. 기준 3건이 모두 일치하면 현재 구간을 끝내고 해당 프로젝트의 비교를 마친다. 현재 구간을 끝냈을 때 기준 3건 중 2건만 일치하면 다음 구간 하나를 끝까지 처리하고 종료한다. 기준이 1~2건이면 실제 기준을 전부 확인한 현재 구간에서 종료한다. 기준이 0건이면 FULL 수집한다. 구간은 목록 한 페이지 또는 무한 스크롤·누적 목록의 새 추출 항목 5개 묶음이다. 일치 상태는 구간을 넘어 유지한다. 정상 탐색 종료 시 마지막 누적 묶음에 1~4건이 남아 있으면 그 항목을 하나의 마지막 구간으로 처리한다. 정상 탐색 종료로 다음 구간을 만들 수 없으면 END_OF_LIST, 기한이 먼저 오면 TIME_LIMIT을 적용한다. 이동·추출·비교 실패는 기존 실패 처리로 구분한다. 공유 출처는 모든 정상 대상의 수집 범위가 끝났을 때 조기 종료한다. FULL 대상이 함께 있으면 그 대상은 목록이나 작업 기한까지 계속 처리한다. 다음 구간에서 정상 추출한 항목과 필요한 상세 방문을 해당 프로젝트의 최종 참여 범위에 포함한다.
 
+정기·수동 수집에서 필수 필드의 CSS 요소 추출과 파서 실행이 성공했지만 결과가 실제 null이라면, 그 행을 해당 프로젝트 출처에서만 제외한다. 제외 행을 비교값과 정상 추출 건수에 넣지 않으며 목록 페이지·누적 목록의 물리적 구간은 유지한다. 스냅샷에 저장하는 경우 해당 행의 `failed_project_source_ids`에 대상 ID를 표시한다. 선택자·파서 실패 및 필수 필드의 ABSENT 설정은 기존 프로젝트 출처 실패를 따른다. 최초·리비전·복구에는 행 단위 제외 예외를 적용하지 않는다.
+
 ### 7.3 collection.completed payload
 
 ```json
@@ -864,6 +866,39 @@ execution_reason은 INITIAL, SCHEDULED, MANUAL, REVISION, RECOVERY다. collectio
 stop_reason은 TIME_LIMIT, END_OF_LIST, NO_CHANGE, NAVIGATION_FAILED, ACCESS_BLOCKED, TECHNICAL_FAILURE, EMPTY_LIST, CANCELLED다. latest_data_confirmed 같은 새 결과 코드는 도입하지 않는다. TIME_LIMIT과 정상 END_OF_LIST는 성공 종료가 가능하다. NO_CHANGE는 최신값 종료 조건이 충족된 출처의 조기 종료 사유다. 추가 구간까지 신규 적재 후보가 확보되었다면 스냅샷과 적재 대상을 남긴다. 프로젝트 일부만 조기 종료한 경우 전체 출처의 종료 사유는 실제 실행 종료에 맞춘다. 증분 수집에서 정상 추출값이 전달받은 최신 기준 중 어느 것과도 같지 않으면 적재 후보로 남긴다. Ingestion이 전체 저장값과 대조해 신규 여부를 결정한다. 이미 일치 집계에 사용한 기준과 값이 같은 항목은 미충족 기준이 없더라도 그 이유만으로 적재 후보가 되지 않는다. 최신값 조기 종료 때 프로젝트별로 적재 후보가 있고 유효한 스냅샷·기존 적용 조건을 충족하면 can_ingest=true로 표시한다. 최신값 조기 종료에서 적재할 대상이 하나도 없으면 snapshot_ref=null로 기존 정상 세트를 유지한다. 다른 대상이 적재 가능하면 해당 대상이 사용할 최종 스냅샷을 남긴다. PARTIAL이면 실패 프로젝트와 적재 가능한 프로젝트를 구분한다. 일반 수집의 정상적으로 확보·검증된 레코드는 적용할 수 있다. 커넥터 또는 이동 규칙 관련 실패로 완료하지 못한 대상은 복구 대상으로 표시하고, 실행기 장애는 15.7의 기술 재처리 대상으로 표시한다. completed는 먼저 전달한 issue와 같은 오류·0건 범위를 포함해 전달 순서가 뒤집혀도 문제 표시를 놓치지 않는다. Crawler는 프로젝트별 오류의 error.details.field_ids에 영향 필드 ID 배열을 담으며, 같은 문제의 중간 이벤트 field_ids와 일치시킨다. 승인 출처 추가 실패는 부분 쓰기 미공개, 리비전 일부 실패는 전체 전환 보류다. can_ingest는 유효 스냅샷·대상별 적용 조건을 확인해 설정한다.
 
 ## 8 적재·준비 요청과 결과
+
+일부 필수값 null 레코드를 제외한 뒤 정상 적재 후보를 전달하는 완료 예시:
+
+```json
+{
+  "attempt_id": "43f5b110-f193-4157-91f2-1a16b8fb70d6",
+  "source_id": "1c226765-48b1-4518-ad16-057e8998eb84",
+  "navigation_revision": 3,
+  "status": "SUCCEEDED",
+  "stop_reason": "TIME_LIMIT",
+  "started_at": "2026-11-06T00:00:10Z",
+  "finished_at": "2026-11-06T00:01:10Z",
+  "list_item_count": 42,
+  "snapshot_ref": {
+    "bucket": "capstone-artifacts",
+    "key": "collections/6a2f36b6-0524-4bdb-b66a-c6cf27aafdfc/attempts/43f5b110-f193-4157-91f2-1a16b8fb70d6/manifest.json"
+  },
+  "project_results": [
+    {
+      "project_id": "71c46a95-e328-47a5-92e7-a9018e5a5de6",
+      "project_source_id": "95f7d7de-ec00-4fbe-b430-fa3a79763c18",
+      "schema_version": 1,
+      "connector_revision": 2,
+      "status": "SUCCEEDED",
+      "can_ingest": true,
+      "normal_extracted_record_count": 40,
+      "error": null,
+      "null_skipped_record_count": 2
+    }
+  ],
+  "error": null
+}
+```
 
 ### 8.1 ingestion.execute payload
 
@@ -2023,6 +2058,35 @@ normal_extracted_record_count는 결과에 필수로 존재하며 추출 전 실
 ```
 
 프로젝트 정상 추출 0건이면 scope=PROJECT_SOURCE, 해당 프로젝트·출처·버전을 넣고 error.code=EMPTY_EXTRACTION을 사용한다. 정상적으로 동일 기존 데이터만 추출한 경우에는 이 issue를 발행하지 않는다.
+
+정기·수동 수집에서 완료한 행이 모두 필수값 null로 제외된 Crawler의 job.issue.detected 예시:
+
+```json
+{
+  "attempt_id": "43f5b110-f193-4157-91f2-1a16b8fb70d6",
+  "reporting_service": "CRAWLER",
+  "scope": "PROJECT_SOURCE",
+  "source_id": "1c226765-48b1-4518-ad16-057e8998eb84",
+  "project_id": "71c46a95-e328-47a5-92e7-a9018e5a5de6",
+  "project_source_id": "95f7d7de-ec00-4fbe-b430-fa3a79763c18",
+  "field_ids": [],
+  "schema_version": 1,
+  "connector_revision": 2,
+  "navigation_revision": 3,
+  "error": {
+    "code": "EMPTY_EXTRACTION",
+    "stage": "FIELD_VALIDATION",
+    "message": "필수 필드가 null인 항목을 제외한 뒤 정상 추출 건수가 0건입니다.",
+    "details": {
+      "reason": "NULL_NOT_ALLOWED",
+      "normal_extracted_record_count": 0,
+      "null_skipped_record_count": 2,
+      "field_ids": []
+    },
+    "retryable": false
+  }
+}
+```
 
 ### 16.4 프로젝트 전체 데이터 삭제
 
