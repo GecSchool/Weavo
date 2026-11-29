@@ -753,7 +753,7 @@ Control은 일정 이름·원하는 실행 슬롯·등록 상태·최근 오류�
 {
   "source_id": "1c226765-48b1-4518-ad16-057e8998eb84",
   "execution_reason": "SCHEDULED",
-  "max_duration_seconds": 60,
+  "max_duration_seconds": 300,
   "navigation_revision": 3,
   "navigation": {
     "list_url": "https://school.example/notices",
@@ -825,7 +825,7 @@ Control은 일정 이름·원하는 실행 슬롯·등록 상태·최근 오류�
 }
 ```
 
-execution_reason은 INITIAL, SCHEDULED, MANUAL, REVISION, RECOVERY다. collection_mode는 INCREMENTAL 또는 FULL이다. FULL에서는 latest_records=[]이고 일치 조기 종료를 적용하지 않는다. 프로젝트별 모드는 수집 계기와 구분한다. FULL 대상이 하나라도 있으면 출처별 최대 300초, 순수 반복은 최대 60초다. 예산은 사이트 접근·대기·재시도·임시 파싱 및 파서 실행기 호출을 포함한다. S3 업로드·결과 발행은 별도 작업 종료 기한을 따른다.
+execution_reason은 INITIAL, SCHEDULED, MANUAL, REVISION, RECOVERY다. collection_mode는 INCREMENTAL 또는 FULL이다. FULL에서는 latest_records=[]이고 일치 조기 종료를 적용하지 않는다. 프로젝트별 모드는 수집 계기와 구분한다. 정기 수집(SCHEDULED)은 최대 300초다. FULL 대상이 하나라도 있으면 INITIAL은 출처별 최대 600초, 그 외 수집 계기는 출처별 최대 300초다. 그 외 순수 증분 수집은 최대 60초다. 예산은 사이트 접근·대기·재시도·임시 파싱 및 파서 실행기 호출을 포함한다. S3 업로드·결과 발행은 별도 작업 종료 기한을 따른다.
 
 프로젝트별 비교 기준은 작업 발행 시점 값이다. Control은 관련 적재 종료까지 동일 출처의 다음 논리 작업을 대기시킨다. 기준 조회 건수는 min(3, 저장 건수)다. 기준 3건이 모두 일치하면 현재 구간을 끝내고 해당 프로젝트의 비교를 마친다. 현재 구간을 끝냈을 때 기준 3건 중 2건만 일치하면 다음 구간 하나를 끝까지 처리하고 종료한다. 기준이 1~2건이면 실제 기준을 전부 확인한 현재 구간에서 종료한다. 기준이 0건이면 FULL 수집한다. 구간은 목록 한 페이지 또는 무한 스크롤·누적 목록의 새 추출 항목 5개 묶음이다. 일치 상태는 구간을 넘어 유지한다. 정상 탐색 종료 시 마지막 누적 묶음에 1~4건이 남아 있으면 그 항목을 하나의 마지막 구간으로 처리한다. 정상 탐색 종료로 다음 구간을 만들 수 없으면 END_OF_LIST, 기한이 먼저 오면 TIME_LIMIT을 적용한다. 이동·추출·비교 실패는 기존 실패 처리로 구분한다. 공유 출처는 모든 정상 대상의 수집 범위가 끝났을 때 조기 종료한다. FULL 대상이 함께 있으면 그 대상은 목록이나 작업 기한까지 계속 처리한다. 다음 구간에서 정상 추출한 항목과 필요한 상세 방문을 해당 프로젝트의 최종 참여 범위에 포함한다.
 
@@ -1492,7 +1492,7 @@ Analysis·Crawler·Ingestion은 `POST /internal/v1/parser:execute`로 격리 파
 | 1-OPEN | Ingestion → Control | SQS dataset.applied | 시작 결과 | 성공 시 후속 수집·준비 |
 | 1a | Control → Ingestion | SQS schema.prepare | 최초 승인 change_job_id·v1 스키마 정의 | Data DB에 비공개 스키마 준비 |
 | 1b | Ingestion → Control | SQS schema.prepared | 준비 결과·change_job_id | 성공한 경우에만 최초 수집 요청; 실패 시 오류 처리 |
-| 2 | Control → Crawler | SQS collection.execute | execution_reason=INITIAL, 신규 대상 collection_mode=FULL, latest_records=[] | 첫 목록부터 수집. FULL 대상은 최신값 일치 조기 종료 제외. 최대 300초 |
+| 2 | Control → Crawler | SQS collection.execute | execution_reason=INITIAL, 신규 대상 collection_mode=FULL, latest_records=[] | 첫 목록부터 출처별 최대 600초 수집. FULL 대상은 최신값 일치 조기 종료 제외 |
 | 3 | Crawler ↔ 사이트 | HTTP·브라우저 | 승인된 목록·상세·다음 목록/스크롤 규칙 | 목록은 검증된 방식으로, 상세는 브라우저로 공유 수집. 오류는 15.7~10으로 분기 |
 | 4 | Crawler → S3 | 시도별 manifest·객체 및 결과 저장 | 해당 시도의 불변 snapshot_ref·결과 이벤트 | 저장 자체는 채택이 아님. Control이 다음 단계에서 유효 시도를 확인해 채택 |
 | 5 | Crawler → Control | SQS collection.completed | 종료 사유, project_results, snapshot_ref | 적재 가능한 대상별 작업 생성 |
@@ -1518,7 +1518,7 @@ Analysis·Crawler·Ingestion은 `POST /internal/v1/parser:execute`로 격리 파
 | 2b | Control → Ingestion | 내부 HTTP 최신값 조회 | source_id, targets(project_id, project_source_id) | 프로젝트·출처별 최신 저장 사용자 필드값 최대 3건 조회 |
 | 3a | Ingestion → Control | HTTP 200 | projects[].latest_records, project_source_id, schema_version | 0건은 정상 응답이며 해당 대상 FULL 수집 |
 | 3b | Ingestion → Control | HTTP 오류 응답 | error.code, message, details | 빈 목록으로 바꾸지 않음. 비교 기준 없이 임의 수집하지 않고 기술 오류 재처리 |
-| 4 | Control → Crawler | SQS collection.execute | execution_reason=SCHEDULED, projects[].규칙·최신값 | 대상별 INCREMENTAL/FULL 기준으로 비교 |
+| 4 | Control → Crawler | SQS collection.execute | execution_reason=SCHEDULED, max_duration_seconds=300, projects[].규칙·최신값 | 대상별 INCREMENTAL/FULL 기준으로 비교 |
 | 5 | Crawler ↔ 사이트 | 목록·상세·스크롤 | 추출 순서 5개 묶음 또는 페이지 단위 | 7.2의 3건 일치 또는 2건 일치 후 한 구간 추가를 프로젝트별로 적용. 남은 FULL·증분 대상은 계속 수집 |
 | 6a | Crawler → S3 | 객체 저장 | 최종 스냅샷과 manifest | 정상 확정된 참조 확보. 전혀 변경이 없으면 새 정상 세트로 교체하지 않음 |
 | 6b | Crawler → Control | SQS collection.completed | 종료 사유, snapshot_ref, project_results | 적재 가능 대상만 다음 작업 생성 |
@@ -1643,7 +1643,7 @@ Control은 공개 시 현재 공개 스키마, 미공개 승인 v1만 있으면 
 | 1 | 웹 → Control → Analysis | list_url·analysis_id·expected_revision으로 기존 후보에 출처를 원자 연결하고 새 revision의 ADD_SOURCE 분석·수정·재검증을 시작한다. |
 | 2 | Analysis → Control → 웹 | 후보와 샘플을 표시하고 사용자가 최신 검증 후보를 승인한다. |
 | 승인 이후 | Control → Ingestion | dataset.apply BEGIN_CHANGE 및 dataset.applied 성공을 확인한다. |
-| 3 | Control → Crawler | 새 출처를 INITIAL/FULL로 최대 300초 수집한다. |
+| 3 | Control → Crawler | 새 출처를 INITIAL/FULL로 출처별 최대 600초 수집한다. |
 | 4 | Crawler → Control | 결과·최종 snapshot_ref 또는 실패를 전달한다. |
 | 5 | Control → Ingestion | 공개 프로젝트는 APPROVED_SOURCE_APPEND, 미공개 승인 v1은 새 INITIAL APPEND를 요청한다. 승인 change_job_id·snapshot_ref와 pending revision을 전달한다. |
 | 6 | Ingestion → Control | 성공 시 데이터를 공개하고 완료 결과를 전달한다. 0건·실패는 부분 적재를 공개하지 않고 확인·복구한다. |

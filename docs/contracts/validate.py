@@ -180,11 +180,31 @@ def main():
     case["projects"][0]["collection_mode"] = "FULL"
     expect_rejected(collect, case, "FULL with baseline")
     case["projects"][0]["latest_records"] = []
-    case["max_duration_seconds"] = 300
-    validate_instance(collect, case, "FULL 300-second budget")
+    for reason in ("SCHEDULED", "MANUAL", "REVISION", "RECOVERY"):
+        case["execution_reason"] = reason
+        case["max_duration_seconds"] = 300
+        validate_instance(collect, case, f"{reason} FULL 300-second budget")
+        case["max_duration_seconds"] = 301
+        expect_rejected(collect, case, f"{reason} FULL exceeds 300 seconds")
+    case["execution_reason"] = "INITIAL"
+    case["max_duration_seconds"] = 600
+    validate_instance(collect, case, "INITIAL FULL 600-second budget")
+    case["max_duration_seconds"] = 601
+    expect_rejected(collect, case, "INITIAL FULL exceeds 600 seconds")
     case = copy.deepcopy(source_collect)
-    case["max_duration_seconds"] = 61
-    expect_rejected(collect, case, "INCREMENTAL exceeds 60 seconds")
+    case["max_duration_seconds"] = 300
+    validate_instance(collect, case, "SCHEDULED INCREMENTAL 300-second budget")
+    case["max_duration_seconds"] = 301
+    expect_rejected(collect, case, "SCHEDULED INCREMENTAL exceeds 300 seconds")
+    case["max_duration_seconds"] = 60
+    validate_instance(collect, case, "SCHEDULED INCREMENTAL accepts previous 60-second budget")
+    for reason in ("INITIAL", "MANUAL", "REVISION", "RECOVERY"):
+        case = copy.deepcopy(source_collect)
+        case["execution_reason"] = reason
+        case["max_duration_seconds"] = 60
+        validate_instance(collect, case, f"{reason} INCREMENTAL 60-second budget")
+        case["max_duration_seconds"] = 61
+        expect_rejected(collect, case, f"{reason} INCREMENTAL exceeds 60 seconds")
     case = copy.deepcopy(source_collect)
     case["projects"][0]["field_connectors"][0]["selector"] = 123
     expect_rejected(collect, case, "selector must be a string")

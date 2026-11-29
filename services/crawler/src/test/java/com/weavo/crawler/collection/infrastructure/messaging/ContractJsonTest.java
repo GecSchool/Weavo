@@ -3,10 +3,13 @@ package com.weavo.crawler.collection.infrastructure.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.weavo.crawler.collection.application.CollectionJobHandlers;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -260,21 +263,38 @@ class ContractJsonTest {
         .isInstanceOf(ContractViolationException.class);
   }
 
-  @Test
-  void collectionBudgetDependsOnWhetherAnyProjectNeedsFullCollection() throws IOException {
+  @ParameterizedTest
+  @CsvSource({
+    "INITIAL, FULL, 600",
+    "INITIAL, INCREMENTAL, 60",
+    "REVISION, FULL, 300",
+    "RECOVERY, FULL, 300",
+    "SCHEDULED, FULL, 300",
+    "MANUAL, FULL, 300",
+    "SCHEDULED, INCREMENTAL, 300",
+    "MANUAL, INCREMENTAL, 60",
+    "REVISION, INCREMENTAL, 60",
+    "RECOVERY, INCREMENTAL, 60"
+  })
+  void collectionBudgetDependsOnExecutionReasonAndMode(String reason, String mode, int limit)
+      throws IOException {
     ObjectNode command = (ObjectNode) json.readTree(fixture("collection.execute"));
     var payload = (ObjectNode) command.get("payload");
-    payload.put("max_duration_seconds", 61);
-    assertThatThrownBy(() -> contract.readCommand(json.writeValueAsString(command)))
-        .isInstanceOf(ContractViolationException.class);
+    payload.put("execution_reason", reason);
     var project = (ObjectNode) payload.get("projects").get(0);
-    project.put("collection_mode", "FULL");
-    project.putArray("latest_records");
-    payload.put("max_duration_seconds", 300);
-    contract.readCommand(json.writeValueAsString(command));
-    payload.put("max_duration_seconds", 301);
-    assertThatThrownBy(() -> contract.readCommand(json.writeValueAsString(command)))
-        .isInstanceOf(ContractViolationException.class);
+    project.put("collection_mode", mode);
+    if ("FULL".equals(mode)) {
+      project.putArray("latest_records");
+    }
+
+    var processor = new CollectionJobProcessor(contract, CollectionJobHandlers.forTesting());
+    payload.put("max_duration_seconds", limit);
+    assertThat(processor.read(json.writeValueAsString(command)).workBudget())
+        .isEqualTo(Duration.ofSeconds(limit));
+    payload.put("max_duration_seconds", limit + 1);
+    assertThatThrownBy(() -> processor.read(json.writeValueAsString(command)))
+        .isInstanceOf(ContractViolationException.class)
+        .hasMessageContaining("max_duration_seconds");
   }
 
   @Test
