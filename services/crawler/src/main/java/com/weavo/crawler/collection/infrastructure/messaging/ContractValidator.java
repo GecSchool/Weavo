@@ -70,10 +70,11 @@ public final class ContractValidator {
 
   private static void collectionExecute(JsonNode payload, String path) {
     uuid(member(payload, "source_id", path, false), path + ".source_id", false);
-    choice(
-        member(payload, "execution_reason", path, false),
-        path + ".execution_reason",
-        EXECUTION_REASONS);
+    String executionReason =
+        choice(
+            member(payload, "execution_reason", path, false),
+            path + ".execution_reason",
+            EXECUTION_REASONS);
     positiveInt(
         member(payload, "max_duration_seconds", path, false), path + ".max_duration_seconds");
     positive(
@@ -107,6 +108,9 @@ public final class ContractValidator {
               member(project, "collection_mode", itemPath, false),
               itemPath + ".collection_mode",
               Set.of("FULL", "INCREMENTAL"));
+      if (executionReason.equals("REVISION") && !mode.equals("FULL")) {
+        invalid(itemPath + ".collection_mode");
+      }
       hasFullCollection |= mode.equals("FULL");
       JsonNode projectSchema = member(project, "schema", itemPath, false);
       schema(projectSchema, itemPath + ".schema", false);
@@ -120,7 +124,10 @@ public final class ContractValidator {
         invalid(itemPath + ".latest_records");
       }
     }
-    int maximumDuration = hasFullCollection ? 300 : 60;
+    int maximumDuration = "SCHEDULED".equals(executionReason) ? 300 : 60;
+    if (hasFullCollection) {
+      maximumDuration = "INITIAL".equals(executionReason) ? 600 : 300;
+    }
     if (payload.get("max_duration_seconds").intValue() > maximumDuration) {
       invalid(path + ".max_duration_seconds");
     }
