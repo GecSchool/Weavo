@@ -20,9 +20,6 @@ import com.weavo.siteaccess.SiteAccessException;
 import com.weavo.siteaccess.SiteAccessException.Kind;
 import com.weavo.siteaccess.SiteSession;
 import com.weavo.siteaccess.WorkBudget;
-import com.weavo.siteaccess.rule.FieldConnector;
-import com.weavo.siteaccess.rule.FieldConnector.DetailNavigation;
-import com.weavo.siteaccess.rule.FieldConnector.Target;
 import com.weavo.siteaccess.rule.Navigation;
 import com.weavo.siteaccess.rule.Navigation.AccessMethod;
 import com.weavo.siteaccess.rule.Navigation.PaginationType;
@@ -386,7 +383,7 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
           state, rules.extract(rules.listFields(), items.get(index), budget, values));
       var details = new ArrayList<CollectionSnapshot.Detail>();
       Map<String, List<String>> directLinks = new LinkedHashMap<>();
-      state.stage = "DETAIL_NAVIGATION";
+      var detailVisit = new CollectionDetailVisit(tab, current, list, selector, index, items);
       for (var visit : rules.detailVisits(items.get(index), values.keySet())) {
         var detailFields =
             visit.fields().stream()
@@ -400,10 +397,8 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         var listFields = rules.listConnectorsFor(detailFields);
         var consumers = FixedCollectionFields.consumers(detailFields);
         BrowserTab.DetailSnapshot detail;
-        BrowserTab.Item browserItem = null;
         try {
-          browserItem = current.reselect(selector, index, items, rule, listFields);
-          detail = tab.openDetail(browserItem, rule);
+          detail = detailVisit.open(rule, listFields);
         } catch (SiteAccessException failure) {
           if (failure.kind() == Kind.CANCELLED
               || failure.kind() == Kind.WORK_LIMIT
@@ -416,11 +411,11 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
             state.fail(consumer.projectSourceId(), consumer.fieldIds(), error);
             values.remove(consumer.projectSourceId());
           }
-          if (browserItem != null
+          if (detailVisit.itemSelected()
               && failure.kind() != Kind.DETAIL_CONTROL_UNAVAILABLE
               && !state.allFailed()) {
             state.stage = "DETAIL_RETURN";
-            current = resumeList(tab, list, selector, index, items, rule, listFields);
+            detailVisit.restoreList(rule, listFields);
           }
           continue;
         }
@@ -437,13 +432,9 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         }
 
         state.stage = "DETAIL_RETURN";
-        var returned = tab.returnToList(rule);
-        if (!returned.url().equals(list.url())) {
-          throw new SiteAccessException(Kind.BROWSER_FAILED, "Detail did not return to the list");
-        }
-        current = BrowserList.capture(tab, returned, selector);
-        current.reselect(selector, index, items, rule, listFields);
+        detailVisit.returnToList(rule, listFields);
       }
+      current = detailVisit.list();
       var urls =
           participants.stream()
               .map(id -> new CollectionSnapshot.SourceUrl(id, uniqueLink(directLinks.get(id))))
@@ -520,30 +511,6 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
           failure.error(),
           failure.rawValues());
     }
-  }
-
-  private static BrowserList resumeList(
-      BrowserTab tab,
-      PageSnapshot list,
-      String selector,
-      int index,
-      List<HtmlScope> original,
-      DetailNavigation rule,
-      List<FieldConnector> listFields) {
-    // A failed modal may still cover the list. Without a verified return this is a source failure.
-    if (rule.open().target() == Target.MODAL) {
-      throw new SiteAccessException(Kind.BROWSER_FAILED, "Could not confirm the modal return");
-    }
-    var observed = tab.awaitList(null);
-    if (!observed.url().equals(list.url()) && rule.open().target() == Target.CURRENT_TAB) {
-      observed = tab.goBack(rule.returnRule().waitSelector());
-    }
-    if (!observed.url().equals(list.url())) {
-      throw new SiteAccessException(Kind.BROWSER_FAILED, "Could not resume the verified list");
-    }
-    var resumed = BrowserList.capture(tab, observed, selector);
-    resumed.reselect(selector, index, original, rule, listFields);
-    return resumed;
   }
 
   private static CollectionCompleted result(
