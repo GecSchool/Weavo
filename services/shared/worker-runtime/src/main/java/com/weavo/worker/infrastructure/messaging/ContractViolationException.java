@@ -1,4 +1,4 @@
-package com.weavo.crawler.collection.infrastructure.messaging;
+package com.weavo.worker.infrastructure.messaging;
 
 /** A contract failure whose diagnostics are safe to include in logs. */
 public class ContractViolationException extends IllegalArgumentException {
@@ -10,7 +10,7 @@ public class ContractViolationException extends IllegalArgumentException {
     super(message, cause);
   }
 
-  static ContractViolationException fromRedactedCause(String message, Throwable cause) {
+  public static ContractViolationException fromRedactedCause(String message, Throwable cause) {
     // Parser exception messages and nested causes can include raw input.
     var redactedCause = new IllegalArgumentException(cause.getClass().getSimpleName());
     redactedCause.setStackTrace(cause.getStackTrace());

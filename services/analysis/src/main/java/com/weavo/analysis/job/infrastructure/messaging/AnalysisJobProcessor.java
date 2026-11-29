@@ -4,6 +4,7 @@ import com.weavo.analysis.job.application.AnalysisJobHandlers;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute;
 import com.weavo.worker.application.AttemptContext;
 import com.weavo.worker.application.JobProcessor;
+import com.weavo.worker.infrastructure.messaging.EventEnvelope;
 import java.time.Duration;
 import java.util.UUID;
 

@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.weavo.crawler.collection.application.CollectionJobHandlers;
+import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
+import com.weavo.worker.infrastructure.messaging.ContractViolationException;
+import com.weavo.worker.infrastructure.messaging.EventEnvelope;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
