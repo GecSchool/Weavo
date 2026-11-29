@@ -797,6 +797,63 @@ class FixedCollectionBrowserTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void stopsTheWholeSourceWhenDetailAccessIsDenied(boolean newTab) throws Exception {
+    String firstList = LIST.replace("/detail/1", "/blocked") + "<a class=next href=/next>Next</a>";
+    try (var site = new TestSite(firstList, Map.of("/next", LIST))) {
+      var base =
+          job(
+              site.url("/list"),
+              AccessMethod.HTTP,
+              OpenType.LINK,
+              newTab ? Target.NEW_TAB : Target.CURRENT_TAB);
+      var navigation =
+          new Navigation(
+              site.url("/list"),
+              List.of(),
+              new ListAccess(AccessMethod.HTTP, null),
+              "article",
+              new Pagination(
+                  PaginationType.NEXT_LINK, "a.next", "href", null, null, null, null, null));
+      var payload = base.payload();
+      var targets =
+          List.of(
+              payload.projects().getFirst(),
+              listOnlyJob(navigation).payload().projects().getFirst());
+      var request =
+          new CollectionExecute(payload.sourceId(), "SCHEDULED", 20, 4L, navigation, targets);
+      var issues = new ArrayList<String>();
+
+      var result =
+          collection(
+                  site.access(),
+                  (key, type, bytes) -> {
+                    throw new AssertionError("Blocked source must not reach snapshot upload");
+                  })
+              .execute(
+                  new Job<>(base.id(), base.expiresAt(), base.workBudget(), request),
+                  attempt(Duration.ofSeconds(15)),
+                  (projectSource, fields, error) -> {
+                    assertThat(projectSource).isNull();
+                    assertThat(fields).isEmpty();
+                    issues.add(error.code());
+                  });
+
+      assertThat(result.status()).isEqualTo("FAILED");
+      assertThat(result.stopReason()).isEqualTo("ACCESS_BLOCKED");
+      assertThat(result.error().stage()).isEqualTo("DETAIL_NAVIGATION");
+      assertThat(result.error().details()).containsEntry("reason", "ACCESS_BLOCKED");
+      assertThat(result.projectResults())
+          .allSatisfy(project -> {
+            assertThat(project.status()).isEqualTo("FAILED");
+            assertThat(project.canIngest()).isFalse();
+          });
+      assertThat(issues).containsExactly("ACCESS_BLOCKED");
+      assertThat(site.requests).contains("/blocked").doesNotContain("/next", "/detail/2");
+    }
+  }
+
   @Test
   void deniedListIsAnAccessFailureInsteadOfAnEmptyList() throws Exception {
     try (var site = new TestSite(LIST)) {

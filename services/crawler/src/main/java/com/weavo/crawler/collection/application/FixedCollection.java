@@ -402,7 +402,8 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
         } catch (SiteAccessException failure) {
           if (failure.kind() == Kind.CANCELLED
               || failure.kind() == Kind.WORK_LIMIT
-              || failure.kind() == Kind.LIST_CHANGED) {
+              || failure.kind() == Kind.LIST_CHANGED
+              || isAccessBlocked(failure.kind())) {
             throw failure;
           }
           state.failureStopReason = stopReason(failure.kind(), state);
@@ -511,6 +512,10 @@ public final class FixedCollection implements CollectionJobHandlers.Handler {
           failure.error(),
           failure.rawValues());
     }
+  }
+
+  private static boolean isAccessBlocked(Kind kind) {
+    return kind == Kind.ACCESS_BLOCKED || kind == Kind.ROBOTS_DENIED || kind == Kind.INVALID_URL;
   }
 
   private static CollectionCompleted result(
