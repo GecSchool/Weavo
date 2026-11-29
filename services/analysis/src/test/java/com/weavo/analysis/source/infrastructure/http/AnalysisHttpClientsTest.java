@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -84,6 +86,42 @@ class AnalysisHttpClientsTest {
           .doesNotContain("ignored()");
       assertThat(result.navigation().listUrl()).isEqualTo(LIST);
       assertThat(result.fields().getFirst().connector().location()).isEqualTo(Location.LIST);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"SCROLL", "CLICK_NEXT", "LOAD_MORE"})
+  void rejectsAMissingWaitSelectorBeforeBindingTheNavigation(String type) throws Exception {
+    var previous = new AtomicReference<JsonNode>();
+    String invalid = PROPOSAL.replace("NEXT_LINK", type);
+    try (var server =
+        new Stub(exchange -> {
+          previous.set(read(exchange));
+          reply(
+              exchange,
+              200,
+              Map.of(
+                  "status",
+                  "completed",
+                  "output",
+                  List.of(
+                      Map.of(
+                          "type",
+                          "message",
+                          "content",
+                          List.of(Map.of("type", "output_text", "text", invalid))))));
+        })) {
+      var provider =
+          new OpenAiCandidateGenerator(
+              HttpClient.newHttpClient(), server.url(), "fixture-key", "gpt-6.1-terra");
+      assertThatThrownBy(() -> provider.propose(input(), budget()))
+          .isInstanceOf(SourceCandidateGenerator.InvalidPagination.class)
+          .hasMessage("PAGINATION_WAIT_SELECTOR_REQUIRED");
+      var variants =
+          previous
+              .get()
+              .at("/text/format/schema/properties/navigation/properties/pagination/anyOf");
+      assertThat(variants.toString()).contains("SCROLL", "CLICK_NEXT", "LOAD_MORE");
     }
   }
 

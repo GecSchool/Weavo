@@ -400,6 +400,30 @@ class SourceAnalysisBrowserSmokeTest {
   }
 
   @Test
+  void passesMissingPaginationReadinessToTheNextProposal() throws Exception {
+    try (var site = new TestSite(false)) {
+      var calls = new AtomicInteger();
+      var analyzer =
+          analyzer(
+              site,
+              (input, budget) -> {
+                if (calls.incrementAndGet() == 1) {
+                  throw new SourceCandidateGenerator.InvalidPagination(
+                      "PAGINATION_WAIT_SELECTOR_REQUIRED");
+                }
+                assertThat(input.previousFailure().stage()).isEqualTo("LIST_NAVIGATION");
+                assertThat(input.previousFailure().reason())
+                    .isEqualTo("PAGINATION_WAIT_SELECTOR_REQUIRED");
+                return candidate(input.listUrl(), "h2", null, "a.next");
+              });
+
+      var result = analyzer.analyze(site.url(), "공지 수집", budget(Duration.ofSeconds(12)));
+      assertThat(result.failure()).isNull();
+      assertThat(calls.get()).isEqualTo(2);
+    }
+  }
+
+  @Test
   void rejectsTheCandidateWhenHttpProbeReceives403() throws Exception {
     try (var site = new TestSite(false)) {
       var httpDenials = new AtomicInteger();
