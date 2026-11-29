@@ -11,9 +11,9 @@ import com.weavo.analysis.job.infrastructure.messaging.Messages.Schema;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.SchemaField;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.SourceConfig;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
-import com.weavo.analysis.source.application.SourceAnalyzer;
 import com.weavo.analysis.source.application.SourceCandidate;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.Unavailable;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.extraction.FieldValueConverter;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.siteaccess.SiteAccessException;
@@ -31,8 +31,6 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import software.amazon.awssdk.core.exception.SdkException;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import tools.jackson.core.JacksonException;
 
 /** Proposes bounded repairs and verifies them against each affected project's own baseline. */
@@ -100,14 +98,12 @@ public final class RecoveryAnalysis {
                 : "INVALID_RECOVERY_BASELINE";
         unavailable.put(
             baseline.projectSourceId(), unverified(baseline.projectSourceId(), reason, false));
-      } catch (NoSuchKeyException error) {
+      } catch (AnalysisArtifacts.ReadFailed error) {
+        String reason =
+            error.missing() ? "APPROVED_SAMPLE_MISSING" : "BASELINE_STORAGE_READ_FAILED";
         unavailable.put(
             baseline.projectSourceId(),
-            unverified(baseline.projectSourceId(), "APPROVED_SAMPLE_MISSING", false));
-      } catch (SdkException error) {
-        unavailable.put(
-            baseline.projectSourceId(),
-            unverified(baseline.projectSourceId(), "BASELINE_STORAGE_READ_FAILED", true));
+            unverified(baseline.projectSourceId(), reason, !error.missing()));
       }
     }
     if (!unavailable.isEmpty()) {
@@ -126,7 +122,7 @@ public final class RecoveryAnalysis {
     String purpose = request.collectionPurpose();
     var previous = anchor;
     var failure =
-        new SourceAnalyzer.Failure(
+        new SourceValidation.Failure(
             failureContext.error().stage(),
             affected.size() == 1 ? affected.iterator().next() : null,
             failureContext.error().code());
@@ -169,7 +165,7 @@ public final class RecoveryAnalysis {
         return unavailable(
             request, attempt, everyTarget(request, "REPAIR_MODEL_UNAVAILABLE", true));
       } catch (IllegalArgumentException error) {
-        failure = new SourceAnalyzer.Failure(STAGE, null, "INVALID_RECOVERY_PROPOSAL");
+        failure = new SourceValidation.Failure(STAGE, null, "INVALID_RECOVERY_PROPOSAL");
       } catch (SiteAccessException error) {
         if (error.kind() == SiteAccessException.Kind.CANCELLED) {
           throw new CancellationException("The recovery attempt was cancelled");
@@ -205,7 +201,7 @@ public final class RecoveryAnalysis {
         return invalid(target, "REPAIR_CHANGED_LIST_URL");
       }
       SourceCandidate candidate;
-      SourceAnalyzer.Verification checked;
+      SourceValidation.Verification checked;
       Schema changed = null;
       var comparison = RecoveryEvidence.comparison(target.history(), target.baseline().schema());
       if (shared) {
@@ -235,7 +231,7 @@ public final class RecoveryAnalysis {
         candidate = new SourceCandidate(approved.navigation(), repaired);
         changed = changedSchema(target.baseline().schema(), candidate);
         if (changed != null) {
-          comparison = sample -> SourceAnalyzer.RecoveryMatch.COMPLETE;
+          comparison = sample -> SourceValidation.RecoveryMatch.COMPLETE;
         }
         var outcome =
             connectorCheck.verify(
@@ -257,19 +253,19 @@ public final class RecoveryAnalysis {
       }
       var failure = checked.failure();
       if (failure == null && (checked.navigation() == null || checked.samples().isEmpty())) {
-        failure = new SourceAnalyzer.Failure(STAGE, null, "RECOVERY_SAMPLE_MISSING");
+        failure = new SourceValidation.Failure(STAGE, null, "RECOVERY_SAMPLE_MISSING");
       }
       if (failure == null && changed != null) {
         boolean incompatible =
             cannotUseApprovedSchema(target.baseline().schema(), checked.samples());
         failure =
-            new SourceAnalyzer.Failure(
+            new SourceValidation.Failure(
                 STAGE, null, incompatible ? "SCHEMA_CHANGE_REQUIRED" : "SCHEMA_CHANGE_NOT_PROVEN");
       }
       if (failure == null
           && !RecoveryEvidence.matches(
               target.history(), target.baseline().schema(), checked.samples())) {
-        failure = new SourceAnalyzer.Failure(STAGE, null, "RECOVERY_VALUES_MISMATCH");
+        failure = new SourceValidation.Failure(STAGE, null, "RECOVERY_VALUES_MISMATCH");
       }
       return new Checked(target, candidate, checked, changed, failure);
     } catch (IllegalArgumentException error) {
@@ -278,11 +274,11 @@ public final class RecoveryAnalysis {
   }
 
   private static Checked invalid(Target target, String reason) {
-    var error = new SourceAnalyzer.Failure(STAGE, null, reason);
+    var error = new SourceValidation.Failure(STAGE, null, reason);
     return new Checked(
         target,
         target.approved(),
-        new SourceAnalyzer.Verification(null, List.of(), error),
+        new SourceValidation.Verification(null, List.of(), error),
         null,
         error);
   }
@@ -303,12 +299,12 @@ public final class RecoveryAnalysis {
   }
 
   private static boolean cannotUseApprovedSchema(
-      Schema schema, List<SourceAnalyzer.Sample> samples) {
+      Schema schema, List<SourceValidation.Sample> samples) {
     var approved =
         schema.fields().stream()
             .collect(Collectors.toMap(SchemaField::fieldId, Function.identity()));
     return samples.stream()
-        .filter(SourceAnalyzer.Sample::complete)
+        .filter(SourceValidation.Sample::complete)
         .flatMap(row -> row.fields().stream())
         .anyMatch(field -> {
           var definition = approved.get(field.fieldId());
@@ -473,7 +469,7 @@ public final class RecoveryAnalysis {
     return completed(request, attempt, "FAILED", false, null, results, error);
   }
 
-  private static boolean technical(SourceAnalyzer.Failure failure) {
+  private static boolean technical(SourceValidation.Failure failure) {
     return failure != null
         && failure.stage() != null
         && Set.of("PARSER_CALL", "LLM_CALL", "TIME_LIMIT").contains(failure.stage());
@@ -543,9 +539,9 @@ public final class RecoveryAnalysis {
   private record Checked(
       Target target,
       SourceCandidate candidate,
-      SourceAnalyzer.Verification check,
+      SourceValidation.Verification check,
       Schema changedSchema,
-      SourceAnalyzer.Failure failure) {
+      SourceValidation.Failure failure) {
     boolean accepted() {
       return failure == null;
     }
@@ -556,7 +552,7 @@ public final class RecoveryAnalysis {
     SourceCandidate propose(
         SourceCandidate approved,
         SourceCandidate previous,
-        SourceAnalyzer.Failure failure,
+        SourceValidation.Failure failure,
         String purpose,
         boolean shared,
         AttemptContext attempt)
@@ -565,20 +561,20 @@ public final class RecoveryAnalysis {
 
   @FunctionalInterface
   public interface NavigationCheck {
-    SourceAnalyzer.Verification verify(
+    SourceValidation.Verification verify(
         SourceCandidate candidate,
-        Function<SourceAnalyzer.Sample, SourceAnalyzer.RecoveryMatch> comparison,
+        Function<SourceValidation.Sample, SourceValidation.RecoveryMatch> comparison,
         AttemptContext attempt)
         throws InterruptedException;
   }
 
   @FunctionalInterface
   public interface ConnectorCheck {
-    SourceAnalyzer.RepairCheck verify(
+    SourceValidation.RepairCheck verify(
         SourceCandidate candidate,
         String purpose,
         Set<String> affected,
-        Function<SourceAnalyzer.Sample, SourceAnalyzer.RecoveryMatch> comparison,
+        Function<SourceValidation.Sample, SourceValidation.RecoveryMatch> comparison,
         AttemptContext attempt)
         throws InterruptedException;
   }

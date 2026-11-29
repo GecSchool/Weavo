@@ -10,8 +10,8 @@ import com.weavo.analysis.job.infrastructure.messaging.AnalysisJobProcessor;
 import com.weavo.analysis.job.infrastructure.messaging.ContractJson;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.*;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
-import com.weavo.analysis.source.application.SourceAnalyzer;
 import com.weavo.analysis.source.application.SourceCandidate;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.extraction.FieldExtractor;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.extraction.FieldValueProcessor;
@@ -63,8 +63,8 @@ class RecoveryAnalysisTest {
             },
             (rules, comparison, attempt) -> {
               checks.incrementAndGet();
-              return new SourceAnalyzer.Verification(
-                  null, List.of(), new SourceAnalyzer.Failure("ACCESS", null, "ACCESS_BLOCKED"));
+              return new SourceValidation.Verification(
+                  null, List.of(), new SourceValidation.Failure("ACCESS", null, "ACCESS_BLOCKED"));
             },
             (rules, purpose, affected, comparison, attempt) -> {
               throw new AssertionError("Expected a shared navigation recovery");
@@ -164,7 +164,8 @@ class RecoveryAnalysisTest {
               throw new AssertionError("Connector-only repair");
             },
             (rules, purpose, affected, comparison, attempt) ->
-                new SourceAnalyzer.RepairCheck(rules, verify(rules, List.of("No longer a number"))),
+                new SourceValidation.RepairCheck(
+                    rules, verify(rules, List.of("No longer a number"))),
             artifacts(storage));
     var result =
         repair.execute(id(), request(Purpose.REPAIR_CONNECTOR, List.of(target)), attempt());
@@ -197,7 +198,7 @@ class RecoveryAnalysisTest {
                   iteration == 1
                       ? IntStream.range(0, count - 1).mapToObj(index -> "Notice " + index).toList()
                       : IntStream.range(0, count).mapToObj(index -> "Notice " + index).toList();
-              return new SourceAnalyzer.RepairCheck(rules, verify(rules, values));
+              return new SourceValidation.RepairCheck(rules, verify(rules, values));
             },
             artifacts(storage));
     var request = request(Purpose.REPAIR_CONNECTOR, List.of(target));
@@ -309,10 +310,12 @@ class RecoveryAnalysisTest {
               called.incrementAndGet();
               var result =
                   "parser-disabled".equals(mode)
-                      ? new SourceAnalyzer.Verification(
-                          null, List.of(), new SourceAnalyzer.Failure("PARSER_CALL", null, "DOWN"))
+                      ? new SourceValidation.Verification(
+                          null,
+                          List.of(),
+                          new SourceValidation.Failure("PARSER_CALL", null, "DOWN"))
                       : verify(rules, List.of("Approved value"));
-              return new SourceAnalyzer.RepairCheck(rules, result);
+              return new SourceValidation.RepairCheck(rules, result);
             },
             artifacts);
     var result =
@@ -374,12 +377,13 @@ class RecoveryAnalysisTest {
                       Type.NUMBER,
                       false);
               var sample =
-                  new SourceAnalyzer.Sample(
-                      null, List.of(new SourceAnalyzer.FieldObservation(field, invalid)), false);
-              return new SourceAnalyzer.Verification(
+                  new SourceValidation.Sample(
+                      null, List.of(new SourceValidation.FieldObservation(field, invalid)), false);
+              return new SourceValidation.Verification(
                   null,
                   List.of(sample),
-                  new SourceAnalyzer.Failure("TYPE_CONVERSION", field, invalid.failure().reason()));
+                  new SourceValidation.Failure(
+                      "TYPE_CONVERSION", field, invalid.failure().reason()));
             },
             (rules, purpose, affected, comparison, attempt) -> {
               throw new AssertionError("Shared recovery does not generate an approval candidate");
@@ -457,20 +461,20 @@ class RecoveryAnalysisTest {
         null);
   }
 
-  private static SourceAnalyzer.Verification verify(SourceCandidate rules, List<String> values) {
+  private static SourceValidation.Verification verify(SourceCandidate rules, List<String> values) {
     String field = rules.fields().getFirst().connector().fieldId();
     var processor =
         new FieldValueProcessor((code, raw) -> {
           throw new AssertionError("No parser in this fixture");
         });
-    return new SourceAnalyzer.Verification(
+    return new SourceValidation.Verification(
         rules.navigation(),
         values.stream()
             .map(value ->
-                new SourceAnalyzer.Sample(
+                new SourceValidation.Sample(
                     null,
                     List.of(
-                        new SourceAnalyzer.FieldObservation(
+                        new SourceValidation.FieldObservation(
                             field,
                             processor.process(
                                 new FieldExtractor.Result(

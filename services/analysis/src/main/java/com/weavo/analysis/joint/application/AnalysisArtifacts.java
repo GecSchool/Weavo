@@ -49,6 +49,20 @@ public final class AnalysisArtifacts {
     return "/" + jobId + "/" + attempt.id();
   }
 
+  public static final class ReadFailed extends RuntimeException {
+    private final boolean missing;
+
+    public ReadFailed(boolean missing, Throwable cause) {
+      super(
+          missing ? "Analysis artifact is missing" : "Analysis artifact could not be read", cause);
+      this.missing = missing;
+    }
+
+    public boolean missing() {
+      return missing;
+    }
+  }
+
   @FunctionalInterface
   public interface Read {
     byte[] get(String key);

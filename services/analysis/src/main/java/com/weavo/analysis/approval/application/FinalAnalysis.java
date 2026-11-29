@@ -10,9 +10,9 @@ import com.weavo.analysis.job.infrastructure.messaging.Messages.Schema;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.SourceConfig;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
 import com.weavo.analysis.joint.application.JointAnalysis;
-import com.weavo.analysis.source.application.SourceAnalyzer;
 import com.weavo.analysis.source.application.SourceCandidate;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.Unavailable;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.siteaccess.SiteAccessException;
 import com.weavo.siteaccess.rule.Navigation;
@@ -106,7 +106,7 @@ public final class FinalAnalysis {
         configs.add(config);
         continue;
       }
-      SourceAnalyzer.Verification check;
+      SourceValidation.Verification check;
       try {
         var requestedUrl = requestedUrls.get(id);
         if (requestedUrl != null
@@ -117,10 +117,10 @@ public final class FinalAnalysis {
         check = verification.verify(source(candidate.schema(), config), attempt);
       } catch (IllegalArgumentException error) {
         check =
-            new SourceAnalyzer.Verification(
+            new SourceValidation.Verification(
                 null,
                 List.of(),
-                new SourceAnalyzer.Failure("CANDIDATE", null, "INVALID_FIELD_MAPPING"));
+                new SourceValidation.Failure("CANDIDATE", null, "INVALID_FIELD_MAPPING"));
       }
       var failure = check.failure();
       if (failure == null
@@ -130,14 +130,15 @@ public final class FinalAnalysis {
                   .anyMatch(row ->
                       !row.complete()
                           || row.fields().size() != candidate.schema().fields().size()))) {
-        failure = new SourceAnalyzer.Failure("CANDIDATE", null, "INCOMPLETE_VALIDATION_SAMPLE");
+        failure = new SourceValidation.Failure("CANDIDATE", null, "INCOMPLETE_VALIDATION_SAMPLE");
       }
       if (failure == null
           && recheck
           && config.navigation().listAccess().method() == AccessMethod.HTTP
           && check.navigation().listAccess().method() != AccessMethod.HTTP) {
         failure =
-            new SourceAnalyzer.Failure("LIST_NAVIGATION", null, "APPROVED_HTTP_RULE_NOT_VERIFIED");
+            new SourceValidation.Failure(
+                "LIST_NAVIGATION", null, "APPROVED_HTTP_RULE_NOT_VERIFIED");
       }
 
       ObjectReference sample =
@@ -147,7 +148,7 @@ public final class FinalAnalysis {
               ? null
               : samples.save(jobId, request, id, check.samples(), attempt);
       if (failure == null && sample == null) {
-        failure = new SourceAnalyzer.Failure("LIST", null, "NO_VALIDATION_SAMPLES");
+        failure = new SourceValidation.Failure("LIST", null, "NO_VALIDATION_SAMPLES");
       }
       if (failure != null) {
         results.put(id, failed(id, failure, sample, refs.get(id)));
@@ -172,7 +173,7 @@ public final class FinalAnalysis {
             id,
             failed(
                 id,
-                new SourceAnalyzer.Failure("CANDIDATE", null, "SOURCE_CONFIG_MISSING"),
+                new SourceValidation.Failure("CANDIDATE", null, "SOURCE_CONFIG_MISSING"),
                 null,
                 null));
       }
@@ -270,7 +271,7 @@ public final class FinalAnalysis {
 
   static AnalysisSourceResult failed(
       String id,
-      SourceAnalyzer.Failure failure,
+      SourceValidation.Failure failure,
       ObjectReference sample,
       ObjectReference intermediate) {
     var error = ApprovalSamples.error(failure);
@@ -310,7 +311,7 @@ public final class FinalAnalysis {
 
   @FunctionalInterface
   public interface Verification {
-    SourceAnalyzer.Verification verify(SourceCandidate source, AttemptContext attempt)
+    SourceValidation.Verification verify(SourceCandidate source, AttemptContext attempt)
         throws InterruptedException;
   }
 }

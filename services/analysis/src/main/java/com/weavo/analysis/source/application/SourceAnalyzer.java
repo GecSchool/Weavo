@@ -1,9 +1,20 @@
 package com.weavo.analysis.source.application;
 
+import static com.weavo.analysis.source.application.SourceValidation.accessFailure;
+import static com.weavo.analysis.source.application.SourceValidation.invalid;
+
 import com.weavo.analysis.source.application.SourceCandidateGenerator.DetailField;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.DetailInput;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.DetailSample;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.DetailTarget;
+import com.weavo.analysis.source.application.SourceValidation.Failure;
+import com.weavo.analysis.source.application.SourceValidation.FieldObservation;
+import com.weavo.analysis.source.application.SourceValidation.InvalidCandidate;
+import com.weavo.analysis.source.application.SourceValidation.RecoveryMatch;
+import com.weavo.analysis.source.application.SourceValidation.RepairCheck;
+import com.weavo.analysis.source.application.SourceValidation.Result;
+import com.weavo.analysis.source.application.SourceValidation.Sample;
+import com.weavo.analysis.source.application.SourceValidation.Verification;
 import com.weavo.extraction.FieldExtractor;
 import com.weavo.extraction.FieldValueProcessor;
 import com.weavo.extraction.HtmlScope;
@@ -99,7 +110,7 @@ public final class SourceAnalyzer {
           failure = new Failure("CANDIDATE", null, "INVALID_CANDIDATE");
         } catch (SiteAccessException error) {
           if (!canCorrect(error.kind())) {
-            return failed(error);
+            return new Result(null, List.of(), accessFailure(error));
           }
           failure = new Failure("NAVIGATION", null, error.kind().name());
         }
@@ -109,7 +120,7 @@ public final class SourceAnalyzer {
         return new Result(
             null, List.of(), new Failure("TIME_LIMIT", failure.candidateKey(), failure.reason()));
       }
-      return failed(error);
+      return new Result(null, List.of(), accessFailure(error));
     }
   }
 
@@ -197,7 +208,7 @@ public final class SourceAnalyzer {
               List.copyOf(capture.samples),
               new Failure("PARSER_CALL", null, error.getMessage())));
     } catch (SiteAccessException error) {
-      var failure = failed(error).failure();
+      var failure = accessFailure(error);
       return new RepairCheck(null, new Verification(null, List.copyOf(capture.samples), failure));
     } catch (IllegalArgumentException | IllegalStateException error) {
       return new RepairCheck(
@@ -295,19 +306,6 @@ public final class SourceAnalyzer {
       case INVALID_URL, BROWSER_FAILED, BROWSER_TIMEOUT, REDIRECT_LIMIT -> true;
       default -> false;
     };
-  }
-
-  private static Result failed(SiteAccessException error) {
-    if (error.kind() == SiteAccessException.Kind.CANCELLED) {
-      throw new CancellationException("Source analysis was cancelled");
-    }
-    String stage =
-        switch (error.kind()) {
-          case WORK_LIMIT -> "TIME_LIMIT";
-          case LIST_CHANGED -> "DETAIL_RETURN";
-          default -> "ACCESS";
-        };
-    return new Result(null, List.of(), new Failure(stage, null, error.kind().name()));
   }
 
   private static SourceCandidate browserCandidate(SourceCandidate generated, String requestedUrl) {
@@ -936,23 +934,6 @@ public final class SourceAnalyzer {
         extraction, parser == null ? null : parser.code(), field.type(), field.nullable());
   }
 
-  private static InvalidCandidate invalid(String stage, String field, String reason) {
-    return new InvalidCandidate(new Failure(stage, field, reason));
-  }
-
-  private static final class InvalidCandidate extends RuntimeException {
-    private final Failure failure;
-
-    InvalidCandidate(Failure failure) {
-      super(failure.reason());
-      this.failure = failure;
-    }
-
-    Failure failure() {
-      return failure;
-    }
-  }
-
   private static final class Capture {
     final boolean verifyHttp;
     HttpListProbe httpProbe;
@@ -1000,12 +981,6 @@ public final class SourceAnalyzer {
 
   private record ListFieldInput(SourceCandidate.Field field, FieldExtractor.Result extraction) {}
 
-  public enum RecoveryMatch {
-    UNMATCHED,
-    MATCHED,
-    COMPLETE
-  }
-
   private record ListRow(
       BrowserList original,
       BrowserList current,
@@ -1026,17 +1001,4 @@ public final class SourceAnalyzer {
 
   private record RefinedDetails(
       SourceCandidate candidate, BrowserList list, Map<DetailNavigation, DetailSnapshot> details) {}
-
-  public record FieldObservation(String fieldId, FieldValueProcessor.Result result) {}
-
-  public record Sample(String sourceUrl, List<FieldObservation> fields, boolean complete) {}
-
-  public record Verification(Navigation navigation, List<Sample> samples, Failure failure) {}
-
-  public record RepairCheck(SourceCandidate candidate, Verification verification) {}
-
-  public record Failure(String stage, String candidateKey, String reason) {}
-
-  public record Result(
-      SourceCandidate candidate, List<Map<String, Object>> samples, Failure failure) {}
 }

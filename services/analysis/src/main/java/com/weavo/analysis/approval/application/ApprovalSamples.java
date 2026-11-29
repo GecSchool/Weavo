@@ -4,7 +4,7 @@ import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.MessageError;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.ObjectReference;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
-import com.weavo.analysis.source.application.SourceAnalyzer;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.worker.application.AttemptContext;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -23,7 +23,7 @@ final class ApprovalSamples {
       String jobId,
       AnalysisExecute request,
       String source,
-      List<SourceAnalyzer.Sample> observed,
+      List<SourceValidation.Sample> observed,
       AttemptContext attempt)
       throws InterruptedException {
     return save(jobId, request, request.projectId(), source, observed, attempt);
@@ -34,7 +34,7 @@ final class ApprovalSamples {
       AnalysisExecute request,
       String project,
       String source,
-      List<SourceAnalyzer.Sample> observed,
+      List<SourceValidation.Sample> observed,
       AttemptContext attempt)
       throws InterruptedException {
     if (observed.isEmpty()) {
@@ -93,7 +93,7 @@ final class ApprovalSamples {
           expires = captured.plus(7, ChronoUnit.DAYS).toString();
         }
         var failure =
-            new SourceAnalyzer.Failure(problem.stage().name(), field.fieldId(), problem.reason());
+            new SourceValidation.Failure(problem.stage().name(), field.fieldId(), problem.reason());
         fields.add(
             new FieldSample(
                 field.fieldId(),
@@ -121,7 +121,7 @@ final class ApprovalSamples {
         attempt);
   }
 
-  static MessageError error(SourceAnalyzer.Failure failure) {
+  static MessageError error(SourceValidation.Failure failure) {
     var details =
         failure.candidateKey() == null
             ? Map.<String, Object>of("reason", failure.reason())
