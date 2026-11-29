@@ -44,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @EnabledIfSystemProperty(named = "weavo.browser.smoke", matches = "true")
@@ -165,8 +166,10 @@ class SourceAnalysisBrowserSmokeTest {
     }
   }
 
-  @Test
-  void confirmsDetailFieldsFromTheOpenedPageBeforeAcceptingValues() throws Exception {
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "공지 본문 수집")
+  void confirmsDetailFieldsFromTheOpenedPageBeforeAcceptingValues(String purpose) throws Exception {
     try (var site = new TestSite(false)) {
       var proposals = new AtomicInteger();
       var refinements = new AtomicInteger();
@@ -196,7 +199,7 @@ class SourceAnalysisBrowserSmokeTest {
               },
               input -> {
                 refinements.incrementAndGet();
-                assertThat(input.collectionPurpose()).isEqualTo("공지 본문 수집");
+                assertThat(input.collectionPurpose()).isEqualTo(purpose);
                 assertThat(input.samples())
                     .singleElement()
                     .satisfies(sample -> {
@@ -210,7 +213,7 @@ class SourceAnalysisBrowserSmokeTest {
       var analyzer =
           new SourceAnalyzer(
               site.access(), new FieldValueProcessor(new JavaFieldParser()), generator);
-      var output = analyzer.analyze(site.url(), "공지 본문 수집", budget(Duration.ofSeconds(15)));
+      var output = analyzer.analyze(site.url(), purpose, budget(Duration.ofSeconds(15)));
       assertThat(output.failure()).isNull();
       assertThat(output.candidate().fields().get(1).connector().selector()).isEqualTo(".body");
       assertThat(output.samples().stream().map(sample -> sample.get("body")))
