@@ -90,7 +90,19 @@ public final class FinalAnalysis {
       return completed(
           request, attempt, "FAILED", null, null, ordered(request, results), firstError(results));
     }
+    return verifyCandidate(
+        jobId, request, attempt, candidate, recommendationSampleCount, refs, results);
+  }
 
+  AnalysisCompleted verifyCandidate(
+      String jobId,
+      AnalysisExecute request,
+      AttemptContext attempt,
+      Candidate candidate,
+      Integer recommendationSampleCount,
+      Map<String, ObjectReference> refs,
+      Map<String, AnalysisSourceResult> results)
+      throws InterruptedException {
     boolean recheck = "RECHECK_SOURCE".equals(request.purpose());
     var configs = new ArrayList<SourceConfig>();
     var targets = new HashSet<String>();
@@ -281,7 +293,7 @@ public final class FinalAnalysis {
     return new AnalysisSourceResult(id, "FAILED", status, sample, error, intermediate);
   }
 
-  private static AnalysisCompleted technical(
+  static AnalysisCompleted technical(
       AnalysisExecute request, AttemptContext attempt, String stage, String reason) {
     var error =
         new MessageError(
