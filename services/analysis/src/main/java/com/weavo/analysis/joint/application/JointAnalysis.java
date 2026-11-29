@@ -1,7 +1,7 @@
 package com.weavo.analysis.joint.application;
 
 import com.weavo.analysis.job.infrastructure.messaging.Messages.*;
-import com.weavo.analysis.source.application.SourceAnalyzer;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.siteaccess.WorkBudget;
 import com.weavo.siteaccess.rule.FieldConnector;
 import com.weavo.siteaccess.rule.FieldConnector.Location;
@@ -41,7 +41,7 @@ public final class JointAnalysis {
         new WorkBudget(
             attempt.workDeadline(), attempt::isCancellationRequested, attempt::requireWorkAllowed);
     Map<String, Material> materials = new LinkedHashMap<>();
-    Map<String, SourceAnalyzer.Failure> failures = new LinkedHashMap<>();
+    Map<String, SourceValidation.Failure> failures = new LinkedHashMap<>();
     Set<String> incoming = new HashSet<>();
     for (var source : request.sources()) {
       String id = source.projectSourceId();
@@ -143,7 +143,7 @@ public final class JointAnalysis {
       String jobId,
       AnalysisExecute request,
       AnalysisSource source,
-      SourceAnalyzer.Result result,
+      SourceValidation.Result result,
       AttemptContext attempt) {
     var candidate = result.candidate();
     var samples = result.samples().stream().limit(SAMPLE_LIMIT).toList();
@@ -227,7 +227,7 @@ public final class JointAnalysis {
       Map<String, Material> materials,
       Candidate previous,
       Set<String> incoming,
-      Map<String, SourceAnalyzer.Failure> failures) {
+      Map<String, SourceValidation.Failure> failures) {
     var fields = new LinkedHashMap<String, SchemaField>();
     var names = new HashSet<String>();
     var configs = new LinkedHashMap<String, SourceConfig>();
@@ -335,7 +335,7 @@ public final class JointAnalysis {
         }
       } else if (entry.getValue().isEmpty()) {
         failures.put(
-            id, new SourceAnalyzer.Failure("CANDIDATE", null, "NO_EXISTING_FIELD_MAPPING"));
+            id, new SourceValidation.Failure("CANDIDATE", null, "NO_EXISTING_FIELD_MAPPING"));
         continue;
       }
       var previousConfig = configs.get(id);
@@ -394,7 +394,7 @@ public final class JointAnalysis {
   public record Result(
       Candidate candidate,
       Map<String, ObjectReference> intermediates,
-      Map<String, SourceAnalyzer.Failure> failures,
+      Map<String, SourceValidation.Failure> failures,
       int normalSampleCount) {
     public boolean lowSample() {
       return normalSampleCount < 10;
@@ -403,7 +403,7 @@ public final class JointAnalysis {
 
   @FunctionalInterface
   public interface Discovery {
-    SourceAnalyzer.Result analyze(String url, String purpose, AttemptContext attempt)
+    SourceValidation.Result analyze(String url, String purpose, AttemptContext attempt)
         throws InterruptedException;
   }
 }

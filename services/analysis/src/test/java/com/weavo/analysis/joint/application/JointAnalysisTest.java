@@ -8,8 +8,8 @@ import static org.mockito.Mockito.when;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisSource;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.IntermediateReference;
-import com.weavo.analysis.source.application.SourceAnalyzer;
 import com.weavo.analysis.source.application.SourceCandidate;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.siteaccess.rule.FieldConnector;
 import com.weavo.siteaccess.rule.FieldConnector.Location;
@@ -236,7 +236,7 @@ class JointAnalysisTest {
         });
   }
 
-  private static SourceAnalyzer.Result source(String url, int count, String... keys) {
+  private static SourceValidation.Result source(String url, int count, String... keys) {
     var nav =
         new Navigation(
             url,
@@ -269,12 +269,12 @@ class JointAnalysisTest {
               return values;
             })
             .toList();
-    return new SourceAnalyzer.Result(new SourceCandidate(nav, fields), result, null);
+    return new SourceValidation.Result(new SourceCandidate(nav, fields), result, null);
   }
 
-  private static SourceAnalyzer.Result failed() {
-    return new SourceAnalyzer.Result(
-        null, List.of(), new SourceAnalyzer.Failure("LIST", null, "NO_LIST_ITEMS"));
+  private static SourceValidation.Result failed() {
+    return new SourceValidation.Result(
+        null, List.of(), new SourceValidation.Failure("LIST", null, "NO_LIST_ITEMS"));
   }
 
   private static AnalysisExecute request(String... urls) {

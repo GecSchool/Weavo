@@ -22,20 +22,20 @@ public final class SourceDiscovery {
     this.parser = parser;
   }
 
-  public SourceAnalyzer.Result analyze(String url, String purpose, AttemptContext attempt)
+  public SourceValidation.Result analyze(String url, String purpose, AttemptContext attempt)
       throws InterruptedException {
     var budget = budget(attempt);
     return analyzer(budget).analyze(url, purpose, budget);
   }
 
-  public SourceAnalyzer.Verification verify(SourceCandidate candidate, AttemptContext attempt) {
+  public SourceValidation.Verification verify(SourceCandidate candidate, AttemptContext attempt) {
     var budget = budget(attempt);
     return analyzer(budget).verify(candidate, budget);
   }
 
-  public SourceAnalyzer.Verification verifyNavigationRepair(
+  public SourceValidation.Verification verifyNavigationRepair(
       SourceCandidate candidate,
-      Function<SourceAnalyzer.Sample, SourceAnalyzer.RecoveryMatch> comparison,
+      Function<SourceValidation.Sample, SourceValidation.RecoveryMatch> comparison,
       AttemptContext attempt) {
     var budget = budget(attempt);
     return analyzer(budget).verifyNavigationRepair(candidate, comparison, budget);
@@ -44,7 +44,7 @@ public final class SourceDiscovery {
   public SourceCandidate proposeRepair(
       SourceCandidate approved,
       SourceCandidate previous,
-      SourceAnalyzer.Failure failure,
+      SourceValidation.Failure failure,
       String purpose,
       boolean sharedNavigation,
       AttemptContext attempt)
@@ -54,11 +54,11 @@ public final class SourceDiscovery {
         .proposeRepair(approved, previous, failure, purpose, sharedNavigation, budget);
   }
 
-  public SourceAnalyzer.RepairCheck verifyRepair(
+  public SourceValidation.RepairCheck verifyRepair(
       SourceCandidate candidate,
       String purpose,
       Set<String> repairedFields,
-      Function<SourceAnalyzer.Sample, SourceAnalyzer.RecoveryMatch> comparison,
+      Function<SourceValidation.Sample, SourceValidation.RecoveryMatch> comparison,
       AttemptContext attempt) {
     var budget = budget(attempt);
     return analyzer(budget).verifyRepair(candidate, budget, purpose, repairedFields, comparison);

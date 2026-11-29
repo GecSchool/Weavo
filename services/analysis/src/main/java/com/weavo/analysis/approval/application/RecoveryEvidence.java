@@ -3,7 +3,7 @@ package com.weavo.analysis.approval.application;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.RecoveryBaseline;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.Schema;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
-import com.weavo.analysis.source.application.SourceAnalyzer;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.extraction.FieldValueConverter;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.worker.application.AttemptContext;
@@ -109,7 +109,7 @@ final class RecoveryEvidence {
   }
 
   static boolean matches(
-      List<Map<String, Object>> baseline, Schema schema, List<SourceAnalyzer.Sample> observed) {
+      List<Map<String, Object>> baseline, Schema schema, List<SourceValidation.Sample> observed) {
     var unmatched = new ArrayList<>(baseline);
     for (var sample : observed) {
       observe(unmatched, schema, sample);
@@ -117,21 +117,21 @@ final class RecoveryEvidence {
     return !baseline.isEmpty() && unmatched.isEmpty();
   }
 
-  static java.util.function.Function<SourceAnalyzer.Sample, SourceAnalyzer.RecoveryMatch>
+  static java.util.function.Function<SourceValidation.Sample, SourceValidation.RecoveryMatch>
       comparison(List<Map<String, Object>> baseline, Schema schema) {
     var remaining = new ArrayList<>(baseline);
     return sample -> {
       if (!observe(remaining, schema, sample)) {
-        return SourceAnalyzer.RecoveryMatch.UNMATCHED;
+        return SourceValidation.RecoveryMatch.UNMATCHED;
       }
       return remaining.isEmpty()
-          ? SourceAnalyzer.RecoveryMatch.COMPLETE
-          : SourceAnalyzer.RecoveryMatch.MATCHED;
+          ? SourceValidation.RecoveryMatch.COMPLETE
+          : SourceValidation.RecoveryMatch.MATCHED;
     };
   }
 
   private static boolean observe(
-      List<Map<String, Object>> remaining, Schema schema, SourceAnalyzer.Sample sample) {
+      List<Map<String, Object>> remaining, Schema schema, SourceValidation.Sample sample) {
     if (!sample.complete()) {
       return false;
     }

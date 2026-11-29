@@ -32,7 +32,7 @@ public interface SourceCandidateGenerator {
       String collectionPurpose,
       String firstListDom,
       SourceCandidate previousCandidate,
-      SourceAnalyzer.Failure previousFailure,
+      SourceValidation.Failure previousFailure,
       Map<String, String> observedScreens,
       String repairScope) {
     public Input(
@@ -40,7 +40,7 @@ public interface SourceCandidateGenerator {
         String collectionPurpose,
         String firstListDom,
         SourceCandidate previousCandidate,
-        SourceAnalyzer.Failure previousFailure,
+        SourceValidation.Failure previousFailure,
         Map<String, String> observedScreens) {
       this(
           listUrl,
@@ -57,7 +57,7 @@ public interface SourceCandidateGenerator {
         String collectionPurpose,
         String firstListDom,
         SourceCandidate previousCandidate,
-        SourceAnalyzer.Failure previousFailure) {
+        SourceValidation.Failure previousFailure) {
       this(listUrl, collectionPurpose, firstListDom, previousCandidate, previousFailure, Map.of());
     }
   }

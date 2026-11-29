@@ -28,6 +28,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 @Configuration(proxyBeanMethods = false)
 @Profile({"worker", "worker-test"})
@@ -80,7 +82,8 @@ class AnalysisWorkerConfiguration {
       SourceDiscovery discovery,
       JointRecommender recommender) {
     var artifacts =
-        new AnalysisArtifacts(settings.bucketName(), transport::readObject, transport::storeObject);
+        new AnalysisArtifacts(
+            settings.bucketName(), key -> readArtifact(transport, key), transport::storeObject);
     var joint = new JointAnalysis(discovery::analyze, artifacts, recommender);
     var finalAnalysis = new FinalAnalysis(joint, discovery::verify, artifacts);
     var available = new EnumMap<Purpose, AnalysisJobHandlers.Handler>(Purpose.class);
@@ -96,6 +99,16 @@ class AnalysisWorkerConfiguration {
     available.put(Purpose.REPAIR_NAVIGATION, recovery::execute);
     available.put(Purpose.REPAIR_CONNECTOR, recovery::execute);
     return new AnalysisJobHandlers(available);
+  }
+
+  private static byte[] readArtifact(AwsJobTransport transport, String key) {
+    try {
+      return transport.readObject(key);
+    } catch (NoSuchKeyException failure) {
+      throw new AnalysisArtifacts.ReadFailed(true, failure);
+    } catch (SdkException failure) {
+      throw new AnalysisArtifacts.ReadFailed(false, failure);
+    }
   }
 
   @Bean
