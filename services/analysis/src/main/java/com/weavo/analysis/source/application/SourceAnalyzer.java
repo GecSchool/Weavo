@@ -89,7 +89,7 @@ public final class SourceAnalyzer {
         } catch (FieldValueProcessor.ParserUnavailable error) {
           return new Result(null, List.of(), new Failure("PARSER_CALL", null, error.getMessage()));
         } catch (SourceCandidateGenerator.InvalidPagination error) {
-          failure = error.failure();
+          failure = new Failure("LIST_NAVIGATION", null, error.getMessage());
         } catch (InvalidCandidate error) {
           failure = error.failure();
         } catch (CancellationException error) {

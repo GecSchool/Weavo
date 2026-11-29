@@ -25,10 +25,6 @@ public interface SourceCandidateGenerator {
     public InvalidPagination(String reason) {
       super(reason);
     }
-
-    public SourceAnalyzer.Failure failure() {
-      return new SourceAnalyzer.Failure("LIST_NAVIGATION", null, getMessage());
-    }
   }
 
   final class Unavailable extends RuntimeException {
