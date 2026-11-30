@@ -1,6 +1,7 @@
 "use client";
 
 import { loadPublishedSamples } from "@/features/data/services/publishedSamples";
+import { createCollectionService } from "@/features/projects/services/collectionService";
 import { createAnalysisService } from "@/features/analysis/services/analysisService";
 import type { AnalysisServices } from "@/features/analysis/types/analysis";
 import { WebServicesProvider } from "@/features/webServices";
@@ -32,6 +33,7 @@ function AppServices({ children }: { children: ReactNode }) {
     );
     return {
       services: {
+        collection: createCollectionService(client),
         analysis: {
           draft: (projectId, analysisId) =>
             createAnalysisService(client, projectId, analysisId),

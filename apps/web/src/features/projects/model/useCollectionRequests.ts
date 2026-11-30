@@ -1,3 +1,4 @@
+import { captureScreenLocation } from "./screenLocation";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { CollectionService } from "../types/collection";
@@ -7,6 +8,7 @@ import { dashboardHref } from "./projectLinks";
 export function useCollectionRequests(
   service: CollectionService,
   projectId: string,
+  trackCollection: (jobId: string) => void,
   remember: (sourceId: string, receipt: RecheckReceipt) => void,
   refresh: () => Promise<void>,
   refreshAfterUnconfirmedRequest: (error: Error) => void,
@@ -15,7 +17,7 @@ export function useCollectionRequests(
   const collect = useMutation({
     mutationFn: (sourceId?: string) => service.collect(projectId, sourceId),
     onSuccess: (id) => {
-      router.push(dashboardHref(projectId, { jobId: id }));
+      trackCollection(id);
       void refresh();
     },
     onError: refreshAfterUnconfirmedRequest,
@@ -24,10 +26,34 @@ export function useCollectionRequests(
     mutationFn: (sourceId: string) => service.recheck(projectId, sourceId),
     onSuccess: (ids, sourceId) => {
       remember(sourceId, ids);
-      router.push(dashboardHref(projectId, { ...ids, sourceId }));
       void refresh();
     },
     onError: refreshAfterUnconfirmedRequest,
   });
-  return { collect, recheck };
+  return {
+    collect: {
+      ...collect,
+      mutate(sourceId?: string) {
+        const isCurrentScreen = captureScreenLocation();
+        collect.mutate(sourceId, {
+          onSuccess: (jobId) => {
+            if (isCurrentScreen())
+              router.push(dashboardHref(projectId, { jobId }));
+          },
+        });
+      },
+    },
+    recheck: {
+      ...recheck,
+      mutate(sourceId: string) {
+        const isCurrentScreen = captureScreenLocation();
+        recheck.mutate(sourceId, {
+          onSuccess: (ids) => {
+            if (isCurrentScreen())
+              router.push(dashboardHref(projectId, { ...ids, sourceId }));
+          },
+        });
+      },
+    },
+  };
 }
