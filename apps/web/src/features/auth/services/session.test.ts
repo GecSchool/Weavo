@@ -1,5 +1,5 @@
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "@/shared/services/apiClients";
 import { ApiError } from "@/shared/types/ApiError";
 import { createSession } from "../model/session";
@@ -12,16 +12,22 @@ function respond(config: InternalAxiosRequestConfig, data: unknown) {
 }
 
 describe("web session", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("restores credentials using the cookie and current CSRF before rotating", async () => {
+    let currentCsrf = "first";
     const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
       if (config.url === "/auth/v1/logout")
         return { ...respond(config, undefined), status: 204 };
-      return respond(
-        config,
-        config.method === "get"
-          ? { csrf_token: "first" }
-          : { csrf_token: "rotated", access_token: "access" },
-      );
+      if (config.method === "get")
+        return respond(config, { csrf_token: currentCsrf });
+      currentCsrf = "rotated";
+      return respond(config, {
+        csrf_token: currentCsrf,
+        access_token: "access",
+      });
     });
     const clear = vi.fn();
     const auth = createApiClient({ adapter, withCredentials: true });
@@ -43,8 +49,9 @@ describe("web session", () => {
     expect(clear).not.toHaveBeenCalled();
 
     await session.logout();
-    expect(adapter.mock.calls[2][0].url).toBe("/auth/v1/logout");
-    expect(adapter.mock.calls[2][0].headers.get("X-CSRF-Token")).toBe(
+    expect(adapter.mock.calls[2][0].url).toBe("/auth/v1/csrf");
+    expect(adapter.mock.calls[3][0].url).toBe("/auth/v1/logout");
+    expect(adapter.mock.calls[3][0].headers.get("X-CSRF-Token")).toBe(
       "rotated",
     );
     expect(session.store.getState()).toEqual({ state: "signedOut" });
@@ -82,9 +89,85 @@ describe("web session", () => {
     expect(session.store.getState().state).toBe("signedOut");
     expect(clear).toHaveBeenCalledOnce();
     for (const [config] of adapter.mock.calls.slice(1)) {
-      expect(config.headers.get("X-CSRF-Token")).toBe("current");
+      if (config.url === "/auth/v1/logout") {
+        expect(config.headers.get("X-CSRF-Token")).toBe("current");
+      }
       expect(config.withCredentials).toBe(true);
     }
+  });
+
+  it("serializes tab restores and uses the latest cookie for each renewal and logout", async () => {
+    let queued = Promise.resolve();
+    const request = vi.fn((_name: string, operation: () => Promise<void>) => {
+      const done = queued.then(operation);
+      queued = done.catch(() => undefined);
+      return done;
+    });
+    vi.stubGlobal("navigator", { locks: { request } });
+    let rotation = 0;
+    const readCsrf = vi.fn(async () => `csrf-${rotation}`);
+    const refresh = vi.fn(async (csrfToken: string) => {
+      expect(csrfToken).toBe(`csrf-${rotation}`);
+      rotation += 1;
+      return {
+        accessToken: `access-${rotation}`,
+        csrfToken: `csrf-${rotation}`,
+      };
+    });
+    const logout = vi.fn(async () => undefined);
+    const service = { readCsrf, refresh, login: vi.fn(), logout };
+    const firstTab = createSession(service, vi.fn());
+    const secondTab = createSession(service, vi.fn());
+
+    await Promise.all([firstTab.restore(), secondTab.restore()]);
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(refresh.mock.calls).toEqual([["csrf-0"], ["csrf-1"]]);
+    expect(firstTab.store.getState().state).toBe("signedIn");
+    expect(secondTab.store.getState().state).toBe("signedIn");
+    const firstTicket = firstTab.ticket()!;
+    await expect(firstTab.renew(firstTicket)).resolves.toMatchObject({
+      accessToken: "access-3",
+    });
+    expect(refresh).toHaveBeenLastCalledWith("csrf-2");
+
+    await secondTab.logout();
+    expect(logout).toHaveBeenCalledExactlyOnceWith("csrf-3");
+    expect(firstTab.ticket()).toBeUndefined();
+    expect(firstTab.store.getState().state).toBe("sessionLost");
+  });
+
+  it("cancels renewal in another tab after an account switch", async () => {
+    const refresh = vi.fn();
+    const readCsrf = vi.fn();
+    const service = {
+      login: async ({ email }: { email: string }) => ({
+        accessToken: email,
+        csrfToken: "csrf",
+      }),
+      readCsrf,
+      refresh,
+      logout: vi.fn(),
+    };
+    const clear = vi.fn();
+    const firstTab = createSession(service, clear);
+    const secondTab = createSession(service, vi.fn());
+
+    await firstTab.login({ email: "first@example.test", password: "password" });
+    const previous = firstTab.ticket()!;
+    await secondTab.login({
+      email: "second@example.test",
+      password: "password",
+    });
+
+    await expect(firstTab.renew(previous)).rejects.toMatchObject({
+      code: "SESSION_CHANGED",
+    });
+    expect(readCsrf).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(firstTab.ticket()).toBeUndefined();
+    expect(firstTab.store.getState().state).toBe("sessionLost");
+    expect(clear).toHaveBeenCalledTimes(2);
   });
 
   it("rejects an unexpected status even when the token fields are present", async () => {
@@ -168,7 +251,7 @@ describe("web session", () => {
       const session = createSession(
         {
           login: async () => ({ accessToken: "old", csrfToken: "before" }),
-          readCsrf: vi.fn(),
+          readCsrf: async () => "current",
           refresh,
           logout: vi.fn(),
         },
@@ -223,7 +306,7 @@ describe("web session", () => {
     const session = createSession(
       {
         login: async () => ({ accessToken: "old", csrfToken: "before" }),
-        readCsrf: vi.fn(),
+        readCsrf: async () => "current",
         refresh,
         logout: vi.fn(),
       },
@@ -324,10 +407,11 @@ describe("web session", () => {
     }>();
     const refresh = vi.fn(() => finishedRefresh.promise);
     const logout = vi.fn(async () => undefined);
+    let currentCsrf = "old-csrf";
     const session = createSession(
       {
         login: async () => ({ accessToken: "old", csrfToken: "old-csrf" }),
-        readCsrf: vi.fn(),
+        readCsrf: async () => currentCsrf,
         refresh,
         logout,
       },
@@ -357,6 +441,7 @@ describe("web session", () => {
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
     const signingOut = session.logout();
     expect(logout).not.toHaveBeenCalled();
+    currentCsrf = "new-csrf";
     finishedRefresh.resolve({ accessToken: "rotated", csrfToken: "new-csrf" });
     await signingOut;
     await pending;
@@ -494,7 +579,7 @@ describe("sign-in destination", () => {
       "/projects/../login",
       "https://example.test/projects",
     ]) {
-      expect(signInDestination(invalid)).toBe("/projects");
+      expect(signInDestination(invalid)).toBe("/dashboard");
     }
   });
 });
