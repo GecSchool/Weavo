@@ -30,7 +30,7 @@ For a production build, set `NEXT_PUBLIC_API_BASE_URL` to the HTTPS origin of th
 
 ## 제품 라우트
 
-화면의 역할과 사용자 흐름은 [화면 및 사용자 경험 기획안](../../docs/ui-ux-screen-plan.md)을 따릅니다. 현재 제품 라우트에는 홈 초안과 화면별 제목 골격이 있습니다.
+홈, 인증·계정, 프로젝트 운영, 분석, 데이터 조회 및 API 키 관리를 다음 주소에서 이용합니다. 각 화면의 역할과 사용자 흐름은 [화면 및 사용자 경험 기획안](../../docs/ui-ux-screen-plan.md)을 따릅니다.
 
 | 주소 | 화면 및 역할 |
 | --- | --- |
@@ -39,7 +39,7 @@ For a production build, set `NEXT_PUBLIC_API_BASE_URL` to the HTTPS origin of th
 | `/signup` | 이메일 인증, 회원가입 |
 | `/reset-password` | 이메일 인증, 비밀번호 초기화 |
 | `/account/settings` | 계정 정보, 로그아웃, 탈퇴 |
-| `/projects` | 소유 프로젝트 목록, 진행 중인 작업 재진입 |
+| `/dashboard` | 마지막 프로젝트 복원, 접근 가능한 프로젝트가 없으면 생성 화면으로 이동 |
 | `/projects/new` | 프로젝트·출처 등록, 초기 분석 시작 |
 | `/projects/[projectId]` | 프로젝트 대시보드, 작업·문제 상세, 수동 수집 |
 | `/projects/[projectId]/analyses/[analysisId]` | 분석 진행, 후보 검토·수정·승인 |
@@ -86,6 +86,12 @@ src/
 - `page.tsx`는 기본적으로 Server Component로 두고, 상태와 상호작용이 필요한 컴포넌트에만 `use client`를 붙입니다.
 - 예시의 `services`는 샘플 데이터만 반환합니다. 실제 API를 연결할 때 HTTP 상태·응답 형태 검증과 로딩·빈 결과·오류 처리를 구현합니다.
 - 컴포넌트 파일과 타입은 PascalCase, 함수와 변수는 camelCase, 테스트 파일은 `대상명.test.tsx`를 사용합니다. 스타일은 Tailwind CSS 유틸리티와 전역 토큰을 사용합니다. 기존 화면의 브라우저 기본 스타일을 유지하기 위해 Tailwind Preflight는 사용하지 않습니다.
+
+## API dependencies
+
+The app assembles one Axios client, the authentication session, and the domain services in `app/AppProviders.tsx`. Feature models depend on service contracts. The shared provider can receive test doubles.
+
+Services issue HTTP requests and validate responses. Query keys, mutation cache rules, and feature hooks live in `model`.
 
 ## 예시 흐름
 
