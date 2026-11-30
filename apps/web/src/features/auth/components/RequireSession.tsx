@@ -9,7 +9,13 @@ import { classes } from "@/shared/components/ui/classNames";
 import { useSessionState, useAuthRuntime } from "../model/AuthProvider";
 import { useSignInMotion } from "../model/signInMotion";
 
-export function RequireSession({ children }: { children: ReactNode }) {
+export function RequireSession({
+  children,
+  checkingFallback,
+}: {
+  children: ReactNode;
+  checkingFallback?: ReactNode;
+}) {
   const state = useSessionState();
   const { session } = useAuthRuntime();
   const router = useRouter();
@@ -43,6 +49,9 @@ export function RequireSession({ children }: { children: ReactNode }) {
         {children}
       </div>
     );
+  }
+  if (state === "checking" && checkingFallback) {
+    return checkingFallback;
   }
   if (state === "unavailable") {
     return (
