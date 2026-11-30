@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 import com.weavo.analysis.job.application.AnalysisJobHandlers;
 import com.weavo.analysis.job.application.AnalysisJobHandlers.Purpose;
 import com.weavo.analysis.job.infrastructure.messaging.AnalysisJobProcessor;
-import com.weavo.analysis.job.infrastructure.messaging.CommandEnvelope;
 import com.weavo.analysis.job.infrastructure.messaging.ContractJson;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisSource;
@@ -19,8 +18,8 @@ import com.weavo.analysis.job.infrastructure.messaging.Messages.SourceConfig;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
 import com.weavo.analysis.joint.application.JointAnalysis;
 import com.weavo.analysis.joint.application.JointRecommender;
-import com.weavo.analysis.source.application.SourceAnalyzer;
 import com.weavo.analysis.source.application.SourceCandidate;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.extraction.FieldExtractor;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.extraction.FieldValueProcessor;
@@ -35,6 +34,7 @@ import com.weavo.worker.infrastructure.AwsJobTransport;
 import com.weavo.worker.infrastructure.ControlAttemptClient;
 import com.weavo.worker.infrastructure.ControlAttemptClient.Claim;
 import com.weavo.worker.infrastructure.ControlAttemptClient.Status;
+import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -137,17 +137,17 @@ class FinalAnalysisTest {
         new FinalAnalysis(
                 null,
                 (candidate, attempt) ->
-                    new SourceAnalyzer.Verification(
+                    new SourceValidation.Verification(
                         null,
                         List.of(
-                            new SourceAnalyzer.Sample(
+                            new SourceValidation.Sample(
                                 null,
                                 List.of(
-                                    new SourceAnalyzer.FieldObservation(ids.get(0), bad),
-                                    new SourceAnalyzer.FieldObservation(ids.get(1), noMatch),
-                                    new SourceAnalyzer.FieldObservation(ids.get(2), absent)),
+                                    new SourceValidation.FieldObservation(ids.get(0), bad),
+                                    new SourceValidation.FieldObservation(ids.get(1), noMatch),
+                                    new SourceValidation.FieldObservation(ids.get(2), absent)),
                                 false)),
-                        new SourceAnalyzer.Failure(
+                        new SourceValidation.Failure(
                             "TYPE_CONVERSION", ids.getFirst(), "INVALID_DATE")),
                 artifacts(storage))
             .execute(id(), request, attempt());
@@ -176,7 +176,7 @@ class FinalAnalysisTest {
         new FinalAnalysis(
             null,
             (candidate, attempt) ->
-                new SourceAnalyzer.Verification(
+                new SourceValidation.Verification(
                     nav(Navigation.AccessMethod.HTTP), List.of(sample(candidate)), null),
             new AnalysisArtifacts(
                 "test",
@@ -195,7 +195,7 @@ class FinalAnalysisTest {
         new FinalAnalysis(
             null,
             (candidate, attempt) ->
-                new SourceAnalyzer.Verification(
+                new SourceValidation.Verification(
                     nav(Navigation.AccessMethod.HTTP), List.of(sample(candidate)), null),
             artifacts(storage));
     var output = analysis.execute(id(), request(8L), attempt());
@@ -315,7 +315,7 @@ class FinalAnalysisTest {
     var joint =
         new JointAnalysis(
             (url, purpose, attempt) ->
-                new SourceAnalyzer.Result(
+                new SourceValidation.Result(
                     discovery,
                     java.util.stream.IntStream.range(0, recommendationRecords)
                         .mapToObj(i -> Map.<String, Object>of("local-key", "item " + i))
@@ -339,14 +339,14 @@ class FinalAnalysisTest {
         new FinalAnalysis(
             joint,
             (candidate, attempt) ->
-                new SourceAnalyzer.Verification(
+                new SourceValidation.Verification(
                     nav(Navigation.AccessMethod.HTTP),
                     java.util.stream.IntStream.range(0, verificationRecords)
                         .mapToObj(i ->
-                            new SourceAnalyzer.Sample(
+                            new SourceValidation.Sample(
                                 URL + "/" + i,
                                 List.of(
-                                    new SourceAnalyzer.FieldObservation(
+                                    new SourceValidation.FieldObservation(
                                         candidate.fields().getFirst().connector().fieldId(),
                                         new FieldValueProcessor.Result(
                                             FieldExtractor.Status.SUCCESS,
@@ -364,7 +364,7 @@ class FinalAnalysisTest {
     return analysis;
   }
 
-  private static SourceAnalyzer.Sample sample(SourceCandidate candidate) {
+  private static SourceValidation.Sample sample(SourceCandidate candidate) {
     var fields =
         candidate.fields().stream()
             .map(field -> {
@@ -376,7 +376,7 @@ class FinalAnalysisTest {
                   status == FieldExtractor.Status.ABSENT
                       ? FieldExtractor.absent()
                       : new FieldExtractor.Result(status, 1, List.of("item"), null);
-              return new SourceAnalyzer.FieldObservation(
+              return new SourceValidation.FieldObservation(
                   field.connector().fieldId(),
                   new FieldValueProcessor.Result(
                       status,
@@ -385,7 +385,7 @@ class FinalAnalysisTest {
                       null));
             })
             .toList();
-    return new SourceAnalyzer.Sample(null, fields, true);
+    return new SourceValidation.Sample(null, fields, true);
   }
 
   private static AnalysisExecute request(long revision) {

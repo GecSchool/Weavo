@@ -2,6 +2,7 @@ package com.weavo.analysis.source.infrastructure.http;
 
 import com.weavo.analysis.source.application.SourceCandidate;
 import com.weavo.analysis.source.application.SourceCandidateGenerator;
+import com.weavo.analysis.source.application.SourceCandidateGenerator.InvalidPagination;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.siteaccess.WorkBudget;
 import com.weavo.siteaccess.rule.FieldConnector;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,7 +33,11 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
       selectors. Initial actions are needed only to expose the requested list. Choose NEXT_LINK
       for a real next link, URL_TEMPLATE only with a supported absolute URL pattern containing
       {value}, CLICK_NEXT for page replacement, LOAD_MORE or SCROLL for cumulative lists,
-      and NONE when no next step is visible. Detail uses BROWSER and a verified return action.
+      and NONE when no next step is visible. For CLICK_NEXT and LOAD_MORE, pagination.selector
+      must identify the control. For CLICK_NEXT, LOAD_MORE and SCROLL, pagination.wait_selector
+      must be a nonblank selector for observed list content that is ready after the action.
+      If previous_failure.reason identifies a missing pagination selector, fix the named
+      pagination property using the observed DOM. Detail uses BROWSER and a verified return action.
       For DETAIL only, specify how to open, await, and return. If the purpose requires detail
       and the list shows its entry control, body is acceptable as a provisional wait selector.
       A separate step will confirm the extraction selector from the actual detail DOM. Keep a
@@ -40,6 +46,12 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
       with null selector, extract, parser_code and detail_navigation. Java parser_code is
       optional; use it only for value transformations and supply a function body returning
       String or null, reading List<String> rawValues. Provide the reason for each field.
+      If repair_scope is NAVIGATION, propose only updated list navigation and copy all previous
+      field definitions. If repair_scope is CONNECTOR, keep list navigation and use the exact
+      approved IDs from previous_candidate.fields[].connector.field_id as existing_field_id.
+      For all other requests, set existing_field_id to null. Use the previous failure to select
+      which extraction rules to repair.
+      If evidence requires a changed type or nullability, propose it explicitly for user review.
       """;
 
   private static final String DETAIL_INSTRUCTIONS =
@@ -81,6 +93,9 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
     var evidence = json.createObjectNode();
     evidence.put("list_url", input.listUrl());
     evidence.put("collection_purpose", input.collectionPurpose());
+    if (input.repairScope() != null) {
+      evidence.put("repair_scope", input.repairScope());
+    }
     evidence.put("first_list_dom", AnalysisDom.compact(input.firstListDom(), true));
     evidence.set("previous_candidate", json.valueToTree(input.previousCandidate()));
     evidence.set("previous_failure", json.valueToTree(input.previousFailure()));
@@ -90,17 +105,21 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
         .forEach((stage, html) ->
             observations.put(stage, AnalysisDom.compact(html, !stage.equals("DETAIL"))));
     return candidate(
-        provider.request("source_candidate", INSTRUCTIONS, evidence, budget), input.listUrl());
+        provider.request("source_candidate", INSTRUCTIONS, evidence, budget),
+        input.listUrl(),
+        "CONNECTOR".equals(input.repairScope()));
   }
 
-  private SourceCandidate candidate(String output, String listUrl) {
+  private SourceCandidate candidate(String output, String listUrl, boolean connectorRepair) {
     try {
-      Proposal proposal = json.readValue(output, Proposal.class);
+      var candidate = json.readTree(output);
+      validatePagination(candidate.path("navigation").path("pagination"));
+      Proposal proposal = json.treeToValue(candidate, Proposal.class);
       var fields = new ArrayList<SourceCandidate.Field>();
       for (var field : proposal.fields()) {
         var connector =
             new FieldConnector(
-                UUID.randomUUID().toString(),
+                connectorRepair ? field.existingFieldId() : UUID.randomUUID().toString(),
                 field.location(),
                 field.selector(),
                 field.extract(),
@@ -119,6 +138,8 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
               navigation.itemSelector(),
               navigation.pagination()),
           fields);
+    } catch (InvalidPagination invalid) {
+      throw invalid;
     } catch (JacksonException | IllegalArgumentException | NullPointerException malformed) {
       throw new IllegalArgumentException("Invalid structured analysis candidate");
     }
@@ -142,6 +163,21 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
     }
   }
 
+  private static void validatePagination(JsonNode pagination) {
+    String type = pagination.path("type").asText();
+    boolean usesControl = type.equals("CLICK_NEXT") || type.equals("LOAD_MORE");
+    if ((usesControl || type.equals("SCROLL")) && !hasText(pagination.path("wait_selector"))) {
+      throw new InvalidPagination("PAGINATION_WAIT_SELECTOR_REQUIRED");
+    }
+    if (usesControl && !hasText(pagination.path("selector"))) {
+      throw new InvalidPagination("PAGINATION_SELECTOR_REQUIRED");
+    }
+  }
+
+  private static boolean hasText(JsonNode value) {
+    return value.isTextual() && !value.asText().isBlank();
+  }
+
   private record DetailProposal(List<DetailField> fields) {}
 
   private record Proposal(ListRule navigation, java.util.List<Field> fields) {}
@@ -153,6 +189,7 @@ public final class OpenAiCandidateGenerator implements SourceCandidateGenerator 
       Navigation.Pagination pagination) {}
 
   private record Field(
+      String existingFieldId,
       String name,
       Type type,
       boolean nullable,

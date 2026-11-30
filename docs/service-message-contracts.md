@@ -753,7 +753,7 @@ Control은 일정 이름·원하는 실행 슬롯·등록 상태·최근 오류�
 {
   "source_id": "1c226765-48b1-4518-ad16-057e8998eb84",
   "execution_reason": "SCHEDULED",
-  "max_duration_seconds": 60,
+  "max_duration_seconds": 300,
   "navigation_revision": 3,
   "navigation": {
     "list_url": "https://school.example/notices",
@@ -825,9 +825,11 @@ Control은 일정 이름·원하는 실행 슬롯·등록 상태·최근 오류�
 }
 ```
 
-execution_reason은 INITIAL, SCHEDULED, MANUAL, REVISION, RECOVERY다. collection_mode는 INCREMENTAL 또는 FULL이다. FULL에서는 latest_records=[]이고 일치 조기 종료를 적용하지 않는다. 프로젝트별 모드는 수집 계기와 구분한다. FULL 대상이 하나라도 있으면 출처별 최대 300초, 순수 반복은 최대 60초다. 예산은 사이트 접근·대기·재시도·임시 파싱 및 파서 실행기 호출을 포함한다. S3 업로드·결과 발행은 별도 작업 종료 기한을 따른다.
+execution_reason은 INITIAL, SCHEDULED, MANUAL, REVISION, RECOVERY다. collection_mode는 INCREMENTAL 또는 FULL이다. FULL에서는 latest_records=[]이고 일치 조기 종료를 적용하지 않는다. 프로젝트별 모드는 수집 계기와 구분한다. REVISION 요청의 대상은 모두 FULL이어야 하며 INCREMENTAL 대상은 실행 전에 거부한다. 정기 수집(SCHEDULED)은 최대 300초다. FULL 대상이 하나라도 있으면 INITIAL은 출처별 최대 600초, 그 외 수집 계기는 출처별 최대 300초다. 그 외 순수 증분 수집은 최대 60초다. 예산은 사이트 접근·대기·재시도·임시 파싱 및 파서 실행기 호출을 포함한다. S3 업로드·결과 발행은 별도 작업 종료 기한을 따른다.
 
 프로젝트별 비교 기준은 작업 발행 시점 값이다. Control은 관련 적재 종료까지 동일 출처의 다음 논리 작업을 대기시킨다. 기준 조회 건수는 min(3, 저장 건수)다. 기준 3건이 모두 일치하면 현재 구간을 끝내고 해당 프로젝트의 비교를 마친다. 현재 구간을 끝냈을 때 기준 3건 중 2건만 일치하면 다음 구간 하나를 끝까지 처리하고 종료한다. 기준이 1~2건이면 실제 기준을 전부 확인한 현재 구간에서 종료한다. 기준이 0건이면 FULL 수집한다. 구간은 목록 한 페이지 또는 무한 스크롤·누적 목록의 새 추출 항목 5개 묶음이다. 일치 상태는 구간을 넘어 유지한다. 정상 탐색 종료 시 마지막 누적 묶음에 1~4건이 남아 있으면 그 항목을 하나의 마지막 구간으로 처리한다. 정상 탐색 종료로 다음 구간을 만들 수 없으면 END_OF_LIST, 기한이 먼저 오면 TIME_LIMIT을 적용한다. 이동·추출·비교 실패는 기존 실패 처리로 구분한다. 공유 출처는 모든 정상 대상의 수집 범위가 끝났을 때 조기 종료한다. FULL 대상이 함께 있으면 그 대상은 목록이나 작업 기한까지 계속 처리한다. 다음 구간에서 정상 추출한 항목과 필요한 상세 방문을 해당 프로젝트의 최종 참여 범위에 포함한다.
+
+정기·수동 수집에서 필수 필드의 CSS 요소 추출과 파서 실행이 성공했지만 결과가 실제 null이라면, 그 행을 해당 프로젝트 출처에서만 제외한다. 제외 행을 비교값과 정상 추출 건수에 넣지 않으며 목록 페이지·누적 목록의 물리적 구간은 유지한다. 스냅샷에 저장하는 경우 해당 행의 `failed_project_source_ids`에 대상 ID를 표시한다. 선택자·파서 실패 및 필수 필드의 ABSENT 설정은 기존 프로젝트 출처 실패를 따른다. 최초·리비전·복구에는 행 단위 제외 예외를 적용하지 않는다.
 
 ### 7.3 collection.completed payload
 
@@ -864,6 +866,39 @@ execution_reason은 INITIAL, SCHEDULED, MANUAL, REVISION, RECOVERY다. collectio
 stop_reason은 TIME_LIMIT, END_OF_LIST, NO_CHANGE, NAVIGATION_FAILED, ACCESS_BLOCKED, TECHNICAL_FAILURE, EMPTY_LIST, CANCELLED다. latest_data_confirmed 같은 새 결과 코드는 도입하지 않는다. TIME_LIMIT과 정상 END_OF_LIST는 성공 종료가 가능하다. NO_CHANGE는 최신값 종료 조건이 충족된 출처의 조기 종료 사유다. 추가 구간까지 신규 적재 후보가 확보되었다면 스냅샷과 적재 대상을 남긴다. 프로젝트 일부만 조기 종료한 경우 전체 출처의 종료 사유는 실제 실행 종료에 맞춘다. 증분 수집에서 정상 추출값이 전달받은 최신 기준 중 어느 것과도 같지 않으면 적재 후보로 남긴다. Ingestion이 전체 저장값과 대조해 신규 여부를 결정한다. 이미 일치 집계에 사용한 기준과 값이 같은 항목은 미충족 기준이 없더라도 그 이유만으로 적재 후보가 되지 않는다. 최신값 조기 종료 때 프로젝트별로 적재 후보가 있고 유효한 스냅샷·기존 적용 조건을 충족하면 can_ingest=true로 표시한다. 최신값 조기 종료에서 적재할 대상이 하나도 없으면 snapshot_ref=null로 기존 정상 세트를 유지한다. 다른 대상이 적재 가능하면 해당 대상이 사용할 최종 스냅샷을 남긴다. PARTIAL이면 실패 프로젝트와 적재 가능한 프로젝트를 구분한다. 일반 수집의 정상적으로 확보·검증된 레코드는 적용할 수 있다. 커넥터 또는 이동 규칙 관련 실패로 완료하지 못한 대상은 복구 대상으로 표시하고, 실행기 장애는 15.7의 기술 재처리 대상으로 표시한다. completed는 먼저 전달한 issue와 같은 오류·0건 범위를 포함해 전달 순서가 뒤집혀도 문제 표시를 놓치지 않는다. Crawler는 프로젝트별 오류의 error.details.field_ids에 영향 필드 ID 배열을 담으며, 같은 문제의 중간 이벤트 field_ids와 일치시킨다. 승인 출처 추가 실패는 부분 쓰기 미공개, 리비전 일부 실패는 전체 전환 보류다. can_ingest는 유효 스냅샷·대상별 적용 조건을 확인해 설정한다.
 
 ## 8 적재·준비 요청과 결과
+
+일부 필수값 null 레코드를 제외한 뒤 정상 적재 후보를 전달하는 완료 예시:
+
+```json
+{
+  "attempt_id": "43f5b110-f193-4157-91f2-1a16b8fb70d6",
+  "source_id": "1c226765-48b1-4518-ad16-057e8998eb84",
+  "navigation_revision": 3,
+  "status": "SUCCEEDED",
+  "stop_reason": "TIME_LIMIT",
+  "started_at": "2026-11-06T00:00:10Z",
+  "finished_at": "2026-11-06T00:01:10Z",
+  "list_item_count": 42,
+  "snapshot_ref": {
+    "bucket": "capstone-artifacts",
+    "key": "collections/6a2f36b6-0524-4bdb-b66a-c6cf27aafdfc/attempts/43f5b110-f193-4157-91f2-1a16b8fb70d6/manifest.json"
+  },
+  "project_results": [
+    {
+      "project_id": "71c46a95-e328-47a5-92e7-a9018e5a5de6",
+      "project_source_id": "95f7d7de-ec00-4fbe-b430-fa3a79763c18",
+      "schema_version": 1,
+      "connector_revision": 2,
+      "status": "SUCCEEDED",
+      "can_ingest": true,
+      "normal_extracted_record_count": 40,
+      "error": null,
+      "null_skipped_record_count": 2
+    }
+  ],
+  "error": null
+}
+```
 
 ### 8.1 ingestion.execute payload
 
@@ -1260,7 +1295,7 @@ Control은 진행 중인 change_job_id와 승인 대상·applied_job_id를 확�
 - 선점 응답 예: `{ "status": "ACQUIRED", "lease_expires_at": "2026-11-06T00:02:00Z" }`. BUSY에도 만료 시각을 넣고 TERMINAL·EXPIRED에서는 `lease_expires_at`을 null로 반환한다. 응답은 캐시하지 않는다.
 - `POST /internal/v1/jobs/{job_id}/attempts/{attempt_id}:heartbeat`: `{}`를 보낸다. DB 시간 기준 현재 시도·실행 상태·미만료 lease와 별도 실행 종료 기한을 함께 검사해 조건부 갱신한다. 성공 `200`은 `lease_expires_at`, 이전 시도·만료·취소·종료는 `409`를 반환한다. 장애나 응답 유실 시 유효성을 확인할 수 없으면 새 사이트 요청과 결과 발행을 멈추고 재확인하며 소유권을 가정하지 않는다. lease 길이·heartbeat 간격·SQS visibility는 운영 설정이되 실행 중 갱신한다.
 - BUSY 수신자는 즉시 재호출하는 대신 해당 SQS 수신 핸들의 visibility를 연장하며 삭제하지 않는다. 이미 채택·취소된 TERMINAL 또는 EXPIRED는 실행하지 않고 해당 수신 핸들을 삭제한다. Control의 주기 점검은 command가 이미 삭제됐거나 중복 수신이 DLQ에 갔어도 만료된 미완료 작업을 원장에서 찾아 시작 기한 내 동일 command를 Outbox로 재발행한다. 유효한 다른 시도나 이미 끝난 작업은 재발행하지 않는다. 재발행과 선점은 원장 상태로 직렬화한다. 같은 job의 재발행 대기 Outbox는 한 건만 두고 반복 점검에서 중복 생성하지 않는다. 메시지가 발행된 뒤에도 새 실행이 시작되지 않으면 재전달 상태를 점검해 다시 발행할 수 있다.
-- 유효 lease와 결과 큐 지연은 별개다. 결과 발행 후에도 Control 수신 전 lease가 만료되면 결과는 거부될 수 있고 점검이 새 시도를 예약한다. SQS 발행 성공은 Control 채택 확인이 아니다. 유효한 lease의 시도가 결과를 완성했더라도 수신 전에 만료되면 재실행할 수 있다. 동일 event_id의 채택된 재전달은 우선 중복 기록으로 처리한다. 0건 issue 등 중간 이벤트도 같은 시도 확인을 거쳐 즉시 반영한다. 완료 결과가 먼저 도착해 뒤늦은 issue가 거절되더라도 완료 결과에 같은 오류·0건 범위가 담겨 있어 Control이 문제 표시와 기존 중복 방지 알림을 처리한다.
+- 유효 lease와 결과 큐 지연은 별개다. 결과 발행 후에도 Control 수신 전 lease가 만료되면 결과는 거부될 수 있고 점검이 새 시도를 예약한다. SQS 발행 성공은 Control 채택 확인이 아니다. 유효한 lease의 시도가 결과를 완성했더라도 수신 전에 만료되면 재실행할 수 있다. 동일 event_id의 채택된 재전달은 우선 중복 기록으로 처리한다. 0건 issue 등 중간 이벤트도 같은 시도 확인을 거쳐 즉시 반영한다. 상세 탐색을 포함한 수집에서 목록 불일치로 재수집할 수 있는 구간의 프로젝트 오류는 해당 수집이 확정되면 완료 이벤트보다 먼저 발행한다. 폐기한 수집의 이벤트나 실패 원문은 남기지 않는다. 완료 결과가 먼저 도착해 뒤늦은 issue가 거절되더라도 완료 결과에 같은 오류·0건 범위가 담겨 있어 Control이 문제 표시와 기존 중복 방지 알림을 처리한다.
 - 결과 채택은 DB에서 job 행·analysis 후보 행 또는 대상별 revision 상태를 잠그고 DB 현재 시각으로 유효성을 검사하는 조건부 트랜잭션이다. revision이 변경된 Analysis 결과는 이전 후보를 덮어쓰지 않고 종료한다. 현재 후보에서 재검증이 필요한 변경만 기존 규칙에 따라 새 분석 작업을 요청하며, 검증을 승계할 수 있는 변경은 불필요하게 재검증하지 않는다. 공유 이동 복구는 모든 영향 프로젝트 기준·revision이 유효해야 적용한다. 외부 사이트 접근과 LLM 호출의 중복 실행 방지는 보장하지 않는다.
 
 ### 11.2 필수 장애·경합 검증 시나리오
@@ -1492,7 +1527,7 @@ Analysis·Crawler·Ingestion은 `POST /internal/v1/parser:execute`로 격리 파
 | 1-OPEN | Ingestion → Control | SQS dataset.applied | 시작 결과 | 성공 시 후속 수집·준비 |
 | 1a | Control → Ingestion | SQS schema.prepare | 최초 승인 change_job_id·v1 스키마 정의 | Data DB에 비공개 스키마 준비 |
 | 1b | Ingestion → Control | SQS schema.prepared | 준비 결과·change_job_id | 성공한 경우에만 최초 수집 요청; 실패 시 오류 처리 |
-| 2 | Control → Crawler | SQS collection.execute | execution_reason=INITIAL, 신규 대상 collection_mode=FULL, latest_records=[] | 첫 목록부터 수집. FULL 대상은 최신값 일치 조기 종료 제외. 최대 300초 |
+| 2 | Control → Crawler | SQS collection.execute | execution_reason=INITIAL, 신규 대상 collection_mode=FULL, latest_records=[] | 첫 목록부터 출처별 최대 600초 수집. FULL 대상은 최신값 일치 조기 종료 제외 |
 | 3 | Crawler ↔ 사이트 | HTTP·브라우저 | 승인된 목록·상세·다음 목록/스크롤 규칙 | 목록은 검증된 방식으로, 상세는 브라우저로 공유 수집. 오류는 15.7~10으로 분기 |
 | 4 | Crawler → S3 | 시도별 manifest·객체 및 결과 저장 | 해당 시도의 불변 snapshot_ref·결과 이벤트 | 저장 자체는 채택이 아님. Control이 다음 단계에서 유효 시도를 확인해 채택 |
 | 5 | Crawler → Control | SQS collection.completed | 종료 사유, project_results, snapshot_ref | 적재 가능한 대상별 작업 생성 |
@@ -1518,7 +1553,7 @@ Analysis·Crawler·Ingestion은 `POST /internal/v1/parser:execute`로 격리 파
 | 2b | Control → Ingestion | 내부 HTTP 최신값 조회 | source_id, targets(project_id, project_source_id) | 프로젝트·출처별 최신 저장 사용자 필드값 최대 3건 조회 |
 | 3a | Ingestion → Control | HTTP 200 | projects[].latest_records, project_source_id, schema_version | 0건은 정상 응답이며 해당 대상 FULL 수집 |
 | 3b | Ingestion → Control | HTTP 오류 응답 | error.code, message, details | 빈 목록으로 바꾸지 않음. 비교 기준 없이 임의 수집하지 않고 기술 오류 재처리 |
-| 4 | Control → Crawler | SQS collection.execute | execution_reason=SCHEDULED, projects[].규칙·최신값 | 대상별 INCREMENTAL/FULL 기준으로 비교 |
+| 4 | Control → Crawler | SQS collection.execute | execution_reason=SCHEDULED, max_duration_seconds=300, projects[].규칙·최신값 | 대상별 INCREMENTAL/FULL 기준으로 비교 |
 | 5 | Crawler ↔ 사이트 | 목록·상세·스크롤 | 추출 순서 5개 묶음 또는 페이지 단위 | 7.2의 3건 일치 또는 2건 일치 후 한 구간 추가를 프로젝트별로 적용. 남은 FULL·증분 대상은 계속 수집 |
 | 6a | Crawler → S3 | 객체 저장 | 최종 스냅샷과 manifest | 정상 확정된 참조 확보. 전혀 변경이 없으면 새 정상 세트로 교체하지 않음 |
 | 6b | Crawler → Control | SQS collection.completed | 종료 사유, snapshot_ref, project_results | 적재 가능 대상만 다음 작업 생성 |
@@ -1560,7 +1595,7 @@ Control은 반복 수집과 같이 Data 측 공개 스키마를 조회해 현재
 | 1b | Ingestion → Control | SQS 결과 | SNAPSHOT_READ_FAILED 등 DB에 결과를 기록할 수 있는 오류 | 유효한 스냅샷이 있는지 확인 |
 | 1c | Ingestion / Control | 요청 재전달·DLQ·기한 점검 | DB 접속 불가로 receipt·Outbox 기록 불가 | 성공 삭제하지 않고 재처리; 결과 이벤트의 발행을 보장한다고 가정하지 않음 |
 | 2a | 실행 서비스 → 외부 대상 | 제한된 내부 재시도 | 네트워크·408·429·5xx, 기존 2초/5초 최대 2회 | 동일 실행 예산 내 재시도. 개별 시도마다 새 Control 작업을 만들지 않음 |
-| 2b | 실행 서비스 → Control | 최종 결과의 error | 401·403·캡차·명시적 차단 | 우회·사이트 접근 재시도 없이 중단. Control에 확인 필요 전달 |
+| 2b | 실행 서비스 → Control | 최종 결과의 error | 401·403·캡차·명시적 차단 | 우회·사이트 접근 재시도 없이 중단. Control에 확인 필요 전달 및 복구 시 영향 대상 전체를 ACCESS_BLOCKED(retryable=false)로 종료 |
 | 3a | Control → Crawler | SQS collection.execute | 재수집이 필요한 일시 오류, 새 명시적 작업 | 스냅샷 확보부터 다시 수행. SQS 단순 재전달이면 기존 job_id 유지 |
 | 3b | Control → Ingestion | SQS ingestion.execute | 같은 유효 snapshot_ref, 동일 규칙 | 화면 재방문 없이 읽기·적재 재시도. 기술 재전달은 같은 작업 |
 | 4 | Analysis·Crawler·Ingestion → Control | SQS `analysis.completed`, `collection.completed`, `ingestion.completed` | 성공·실패, 영향 범위. 파서 호출 기술 실패는 error.code=TECHNICAL_FAILURE, error.stage=PARSER_CALL | 성공하면 후속 처리를 계속하고 기술 재처리 한도 소진 시 작업을 종료하고 문제를 표시한다. |
@@ -1581,13 +1616,15 @@ Control은 영향 대상마다 Data의 공개 스키마 또는 공개 전 승인
 | 3 | Control → Analysis | SQS analysis.execute | purpose=REPAIR_NAVIGATION, 현재 규칙, recovery_baselines, failure_context | 브라우저에서 새 이동 후보 실행·검증 |
 | 4 | Analysis ↔ S3 | 승인 샘플 조회 | DB 0건 대상의 approved_sample_ref | 기준이 없거나 검증 불가이면 자동 적용하지 않음 |
 | 5a | Analysis → Control | SQS analysis.completed | validation PASSED, schema_change_required=false, 모든 영향 대상 검증 | 규칙 revision 갱신 및 자동 적용. 사용자 승인 없이 재수집 |
-| 5b | Analysis → Control | SQS analysis.completed | schema_change_required=true, 후보·샘플 | 해당 프로젝트별 사용자 검토·승인 흐름으로 연결 |
+| 5b | Analysis → Control | SQS analysis.completed | status=FAILED, schema_change_required=true, candidate=null, 별도 분석이 필요한 출처의 결과·샘플 | 공유 규칙 자동 적용을 보류하고 표시된 프로젝트만 별도 분석·사용자 승인으로 연결 |
 | 5c | Analysis → Control | SQS analysis.completed | 복구 후보의 FAILED 또는 UNVERIFIABLE, error | 확인 필요 상태 유지. 사용자 수정·재검증 안내. 파서 호출 기술 실패는 15.7 적용 |
 | 6a | Control → Crawler | SQS collection.execute | execution_reason=RECOVERY, 새 navigation_revision | 해당 규칙·대상으로 수집 실행 |
 | 6b | Crawler → Control | SQS collection.completed | 작업 ID, snapshot_ref, 종료 사유·대상별 결과 | 영향 범위 재수집. 다른 프로젝트의 규칙을 임의로 변경하지 않음 |
 | 7a | Control → Ingestion | SQS ingestion.execute | 새 규칙으로 확보한 스냅샷·대상별 커넥터 | 해당 적재·준비·적용·삭제 작업 실행 |
 | 7b | Ingestion → Control | SQS ingestion.completed | 원래 job_id와 프로젝트·출처별 status·error, 해당 결과 필드 | 적재까지 성공해야 복구 완료 |
 | 8 | Control → 웹·이메일 | 상태 조회 응답·필요한 이메일 | 완료 또는 확인 필요·승인 대기 | 재수집/적재 실패는 관찰된 오류 흐름으로 복귀 |
+
+공유 이동 규칙으로 실제 추출한 값이 프로젝트의 기존 스키마에서 타입 변환 또는 필수값 검증에 실패하면 Analysis는 해당 `source_results[]`의 `project_source_id`, 실패 샘플 참조와 `error.details`에 `reason=PROJECT_SCHEMA_REVIEW_REQUIRED`, `project_id`, `field_id`, `observed_reason`을 기록한다. 이 표시는 프로젝트별 분석에 넘기는 근거다. Control은 유효한 공유 복구 결과의 표시된 프로젝트만 현재 승인 설정을 기준으로 별도 분석에 연결한다. 해당 분석에서 스키마 변경이 확인되면 기존 사용자 승인과 스키마 리비전 절차를 적용한다. 단순 기준값 불일치나 파서 실행기 기술 장애로 이 분기를 시작하지 않는다.
 
 ### 15.9 필드 커넥터와 파싱 오류 복구
 
@@ -1643,7 +1680,7 @@ Control은 공개 시 현재 공개 스키마, 미공개 승인 v1만 있으면 
 | 1 | 웹 → Control → Analysis | list_url·analysis_id·expected_revision으로 기존 후보에 출처를 원자 연결하고 새 revision의 ADD_SOURCE 분석·수정·재검증을 시작한다. |
 | 2 | Analysis → Control → 웹 | 후보와 샘플을 표시하고 사용자가 최신 검증 후보를 승인한다. |
 | 승인 이후 | Control → Ingestion | dataset.apply BEGIN_CHANGE 및 dataset.applied 성공을 확인한다. |
-| 3 | Control → Crawler | 새 출처를 INITIAL/FULL로 최대 300초 수집한다. |
+| 3 | Control → Crawler | 새 출처를 INITIAL/FULL로 출처별 최대 600초 수집한다. |
 | 4 | Crawler → Control | 결과·최종 snapshot_ref 또는 실패를 전달한다. |
 | 5 | Control → Ingestion | 공개 프로젝트는 APPROVED_SOURCE_APPEND, 미공개 승인 v1은 새 INITIAL APPEND를 요청한다. 승인 change_job_id·snapshot_ref와 pending revision을 전달한다. |
 | 6 | Ingestion → Control | 성공 시 데이터를 공개하고 완료 결과를 전달한다. 0건·실패는 부분 적재를 공개하지 않고 확인·복구한다. |
@@ -2024,6 +2061,35 @@ normal_extracted_record_count는 결과에 필수로 존재하며 추출 전 실
 
 프로젝트 정상 추출 0건이면 scope=PROJECT_SOURCE, 해당 프로젝트·출처·버전을 넣고 error.code=EMPTY_EXTRACTION을 사용한다. 정상적으로 동일 기존 데이터만 추출한 경우에는 이 issue를 발행하지 않는다.
 
+정기·수동 수집에서 완료한 행이 모두 필수값 null로 제외된 Crawler의 job.issue.detected 예시:
+
+```json
+{
+  "attempt_id": "43f5b110-f193-4157-91f2-1a16b8fb70d6",
+  "reporting_service": "CRAWLER",
+  "scope": "PROJECT_SOURCE",
+  "source_id": "1c226765-48b1-4518-ad16-057e8998eb84",
+  "project_id": "71c46a95-e328-47a5-92e7-a9018e5a5de6",
+  "project_source_id": "95f7d7de-ec00-4fbe-b430-fa3a79763c18",
+  "field_ids": [],
+  "schema_version": 1,
+  "connector_revision": 2,
+  "navigation_revision": 3,
+  "error": {
+    "code": "EMPTY_EXTRACTION",
+    "stage": "FIELD_VALIDATION",
+    "message": "필수 필드가 null인 항목을 제외한 뒤 정상 추출 건수가 0건입니다.",
+    "details": {
+      "reason": "NULL_NOT_ALLOWED",
+      "normal_extracted_record_count": 0,
+      "null_skipped_record_count": 2,
+      "field_ids": []
+    },
+    "retryable": false
+  }
+}
+```
+
 ### 16.4 프로젝트 전체 데이터 삭제
 
 두 메시지는 기존 Ingestion 작업 큐와 Control 결과 큐를 사용한다. 새 물리 큐는 추가하지 않는다. 출처 변경용 dataset.apply는 유지하며 프로젝트 전체 삭제에 억지로 확장하지 않는다.
@@ -2301,7 +2367,7 @@ Control은 활성 연결과 승인된 APPLYING 연결의 매핑을 반환하고 
 
 동일 프로젝트의 최초 분석은 Control의 PROJECT 행을 잠근 뒤 현재 진행 분석 확인·ANALYSIS/JOB 생성·요청 Outbox 저장을 같은 트랜잭션으로 수행한다. 요청의 project_source_ids 집합이 같으면 기존 analysis_id와 job_id를 반환한다. 다른 집합이면 새 분석을 만들지 않고 409 ANALYSIS_IN_PROGRESS와 현재 analysis_id·job_id를 반환한다. 상세 retry와 서로 다른 분석 목적은 각 작업 정책을 따른다.
 
-Analysis와 Crawler는 정규화된 대상 호스트별 Redis 임대를 얻어 동시 요청 1개·시작 간격 최소 1초를 지킨다. HTTP와 브라우저가 대상 호스트에 보내는 요청에 적용하며 리다이렉트 대상은 각각 검사한다. 유효 임대·Redis 상태를 확인할 수 없으면 새 요청을 중단한다. 기존 요청은 소유권 상실 시 취소하고 요청 타임아웃·프로세스 종료가 확인되기 전에는 재진입하지 않는다. Redis lease만으로 네트워크 분리 중 이전 요청의 물리적 종료를 증명할 수 없으므로, 임대 만료와 요청 강제 종료·대기 유예를 함께 구현하고 통합 시험한다. 사이트 정책과 안전한 URL 검증은 기존대로 적용한다. 미종료 요청은 동일 PostgreSQL의 사이트 접근 전용 스키마에 기록한다. Redis 상태가 유실돼도 전송 종료가 확인될 때까지 해당 호스트의 새 요청을 보류한다.
+Analysis와 Crawler는 정규화된 대상 호스트별 Redis 임대를 얻어 동시 요청을 1개로 제한한다. 이전 요청 종료와 임대 반납이 확인된 시점부터 1초 동안 같은 호스트의 새 요청을 막는다. HTTP와 브라우저가 대상 호스트에 보내는 요청에 적용하며 리다이렉트 대상은 각각 검사한다. 유효 임대·Redis 상태를 확인할 수 없으면 새 요청을 중단한다. 기존 요청은 소유권 상실 시 취소하고 요청 타임아웃·프로세스 종료가 확인되기 전에는 재진입하지 않는다. Redis lease만으로 네트워크 분리 중 이전 요청의 물리적 종료를 증명할 수 없으므로, 임대 만료와 요청 강제 종료·대기 유예를 함께 구현하고 통합 시험한다. 사이트 정책과 안전한 URL 검증은 기존대로 적용한다. 미종료 요청은 동일 PostgreSQL의 사이트 접근 전용 스키마에 기록한다. Redis 상태가 유실돼도 전송 종료가 확인될 때까지 해당 호스트의 새 요청을 보류한다.
 
 REPLACE의 기술적 재전달은 원래 **요청 envelope·job_id·payload**를 사용한다. event_id는 작업 요청 필드가 아니라 결과 이벤트 식별자다. Ingestion은 receipt와 결과 Outbox의 원래 dataset.applied **event_id·payload**를 재발행하고 Control은 10.8의 재조정을 수행한다.
 
@@ -2389,7 +2455,7 @@ API 키 발급 개수는 제한하지 않는다. 발급과 프로젝트 삭제�
 ### 21.1 샘플과 분석 입력
 
 - Analysis 완료 결과의 출처별 샘플은 `sample_ref`로 전달한다. Control은 해당 참조의 S3 샘플 본문에서 `analysis_id`, `project_id`, `project_source_id`, `revision`과 시도 소유 범위를 확인하고, 본문의 실제 생성 `revision`을 `sample_revision`으로 저장한다. 경로 문자열만 해석해 신뢰하거나 현재 후보 revision으로 덮어쓰지 않는다. 샘플 조회·검증 실패는 성공으로 처리하지 않는다. 해당 샘플이 없는 경우 sample_ref와 보관할 sample_revision은 null이다. 검증 승계는 11절을 따른다. 메시지에 별도 sample_revision을 추가할 필요는 없다.
-- REVALIDATE는 검증할 영향 출처를 `sources`, 현재 수정 후보를 `current_candidate`에 담는다. RECHECK_SOURCE는 대상 한 건을 `sources`, 현재 승인 스키마·해당 출처 규칙을 기존 candidate 구조의 `current_candidate`, 문제 정보를 `failure_context`에 담는다. 각각 최상위 project_id·revision을 함께 사용한다. 기존 구조에 없는 별도 승인 설정 필드는 만들지 않는다. 비어 있는 candidate_mappings나 excluded_project_source_ids는 빈 배열로 전달한다. RECHECK_SOURCE의 source_id는 공유 연결이 있으면 실제 ID이며 기존 구조상 없는 경우에만 null이다.
+- REVALIDATE는 검증할 영향 출처를 `sources`, 현재 수정 후보를 `current_candidate`에 담는다. RECHECK_SOURCE는 대상 한 건을 `sources`, 현재 승인 스키마·해당 출처 규칙을 기존 candidate 구조의 `current_candidate`, 문제 정보를 `failure_context`에 담는다. 각각 최상위 project_id·revision을 함께 사용한다. 기존 구조에 없는 별도 승인 설정 필드는 만들지 않는다. 비어 있는 candidate_mappings나 excluded_project_source_ids는 빈 배열로 전달한다. RECHECK_SOURCE에서 공유 연결이 있으면 대상과 장애 정보의 source_id를 동일한 실제 ID로 전달한다. PROJECT_SOURCE 범위에서 공유 연결이 없으면 양쪽의 source_id를 null로 전달하고 프로젝트·출처 ID를 대조한다. SOURCE 범위는 공유 source_id가 필수다.
 
 ### 21.2 추출·오류·변경 결과
 

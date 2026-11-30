@@ -21,6 +21,12 @@ public interface SourceCandidateGenerator {
 
   record DetailField(String fieldId, String selector, Extract extract, String parserCode) {}
 
+  final class InvalidPagination extends IllegalArgumentException {
+    public InvalidPagination(String reason) {
+      super(reason);
+    }
+  }
+
   final class Unavailable extends RuntimeException {
     public Unavailable(String reason) {
       super(reason);
@@ -32,14 +38,32 @@ public interface SourceCandidateGenerator {
       String collectionPurpose,
       String firstListDom,
       SourceCandidate previousCandidate,
-      SourceAnalyzer.Failure previousFailure,
-      Map<String, String> observedScreens) {
+      SourceValidation.Failure previousFailure,
+      Map<String, String> observedScreens,
+      String repairScope) {
     public Input(
         String listUrl,
         String collectionPurpose,
         String firstListDom,
         SourceCandidate previousCandidate,
-        SourceAnalyzer.Failure previousFailure) {
+        SourceValidation.Failure previousFailure,
+        Map<String, String> observedScreens) {
+      this(
+          listUrl,
+          collectionPurpose,
+          firstListDom,
+          previousCandidate,
+          previousFailure,
+          observedScreens,
+          null);
+    }
+
+    public Input(
+        String listUrl,
+        String collectionPurpose,
+        String firstListDom,
+        SourceCandidate previousCandidate,
+        SourceValidation.Failure previousFailure) {
       this(listUrl, collectionPurpose, firstListDom, previousCandidate, previousFailure, Map.of());
     }
   }
