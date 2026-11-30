@@ -1,7 +1,7 @@
 {
   "source_id": "1c226765-48b1-4518-ad16-057e8998eb84",
   "execution_reason": "SCHEDULED",
-  "max_duration_seconds": 60,
+  "max_duration_seconds": 300,
   "navigation_revision": 3,
   "navigation": {
     "list_url": "https://school.example/notices",

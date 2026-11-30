@@ -63,6 +63,7 @@ public final class CollectionJobHandlers {
                     "FAILED",
                     false,
                     null,
+                    null,
                     error))
             .toList();
     return new CollectionCompleted(
