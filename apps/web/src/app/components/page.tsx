@@ -107,10 +107,8 @@ export default function ComponentsPage() {
             <div className={styles.eyebrow}>
               <span /> WEAVO UI FOUNDATIONS
             </div>
-            <h1>공통 컴포넌트</h1>
-            <p>
-              Weavo 화면을 구성하는 기본 요소와 다양한 상태를 한곳에 모았습니다.
-            </p>
+            <h1>UI components</h1>
+            <p>Shared Weavo components and their states.</p>
           </div>
           <div className={styles.version}>
             <span className={styles.versionDot} /> COMPONENT PREVIEW{" "}
@@ -121,20 +119,22 @@ export default function ComponentsPage() {
           <div className={styles.sectionHead}>
             <div>
               <span>01 / ACTIONS</span>
-              <h2>버튼</h2>
-              <p>사용자의 행동과 중요도에 따라 버튼을 선택합니다.</p>
+              <h2>Buttons</h2>
+              <p>
+                Button variants for primary, secondary, and destructive actions.
+              </p>
             </div>
             <code>Button</code>
           </div>
           <div className={styles.panel}>
             <div className={styles.rowLabel}>VARIANTS</div>
             <div className={styles.buttonRow}>
-              <Button>기본 버튼</Button>
-              <Button variant="destructive">삭제하기</Button>
-              <Button variant="outline">보조 버튼</Button>
+              <Button>Primary button</Button>
+              <Button variant="destructive">Delete</Button>
+              <Button variant="outline">Secondary button</Button>
               <Button variant="secondary">Secondary</Button>
               <Button variant="ghost">Ghost</Button>
-              <Button variant="link">자세히 보기</Button>
+              <Button variant="link">Learn more</Button>
             </div>
             <Separator />
             <div className={styles.rowLabel}>SIZES & STATES</div>
@@ -155,9 +155,9 @@ export default function ComponentsPage() {
               <Tooltip content="More actions">
                 <IconButton icon="more" label="More actions" />
               </Tooltip>
-              <Button disabled>비활성화</Button>
+              <Button disabled>Disabled</Button>
               <Button variant="outline" disabled>
-                비활성화
+                Disabled
               </Button>
             </div>
           </div>
@@ -166,55 +166,57 @@ export default function ComponentsPage() {
           <div className={styles.sectionHead}>
             <div>
               <span>02 / FORM ELEMENTS</span>
-              <h2>입력 요소</h2>
-              <p>명확한 레이블과 피드백으로 입력을 안내합니다.</p>
+              <h2>Form controls</h2>
+              <p>Inputs with labels, hints, and error messages.</p>
             </div>
             <code>Input · Select · Checkbox</code>
           </div>
           <div className={`${styles.panel} ${styles.formGrid}`}>
             <FormField
               id="project-name"
-              label="프로젝트 이름"
-              hint="프로젝트를 구분할 수 있는 이름을 입력해 주세요."
+              label="Project name"
+              hint="Enter a name that identifies the project."
               required
             >
-              {(props) => <Input {...props} placeholder="예: 공공 지원 사업" />}
+              {(props) => (
+                <Input {...props} placeholder="Example: Public grants" />
+              )}
             </FormField>
             <FormField
               id="source-url"
-              label="출처 URL"
-              error="올바른 URL을 입력해 주세요."
+              label="Source URL"
+              error="Enter a valid URL."
             >
               {(props) => <Input {...props} defaultValue="weavo.example" />}
             </FormField>
-            <FormField id="field-type" label="필드 타입">
+            <FormField id="field-type" label="Field type">
               {(props) => (
                 <Select
                   {...props}
                   defaultValue="text"
                   options={[
-                    { value: "text", label: "텍스트" },
-                    { value: "number", label: "숫자" },
-                    { value: "date", label: "날짜" },
+                    { value: "text", label: "Text" },
+                    { value: "number", label: "Number" },
+                    { value: "date", label: "Date" },
                   ]}
                 />
               )}
             </FormField>
-            <FormField id="disabled-input" label="비활성화">
+            <FormField id="disabled-input" label="Disabled">
               {(props) => (
-                <Input {...props} placeholder="입력할 수 없습니다" disabled />
+                <Input {...props} placeholder="Unavailable" disabled />
               )}
             </FormField>
             <div className={styles.wide}>
               <FormField
                 id="description"
-                label="프로젝트 설명"
-                hint="수집하려는 데이터에 대한 설명을 작성해 주세요."
+                label="Project description"
+                hint="Describe the data this project should collect."
               >
                 {(props) => (
                   <Textarea
                     {...props}
-                    placeholder="어떤 데이터를 수집하고 싶으신가요?"
+                    placeholder="What data would you like to collect?"
                     rows={3}
                   />
                 )}
@@ -240,13 +242,13 @@ export default function ComponentsPage() {
             </div>
             <div className={styles.checks}>
               <Label>
-                <Checkbox defaultChecked /> 수집 결과 알림 받기
+                <Checkbox defaultChecked /> Notify me about collection results
               </Label>
               <Label>
-                <Checkbox /> 변경 사항 알림 받기
+                <Checkbox /> Notify me about changes
               </Label>
               <Label>
-                <Checkbox disabled /> 비활성화
+                <Checkbox disabled /> Disabled
               </Label>
             </div>
           </div>
@@ -255,8 +257,8 @@ export default function ComponentsPage() {
           <div className={styles.sectionHead}>
             <div>
               <span>03 / FEEDBACK</span>
-              <h2>상태와 피드백</h2>
-              <p>현재 상태와 필요한 안내를 명확하게 전달합니다.</p>
+              <h2>Status and feedback</h2>
+              <p>Badges and messages for common states.</p>
             </div>
             <code>Badge · Alert · Skeleton</code>
           </div>
@@ -264,10 +266,10 @@ export default function ComponentsPage() {
             <div>
               <div className={styles.rowLabel}>BADGES</div>
               <div className={styles.badges}>
-                <Badge>기본</Badge>
-                <Badge variant="secondary">검토 중</Badge>
-                <Badge variant="outline">대기 중</Badge>
-                <Badge variant="destructive">오류</Badge>
+                <Badge>Default</Badge>
+                <Badge variant="secondary">In review</Badge>
+                <Badge variant="outline">Pending</Badge>
+                <Badge variant="destructive">Error</Badge>
               </div>
               <div className={styles.rowLabel}>LOADING</div>
               <div className="mb-3 flex items-center gap-3">
@@ -283,15 +285,15 @@ export default function ComponentsPage() {
             </div>
             <div className={styles.alerts}>
               <Alert>
-                <AlertTitle>수집 결과를 확인해 주세요</AlertTitle>
+                <AlertTitle>Review the collection results</AlertTitle>
                 <AlertDescription>
-                  추출된 데이터를 검토한 후 설정을 완료할 수 있습니다.
+                  Review the extracted data to finish setup.
                 </AlertDescription>
               </Alert>
               <Alert variant="destructive">
-                <AlertTitle>수집을 완료하지 못했어요</AlertTitle>
+                <AlertTitle>Collection could not finish</AlertTitle>
                 <AlertDescription>
-                  출처 URL을 확인하고 다시 시도해 주세요.
+                  Check the source URL and try again.
                 </AlertDescription>
               </Alert>
             </div>
@@ -301,8 +303,8 @@ export default function ComponentsPage() {
           <div className={styles.sectionHead}>
             <div>
               <span>04 / DATA DISPLAY</span>
-              <h2>데이터 표시</h2>
-              <p>정보를 구조화하고 필요한 내용을 빠르게 살펴봅니다.</p>
+              <h2>Data display</h2>
+              <p>A table for reviewing recent records.</p>
             </div>
             <code>Card · Table · Separator</code>
           </div>
@@ -317,41 +319,41 @@ export default function ComponentsPage() {
             <div className={styles.tablePanel}>
               <div className={styles.tableTitle}>
                 <div>
-                  <h3>최근 수집 데이터</h3>
-                  <p>연결된 출처의 최신 결과입니다.</p>
+                  <h3>Recent records</h3>
+                  <p>Latest results from connected sources.</p>
                 </div>
                 <Button size="sm" variant="outline">
-                  전체 보기
+                  View all
                 </Button>
               </div>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>제목</TableHead>
-                    <TableHead>출처</TableHead>
-                    <TableHead>상태</TableHead>
+                    <TableHead>Title</TableHead>
+                    <TableHead>Source</TableHead>
+                    <TableHead>Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   <TableRow>
-                    <TableCell>청년 창업 지원 사업</TableCell>
-                    <TableCell>서울시</TableCell>
+                    <TableCell>Youth entrepreneurship grants</TableCell>
+                    <TableCell>Seoul Metropolitan Government</TableCell>
                     <TableCell>
-                      <Badge variant="secondary">수집 완료</Badge>
+                      <Badge variant="secondary">Collected</Badge>
                     </TableCell>
                   </TableRow>
                   <TableRow data-state="selected">
-                    <TableCell>2026 지역 혁신 공모</TableCell>
-                    <TableCell>공공데이터</TableCell>
+                    <TableCell>2026 regional innovation call</TableCell>
+                    <TableCell>Public data portal</TableCell>
                     <TableCell>
-                      <Badge variant="outline">검토 필요</Badge>
+                      <Badge variant="outline">Review needed</Badge>
                     </TableCell>
                   </TableRow>
                   <TableRow>
-                    <TableCell>소상공인 성장 지원</TableCell>
-                    <TableCell>중소벤처기업부</TableCell>
+                    <TableCell>Small business growth support</TableCell>
+                    <TableCell>Ministry of SMEs and Startups</TableCell>
                     <TableCell>
-                      <Badge variant="secondary">수집 완료</Badge>
+                      <Badge variant="secondary">Collected</Badge>
                     </TableCell>
                   </TableRow>
                 </TableBody>
@@ -363,36 +365,36 @@ export default function ComponentsPage() {
           <div className={styles.sectionHead}>
             <div>
               <span>05 / OVERLAYS</span>
-              <h2>대화상자</h2>
-              <p>편집과 확인이 필요한 작업에 사용합니다.</p>
+              <h2>Dialogs</h2>
+              <p>Dialogs for editing and confirming actions.</p>
             </div>
             <code>Dialog · AlertDialog</code>
           </div>
           <div className={twMerge(styles.panel, styles.dialogGrid)}>
             <div className={styles.dialogPreview}>
               <div className={styles.previewTitle}>
-                프로젝트 수정 <span>×</span>
+                Edit project <span>×</span>
               </div>
-              <p>프로젝트 정보를 수정합니다.</p>
+              <p>Update the project details.</p>
               <div className={styles.previewActions}>
                 <Button size="sm" onClick={() => setDialogOpen(true)}>
-                  대화상자 열기
+                  Open dialog
                 </Button>
               </div>
             </div>
             <div className={styles.dialogPreview}>
-              <div className={styles.previewTitle}>프로젝트를 삭제할까요?</div>
-              <p>삭제 후에는 이 작업을 되돌릴 수 없습니다.</p>
+              <div className={styles.previewTitle}>Delete this project?</div>
+              <p>This action is permanent.</p>
               <div className={styles.previewActions}>
                 <Button size="sm" variant="outline">
-                  취소
+                  Cancel
                 </Button>
                 <Button
                   size="sm"
                   variant="destructive"
                   onClick={() => setConfirmOpen(true)}
                 >
-                  확인창 열기
+                  Open confirmation
                 </Button>
               </div>
             </div>
@@ -408,22 +410,22 @@ export default function ComponentsPage() {
       <Dialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
-        title="프로젝트 수정"
-        description="프로젝트 정보를 수정합니다."
-        actions={<Button onClick={() => setDialogOpen(false)}>확인</Button>}
+        title="Edit project"
+        description="Update the project details."
+        actions={<Button onClick={() => setDialogOpen(false)}>Confirm</Button>}
       />
       <AlertDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title="프로젝트를 삭제할까요?"
-        description="삭제 후에는 이 작업을 되돌릴 수 없습니다."
+        title="Delete this project?"
+        description="This action is permanent."
         actions={
           <>
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>
-              취소
+              Cancel
             </Button>
             <Button variant="destructive" onClick={() => setConfirmOpen(false)}>
-              삭제
+              Delete
             </Button>
           </>
         }
