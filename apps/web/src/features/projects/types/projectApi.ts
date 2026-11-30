@@ -42,7 +42,15 @@ export type NewProject = {
 
 export type AnalysisMode = "initial" | "schema_revision" | "source_attachment";
 
+export type ProjectAnalysisStatus =
+  "RUNNING" | "READY" | "FAILED" | "CANCELLED";
+
 export type ProjectService = {
+  getAnalysisStatus: (
+    projectId: string,
+    analysisId: string,
+    signal?: AbortSignal,
+  ) => Promise<ProjectAnalysisStatus>;
   list: (signal?: AbortSignal) => Promise<ProjectListItem[]>;
   get: (id: string, signal?: AbortSignal) => Promise<ProjectDetails>;
   create: (

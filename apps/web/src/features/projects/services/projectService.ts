@@ -1,48 +1,17 @@
+import {
+  asRecord,
+  asString,
+  invalidProjectResponse,
+  listOf,
+  nullableString,
+} from "./projectResponseValues";
+import { projectSource } from "./projectSourceResponse";
 import type { AxiosInstance } from "axios";
-import { ApiError } from "@/shared/types/ApiError";
 import type {
   ProjectDetails,
   ProjectListItem,
   ProjectService,
-  ProjectSource,
 } from "../types/projectApi";
-
-function invalidProjectResponse() {
-  return new ApiError({
-    kind: "http",
-    code: "INVALID_PROJECT_RESPONSE",
-    message: "Control returned an unexpected project response.",
-    retryable: false,
-  });
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  throw invalidProjectResponse();
-}
-
-function asString(value: unknown) {
-  if (typeof value === "string" && value.trim()) return value;
-  throw invalidProjectResponse();
-}
-
-function nullableString(value: unknown) {
-  return value === null ? null : asString(value);
-}
-
-function nullableCount(value: unknown) {
-  if (value === null) return null;
-  if (typeof value === "number" && Number.isInteger(value) && value >= 0)
-    return value;
-  throw invalidProjectResponse();
-}
-
-function listOf<T>(value: unknown, parse: (item: unknown) => T) {
-  if (!Array.isArray(value)) throw invalidProjectResponse();
-  return value.map(parse);
-}
 
 function projectItem(value: unknown): ProjectListItem {
   const body = asRecord(value);
@@ -63,31 +32,6 @@ function projectItem(value: unknown): ProjectListItem {
     currentAnalysisId: nullableString(body.current_analysis_id),
     currentJobId: nullableString(body.current_job_id),
     lastSuccessAt: nullableString(body.last_success_at ?? null),
-  };
-}
-
-export function parseProjectSourceMetrics(
-  value: unknown,
-): Omit<ProjectSource, "listUrl"> {
-  const body = asRecord(value);
-  return {
-    id: asString(body.project_source_id),
-    status: asString(body.status),
-    lastSuccessAt: nullableString(body.last_success_at),
-    nextScheduledAt: nullableString(body.next_scheduled_at),
-    durationMs: nullableCount(body.duration_ms),
-    listItemCount: nullableCount(body.list_item_count),
-    normalExtractedRecordCount: nullableCount(
-      body.normal_extracted_record_count,
-    ),
-  };
-}
-
-function projectSource(value: unknown): ProjectSource {
-  const body = asRecord(value);
-  return {
-    ...parseProjectSourceMetrics(body),
-    listUrl: asString(body.list_url),
   };
 }
 
@@ -133,6 +77,24 @@ export function createProjectService(client: AxiosInstance): ProjectService {
         signal,
       });
       return listOf(asRecord(data).sources, projectSource);
+    },
+    async getAnalysisStatus(projectId, analysisId, signal) {
+      const { data } = await client.get<unknown>(
+        `${pathFor(projectId)}/analyses/${encodeURIComponent(analysisId)}`,
+        { signal },
+      );
+      const body = asRecord(data);
+      const { status } = body;
+      if (
+        body.analysis_id !== analysisId ||
+        (status !== "RUNNING" &&
+          status !== "READY" &&
+          status !== "FAILED" &&
+          status !== "CANCELLED")
+      ) {
+        throw invalidProjectResponse();
+      }
+      return status;
     },
     async beginAnalysis(id, sourceIds, mode) {
       const response = await client.post<unknown>(`${pathFor(id)}/analyses`, {

@@ -9,29 +9,43 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { QueryProvider } from "@/shared/providers/QueryProvider";
 import { createApiClient } from "@/shared/services/apiClients";
 import {
   readCreationAttempt,
   writeCreationAttempt,
 } from "../model/projectCreation";
+import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
 import NewProjectPage from "@/app/projects/new/page";
+import { ProjectCreationProgressBoundary } from "./ProjectCreationProgressBoundary";
 import ProjectsPage from "@/app/projects/page";
 
-const { adapter, push } = vi.hoisted(() => ({
+const { adapter, push, route } = vi.hoisted(() => ({
   adapter: vi.fn(),
   push: vi.fn(),
+  route: { pathname: "/projects/new" },
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+  usePathname: () => route.pathname,
+}));
 vi.mock("@/features/projects/model/projectServices", () => ({
   useProjectService: () => createProjectService(createApiClient({ adapter })),
 }));
 vi.mock("@/features/auth/model/useCurrentAccount", () => ({
-  useCurrentAccount: () => ({
+  useCurrentAccount: vi.fn(() => ({
     data: { userId: "verified-user", name: "Alex Morgan" },
-  }),
+  })),
 }));
 
 async function response(
@@ -46,10 +60,10 @@ function noResponse(config: InternalAxiosRequestConfig) {
   throw new AxiosError("Connection lost", "ERR_NETWORK", config);
 }
 
-function app() {
+function app(page = <NewProjectPage />) {
   return (
     <QueryProvider>
-      <NewProjectPage />
+      <ProjectCreationProgressBoundary>{page}</ProjectCreationProgressBoundary>
     </QueryProvider>
   );
 }
@@ -72,7 +86,87 @@ const draftProject = {
 };
 
 describe("project screens", () => {
+  beforeAll(() => {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = true;
+        },
+      },
+      close: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = false;
+        },
+      },
+    });
+  });
+
+  beforeEach(() => {
+    route.pathname = "/projects/new";
+  });
+
+  afterAll(() => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  });
+  it("completes a source on blur and anchors feedback to a duplicate field", () => {
+    sessionStorage.clear();
+    adapter.mockClear();
+    render(app());
+    const url = screen.getByLabelText("Public URL 1");
+    expect(url).not.toHaveAttribute("aria-invalid");
+    fill("Project name", "Notices");
+    fill("Collection purpose", "Track notices");
+    fill("Public URL 1", "example.test");
+    expect(url).toHaveValue("example.test");
+    fireEvent.blur(url);
+    expect(url).toHaveValue("https://example.test");
+    fireEvent.click(screen.getByRole("button", { name: "Add another URL" }));
+    fill("Public URL 2", "https://example.test/");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create project & start analysis" }),
+    );
+    const duplicate = screen.getByLabelText("Public URL 2");
+    expect(duplicate).toHaveAttribute("aria-invalid", "true");
+    expect(duplicate).toHaveAccessibleDescription(
+      "This URL is already listed.",
+    );
+    expect(screen.getByRole("alert")).toHaveClass(
+      "motion-safe:animate-fade-in",
+    );
+    expect(url).not.toHaveAttribute("aria-invalid");
+    fill("Public URL 2", "example.test/another-page");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(duplicate).not.toHaveAttribute("aria-invalid");
+    expect(adapter).not.toHaveBeenCalled();
+  });
+
+  it("keeps the creation form visible and inert while loading the account", () => {
+    vi.mocked(useCurrentAccount).mockReturnValueOnce({
+      isPending: true,
+    } as ReturnType<typeof useCurrentAccount>);
+    render(app());
+    expect(
+      screen.getByRole("heading", { name: "Create a project" }),
+    ).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading your account",
+    );
+    expect(screen.getByLabelText("Project name")).toBeDisabled();
+    expect(screen.getByLabelText("Public URL 1")).toBeDisabled();
+    expect(
+      screen.getByRole("checkbox", { name: "Email me when action is needed" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Create project & start analysis" }),
+    ).toBeDisabled();
+  });
+
   it("replays the same creation after remount and retries analysis without recreating the project", async () => {
+    const accepted = Promise.withResolvers<void>();
+    const completed = Promise.withResolvers<void>();
     adapter.mockReset();
     push.mockReset();
     sessionStorage.clear();
@@ -116,14 +210,22 @@ describe("project screens", () => {
           ],
         }),
       )
+      .mockImplementationOnce(async (config) => {
+        await accepted.promise;
+        return response(config, 202, { analysis_id: "a1", job_id: "j1" });
+      })
       .mockImplementationOnce((config) =>
-        response(config, 202, { analysis_id: "a1", job_id: "j1" }),
-      );
+        response(config, 200, { analysis_id: "a1", status: "RUNNING" }),
+      )
+      .mockImplementationOnce(async (config) => {
+        await completed.promise;
+        return response(config, 200, { analysis_id: "a1", status: "READY" });
+      });
 
     const view = render(app());
     fill("Project name", "Public notices");
     fill("Collection purpose", "Track notices");
-    fill("Public URL 1", "https://example.test/notices?q=active&page=1");
+    fill("Public URL 1", "example.test/notices?q=active&page=1");
     fireEvent.click(
       screen.getByRole("button", { name: "Create project & start analysis" }),
     );
@@ -132,7 +234,7 @@ describe("project screens", () => {
     );
     view.unmount();
 
-    render(app());
+    const retryView = render(app());
     fireEvent.click(screen.getByRole("button", { name: "Retry creation" }));
     await screen.findByText(/Your project was created/);
     expect(
@@ -155,8 +257,30 @@ describe("project screens", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Start analysis again" }),
     );
-    await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/projects/p1/analyses/a1"),
+    const dialog = await screen.findByRole("dialog", {
+      name: "Starting analysis…",
+    });
+    expect(dialog).toHaveAttribute("open");
+    expect(
+      screen.getByRole("button", { name: "Start analysis again" }),
+    ).toBeDisabled();
+    const cancel = new Event("cancel", { cancelable: true });
+    fireEvent(dialog, cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    accepted.resolve();
+    const analyzing = await screen.findByRole("dialog", {
+      name: "Analysis in progress",
+    });
+    expect(analyzing).toBe(dialog);
+    expect(analyzing).toHaveAttribute("open");
+    expect(
+      within(analyzing).getByRole("button", { name: "Back to dashboard" }),
+    ).toBeEnabled();
+    expect(push).not.toHaveBeenCalled();
+    completed.resolve();
+    await waitFor(
+      () => expect(push).toHaveBeenCalledWith("/projects/p1/analyses/a1"),
+      { timeout: 3500 },
     );
     expect(adapter.mock.calls.map(([request]) => request.url)).toEqual([
       "/control/v1/projects",
@@ -167,8 +291,22 @@ describe("project screens", () => {
       "/control/v1/projects/p1",
       "/control/v1/projects/p1/sources",
       "/control/v1/projects/p1/analyses",
+      "/control/v1/projects/p1/analyses/a1",
+      "/control/v1/projects/p1/analyses/a1",
     ]);
     expect(readCreationAttempt(sessionStorage, "verified-user")).toBeNull();
+    expect(dialog).toHaveAttribute("open");
+    expect(
+      screen.queryByText("Opening your analysis."),
+    ).not.toBeInTheDocument();
+
+    route.pathname = "/projects/p1/analyses/a1";
+    retryView.rerender(app(<h1>Review analysis</h1>));
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).not.toHaveAttribute("open");
+    expect(
+      screen.getByRole("heading", { name: "Review analysis" }),
+    ).toBeVisible();
   });
 
   it("rechecks a draft from a stale project list and resumes the server analysis without another start", async () => {

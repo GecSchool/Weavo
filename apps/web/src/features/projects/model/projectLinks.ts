@@ -1,3 +1,14 @@
+export const projectSections = {
+  dashboard: { title: "Dashboard", segment: "" },
+  data: { title: "Data", segment: "data" },
+  "api-access": { title: "API access", segment: "api-access" },
+  "collection-settings": {
+    title: "Collection settings",
+    segment: "collection-settings",
+  },
+  settings: { title: "Project settings", segment: "settings" },
+} as const;
+
 export type DashboardView = {
   jobId?: string;
   sourceId?: string;
