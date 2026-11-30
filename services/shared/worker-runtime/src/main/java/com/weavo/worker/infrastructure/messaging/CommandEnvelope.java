@@ -1,4 +1,4 @@
-package com.weavo.crawler.collection.infrastructure.messaging;
+package com.weavo.worker.infrastructure.messaging;
 
 /** A task command. The payload is validated according to {@code commandType}. */
 public record CommandEnvelope<T>(

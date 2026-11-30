@@ -19,7 +19,7 @@ public final class OpenAiJointRecommender implements JointRecommender {
       fields. Each shared field may map at most one field per source. A source field may map to
       multiple shared fields if each mapping supplies its own Java parser body. Return a unique
       lower snake_case API name, display name, type and recommendation reason for new fields.
-      For a retry, map to existing field IDs whose meaning matches the observations. Omit
+      When existing fields are supplied, map to existing field IDs whose meaning matches the observations. Omit
       observations without a match. Keep the existing definitions and omit proposals for new fields.
       Only recommend
       transformations needed by the output field. A Java body returns a String or null and uses
@@ -45,7 +45,7 @@ public final class OpenAiJointRecommender implements JointRecommender {
     try {
       var output = provider.request("joint_candidate", PROMPT, json.valueToTree(input), budget);
       var fields = json.readValue(output, Proposal.class).fields();
-      if (fields == null || fields.isEmpty()) {
+      if (fields == null || (fields.isEmpty() && input.existingFields().isEmpty())) {
         throw new Unavailable("EMPTY_JOINT_PROPOSAL");
       }
       return List.copyOf(fields);

@@ -6,15 +6,17 @@ import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisSourceRe
 import com.weavo.analysis.job.infrastructure.messaging.Messages.Candidate;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.MessageError;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.ObjectReference;
+import com.weavo.analysis.job.infrastructure.messaging.Messages.Schema;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.SourceConfig;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
 import com.weavo.analysis.joint.application.JointAnalysis;
-import com.weavo.analysis.source.application.SourceAnalyzer;
 import com.weavo.analysis.source.application.SourceCandidate;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.Unavailable;
+import com.weavo.analysis.source.application.SourceValidation;
 import com.weavo.extraction.FieldValueConverter.Type;
 import com.weavo.siteaccess.SiteAccessException;
 import com.weavo.siteaccess.rule.Navigation;
+import com.weavo.siteaccess.rule.Navigation.AccessMethod;
 import com.weavo.worker.application.AttemptContext;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -40,7 +42,7 @@ public final class FinalAnalysis {
   public AnalysisCompleted execute(String jobId, AnalysisExecute request, AttemptContext attempt)
       throws InterruptedException {
     boolean jointRequest = Set.of("INITIAL", "RETRY_SOURCE").contains(request.purpose());
-    if (!jointRequest && !"REVALIDATE".equals(request.purpose())) {
+    if (!jointRequest && !Set.of("REVALIDATE", "RECHECK_SOURCE").contains(request.purpose())) {
       return completed(
           request,
           attempt,
@@ -74,6 +76,8 @@ public final class FinalAnalysis {
       }
     } catch (Unavailable error) {
       return technical(request, attempt, "LLM_CALL", error.getMessage());
+    } catch (AnalysisArtifacts.ReadFailed error) {
+      return technical(request, attempt, "STORAGE_READ", "ANALYSIS_ARTIFACT_READ_FAILED");
     } catch (SiteAccessException error) {
       if (error.kind() == SiteAccessException.Kind.CANCELLED) {
         throw new java.util.concurrent.CancellationException("The analysis attempt was cancelled");
@@ -86,7 +90,20 @@ public final class FinalAnalysis {
       return completed(
           request, attempt, "FAILED", null, null, ordered(request, results), firstError(results));
     }
+    return verifyCandidate(
+        jobId, request, attempt, candidate, recommendationSampleCount, refs, results);
+  }
 
+  AnalysisCompleted verifyCandidate(
+      String jobId,
+      AnalysisExecute request,
+      AttemptContext attempt,
+      Candidate candidate,
+      Integer recommendationSampleCount,
+      Map<String, ObjectReference> refs,
+      Map<String, AnalysisSourceResult> results)
+      throws InterruptedException {
+    boolean recheck = "RECHECK_SOURCE".equals(request.purpose());
     var configs = new ArrayList<SourceConfig>();
     var targets = new HashSet<String>();
     var requestedUrls = new LinkedHashMap<String, String>();
@@ -103,7 +120,7 @@ public final class FinalAnalysis {
         configs.add(config);
         continue;
       }
-      SourceAnalyzer.Verification check;
+      SourceValidation.Verification check;
       try {
         var requestedUrl = requestedUrls.get(id);
         if (requestedUrl != null
@@ -111,13 +128,13 @@ public final class FinalAnalysis {
                 .equals(Navigation.normalizedListUrl(config.navigation().listUrl()))) {
           throw new IllegalArgumentException("Final validation uses a different source URL");
         }
-        check = verification.verify(source(candidate, config), attempt);
+        check = verification.verify(source(candidate.schema(), config), attempt);
       } catch (IllegalArgumentException error) {
         check =
-            new SourceAnalyzer.Verification(
+            new SourceValidation.Verification(
                 null,
                 List.of(),
-                new SourceAnalyzer.Failure("CANDIDATE", null, "INVALID_FIELD_MAPPING"));
+                new SourceValidation.Failure("CANDIDATE", null, "INVALID_FIELD_MAPPING"));
       }
       var failure = check.failure();
       if (failure == null
@@ -127,7 +144,15 @@ public final class FinalAnalysis {
                   .anyMatch(row ->
                       !row.complete()
                           || row.fields().size() != candidate.schema().fields().size()))) {
-        failure = new SourceAnalyzer.Failure("CANDIDATE", null, "INCOMPLETE_VALIDATION_SAMPLE");
+        failure = new SourceValidation.Failure("CANDIDATE", null, "INCOMPLETE_VALIDATION_SAMPLE");
+      }
+      if (failure == null
+          && recheck
+          && config.navigation().listAccess().method() == AccessMethod.HTTP
+          && check.navigation().listAccess().method() != AccessMethod.HTTP) {
+        failure =
+            new SourceValidation.Failure(
+                "LIST_NAVIGATION", null, "APPROVED_HTTP_RULE_NOT_VERIFIED");
       }
 
       ObjectReference sample =
@@ -137,7 +162,7 @@ public final class FinalAnalysis {
               ? null
               : samples.save(jobId, request, id, check.samples(), attempt);
       if (failure == null && sample == null) {
-        failure = new SourceAnalyzer.Failure("LIST", null, "NO_VALIDATION_SAMPLES");
+        failure = new SourceValidation.Failure("LIST", null, "NO_VALIDATION_SAMPLES");
       }
       if (failure != null) {
         results.put(id, failed(id, failure, sample, refs.get(id)));
@@ -145,7 +170,10 @@ public final class FinalAnalysis {
       } else {
         configs.add(
             new SourceConfig(
-                id, check.navigation(), config.connectorRevision(), config.fieldConnectors()));
+                id,
+                recheck ? config.navigation() : check.navigation(),
+                config.connectorRevision(),
+                config.fieldConnectors()));
         results.put(
             id, new AnalysisSourceResult(id, "SUCCEEDED", "PASSED", sample, null, refs.get(id)));
       }
@@ -159,7 +187,7 @@ public final class FinalAnalysis {
             id,
             failed(
                 id,
-                new SourceAnalyzer.Failure("CANDIDATE", null, "SOURCE_CONFIG_MISSING"),
+                new SourceValidation.Failure("CANDIDATE", null, "SOURCE_CONFIG_MISSING"),
                 null,
                 null));
       }
@@ -192,7 +220,7 @@ public final class FinalAnalysis {
         null);
   }
 
-  private static SourceCandidate source(Candidate candidate, SourceConfig config) {
+  static SourceCandidate source(Schema schema, SourceConfig config) {
     var connectors =
         config.fieldConnectors().stream()
             .collect(
@@ -203,19 +231,18 @@ public final class FinalAnalysis {
                       throw new IllegalArgumentException("Duplicate field connector");
                     }));
     var fields =
-        candidate.schema().fields().stream()
+        schema.fields().stream()
             .map(field -> {
               var connector = connectors.get(field.fieldId());
               if (connector == null) {
                 throw new IllegalArgumentException("Missing field connector");
               }
+              String name = field.displayName() == null ? field.apiName() : field.displayName();
               return new SourceCandidate.Field(
-                  field.displayName(),
+                  name,
                   Type.valueOf(field.type().toUpperCase(Locale.ROOT)),
                   field.nullable(),
-                  field.recommendationReason() == null
-                      ? field.displayName()
-                      : field.recommendationReason(),
+                  field.recommendationReason() == null ? name : field.recommendationReason(),
                   connector);
             })
             .toList();
@@ -256,9 +283,9 @@ public final class FinalAnalysis {
                 null));
   }
 
-  private static AnalysisSourceResult failed(
+  static AnalysisSourceResult failed(
       String id,
-      SourceAnalyzer.Failure failure,
+      SourceValidation.Failure failure,
       ObjectReference sample,
       ObjectReference intermediate) {
     var error = ApprovalSamples.error(failure);
@@ -266,7 +293,7 @@ public final class FinalAnalysis {
     return new AnalysisSourceResult(id, "FAILED", status, sample, error, intermediate);
   }
 
-  private static AnalysisCompleted technical(
+  static AnalysisCompleted technical(
       AnalysisExecute request, AttemptContext attempt, String stage, String reason) {
     var error =
         new MessageError(
@@ -298,7 +325,7 @@ public final class FinalAnalysis {
 
   @FunctionalInterface
   public interface Verification {
-    SourceAnalyzer.Verification verify(SourceCandidate source, AttemptContext attempt)
+    SourceValidation.Verification verify(SourceCandidate source, AttemptContext attempt)
         throws InterruptedException;
   }
 }

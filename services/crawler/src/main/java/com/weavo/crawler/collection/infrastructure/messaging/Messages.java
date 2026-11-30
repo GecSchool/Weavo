@@ -69,6 +69,7 @@ public final class Messages {
       String status,
       Boolean canIngest,
       Long normalExtractedRecordCount,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Long nullSkippedRecordCount,
       MessageError error) {}
 
   /** Payload of a {@code job.issue.detected} event from a worker. */
