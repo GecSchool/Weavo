@@ -1,19 +1,24 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import type { AnalysisSnapshot } from "../types/analysis";
 import { describeSchemaChange } from "./schemaChanges";
 import type { useAnalysisReview } from "./useAnalysisReview";
 
 export function useReviewConfirmation(
-  review: Pick<ReturnType<typeof useAnalysisReview>, "approve" | "cancel">,
+  review: Pick<
+    ReturnType<typeof useAnalysisReview>,
+    "approval" | "approve" | "cancel"
+  >,
   snapshot: AnalysisSnapshot | undefined,
   canApprove: boolean,
   editBlocked: boolean,
+  initialApproval: boolean,
   {
     active,
     removalOnly = false,
   }: { active?: ActiveSchema | null; removalOnly?: boolean },
 ) {
+  const submittingApproval = useRef(false);
   const [dialog, setDialog] = useState<{
     open: boolean;
     decision: {
@@ -34,6 +39,22 @@ export function useReviewConfirmation(
   const revisionChanged =
     confirmation !== undefined &&
     confirmation.revision !== snapshot?.candidate_revision;
+  function submitApproval(revision: number) {
+    if (!canApprove || review.approval || submittingApproval.current) return;
+    submittingApproval.current = true;
+    review.approve.mutate(revision, {
+      onSettled: () => {
+        submittingApproval.current = false;
+      },
+    });
+  }
+
+  function requestApproval() {
+    if (!canApprove || !snapshot) return;
+    if (initialApproval) submitApproval(snapshot.candidate_revision);
+    else beginConfirmation("approve");
+  }
+
   function beginConfirmation(action: "approve" | "cancel") {
     if (!snapshot) return;
     const candidate = snapshot.candidate;
@@ -63,7 +84,7 @@ export function useReviewConfirmation(
   function commitConfirmation() {
     if (!confirmationOpen || !confirmation || confirmationBlocked) return;
     if (confirmation.action === "approve")
-      review.approve.mutate(confirmation.revision);
+      submitApproval(confirmation.revision);
     else review.cancel.mutate(confirmation.revision);
     closeConfirmation();
   }
@@ -76,5 +97,6 @@ export function useReviewConfirmation(
     commitConfirmation,
     beginConfirmation,
     revisionChanged,
+    requestApproval,
   };
 }

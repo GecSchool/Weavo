@@ -7,6 +7,7 @@ import type {
   AnalysisSource,
   Candidate,
   CandidateChanges,
+  SampleField,
   SourceRule,
 } from "../types/analysis";
 import type {
@@ -39,6 +40,13 @@ export function firstSample(field: AnalysisField, snapshot: AnalysisSnapshot) {
         item.value !== null,
     );
   return sample?.value === undefined ? "—" : formatScalarValue(sample.value);
+}
+
+export function sampleDisplayValue(field?: SampleField) {
+  if (!field || field.status === "ABSENT") return "Not present";
+  return field.status === "FAILED"
+    ? "Unavailable"
+    : formatScalarValue(field.value);
 }
 
 export function includedRules(candidate: Candidate) {

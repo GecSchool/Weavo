@@ -42,6 +42,8 @@ export function useAnalysisReviewFlow({
 
   const navigation = useReviewNavigation(review, settingsDraft);
   const sampleCount = snapshot?.recommendation_sample_count;
+  const smallSampleCount =
+    sampleCount != null && sampleCount < 10 ? sampleCount : undefined;
   const pending =
     snapshot?.validation_status === "PENDING" || !review.draftCurrent;
   const editBlocked =
@@ -94,11 +96,14 @@ export function useAnalysisReviewFlow({
   const showStatus =
     !!review.approval || review.canceled || draftClosed || notReady;
 
+  const initialApproval =
+    !settingsDraft && active === null && impactSourceIds.length === 0;
   const confirmation = useReviewConfirmation(
     review,
     snapshot,
     canApprove,
     editBlocked,
+    initialApproval,
     { active, removalOnly: removalImpact.removalOnly },
   );
 
@@ -116,8 +121,41 @@ export function useAnalysisReviewFlow({
     }
   }
 
+  const step = review.step;
+  const cancelDisabled = editBlocked || (snapshot?.candidate_revision ?? 0) < 1;
+  const draftSamplesState: "unavailable" | "loading" | "ready" =
+    refreshUnavailable ? "unavailable" : pending ? "loading" : "ready";
+  const canChangeSources =
+    !editBlocked &&
+    !review.retryRunning &&
+    !pending &&
+    snapshot?.status === "READY";
+  const sourceAddition =
+    candidate && project
+      ? {
+          sources,
+          input: navigation.sourceUrl,
+          setInput: navigation.setSourceUrl,
+          disabled: !canChangeSources,
+          pending:
+            review.changeSource.isPending &&
+            review.changeSource.variables.change.kind === "add",
+          onChange: changeSource,
+        }
+      : undefined;
+  const showSourceChanges = Boolean(settingsDraft && project && candidate);
+  const showSources = !candidate || (step === 0 && !showSourceChanges);
+  const removedSourceIds =
+    snapshot?.source_removal_preview?.sources.map(
+      ({ project_source_id }) => project_source_id,
+    ) ?? review.requestedRemovals;
+
   return {
     projectId,
+    step,
+    showSources,
+    cancelDisabled,
+    draftSamplesState,
     settingsDraft,
     selectedSource,
     viewerName: viewer.data?.name,
@@ -157,6 +195,8 @@ export function useAnalysisReviewFlow({
     ...editor,
     confirmationOpen: confirmation.confirmationOpen,
     beginConfirmation: confirmation.beginConfirmation,
+    requestApproval: confirmation.requestApproval,
+    initialApproval,
     confirmationDialog: {
       open: confirmation.confirmationOpen,
       decision: confirmation.confirmation,
@@ -191,7 +231,7 @@ export function useAnalysisReviewFlow({
     fields,
     sources,
     active,
-    sampleCount,
+    smallSampleCount,
     pending,
     editBlocked,
     impactSourceIds,
@@ -200,11 +240,12 @@ export function useAnalysisReviewFlow({
     showStatus,
     retrySource,
     changeSource,
-    canChangeSources:
-      !editBlocked &&
-      !review.retryRunning &&
-      !pending &&
-      snapshot?.status === "READY",
+    canChangeSources,
+    sourceAddition,
+    initialSourceAddition:
+      active === null && !settingsDraft ? sourceAddition : undefined,
+    showSourceChanges,
+    removedSourceIds,
     retryAccount: () => void viewer.refetch(),
     retryProject: () => void review.project.refetch(),
     retrySchema: () => void review.schema.refetch(),

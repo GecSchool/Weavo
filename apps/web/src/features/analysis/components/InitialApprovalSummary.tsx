@@ -14,8 +14,14 @@ export function InitialApprovalSummary({
   return (
     <dl className="m-0 grid text-body-sm">
       {[
-        ["Sources included", includedCount],
-        ["Common fields", fieldCount],
+        [
+          "Sources included",
+          `${includedCount} ${includedCount === 1 ? "source" : "sources"}`,
+        ],
+        [
+          "Common fields",
+          `${fieldCount} ${fieldCount === 1 ? "field" : "fields"}`,
+        ],
         [
           "Validation",
           validationStatus === "PASSED"

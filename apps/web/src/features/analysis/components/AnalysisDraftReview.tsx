@@ -15,7 +15,7 @@ import { ApprovalSection } from "./ApprovalSection";
 import { CollectionRuleSourceAddition } from "./CollectionRuleSourceAddition";
 import { CollectionRulesSection } from "./CollectionRulesSection";
 import { CommonFieldsSection } from "./CommonFieldsSection";
-import { SamplesSection } from "./SamplesSection";
+import { SampleReviewSection } from "./SampleReviewSection";
 import { SourcesSection } from "./SourcesSection";
 import { CandidateIssueList } from "./CandidateIssueList";
 import { SourceDraftChanges } from "./SourceDraftChanges";
@@ -40,6 +40,10 @@ export function AnalysisDraftReview({
   const {
     projectId,
     settingsDraft,
+    step,
+    showSources,
+    cancelDisabled,
+    draftSamplesState,
     selectedSource,
     viewerName,
     viewerFailed,
@@ -53,14 +57,13 @@ export function AnalysisDraftReview({
     unsaved,
     selectStep,
     snapshot,
-    project,
     name,
     candidate,
     refreshUnavailable,
     fields,
     sources,
     active,
-    sampleCount,
+    smallSampleCount,
     pending,
     editBlocked,
     impactSourceIds,
@@ -73,27 +76,20 @@ export function AnalysisDraftReview({
     retrySource,
     changeSource,
     canChangeSources,
+    sourceAddition,
+    initialSourceAddition,
+    showSourceChanges,
+    removedSourceIds,
     retryAccount,
     retryProject,
     retrySchema,
     beginConfirmation,
+    requestApproval,
+    initialApproval,
   } = draft;
 
   if (!snapshot) return null;
-  const announceValidation = pending && review.step !== 3;
-  const sourceAddition =
-    candidate && project
-      ? {
-          sources,
-          input: sourceUrl,
-          setInput: setSourceUrl,
-          disabled: !canChangeSources,
-          pending: review.pendingChange?.kind === "add",
-          onChange: changeSource,
-        }
-      : undefined;
-  const initialSourceAddition =
-    active === null && !settingsDraft ? sourceAddition : undefined;
+  const announceValidation = pending && step !== 3;
   const title =
     snapshot.status === "FAILED"
       ? "Analysis needs review"
@@ -153,7 +149,9 @@ export function AnalysisDraftReview({
       onNavigate={unsaved.onNavigate}
     >
       <div className="grid min-w-0 max-w-workspace-content gap-8">
-        {!editor && !confirmationOpen && refreshNotices}
+        {!editor &&
+          !confirmationOpen &&
+          (step === 3 ? projectRefreshNotice : refreshNotices)}
         <AnalysisDraftHeader
           title={title}
           settingsDraft={settingsDraft}
@@ -199,153 +197,160 @@ export function AnalysisDraftReview({
         )}
         {candidate && (
           <AnalysisReviewSteps
-            step={review.step}
+            step={step}
             furthestStep={review.furthestStep}
             freeNavigation={settingsDraft}
             onSelect={selectStep}
           />
         )}
-        {candidate && sampleCount != null && sampleCount < 10 && (
-          <Alert role="status">
-            <AlertTitle>Small recommendation sample</AlertTitle>
-            <AlertDescription>
-              The shared field recommendation used {sampleCount} of the 10
-              recommended records. Review the source samples before approving.
-            </AlertDescription>
-          </Alert>
-        )}
-        <AnalysisSourcesStep
-          step={review.step}
-          sourcesSection={
-            !candidate || (review.step === 0 && !(settingsDraft && project)) ? (
-              <SourcesSection
-                snapshot={snapshot}
-                sources={sources}
-                retries={review.retries}
-                pendingExclusions={review.pendingExclusions}
-                disabled={editBlocked}
-                removalIds={impactSourceIds}
-                onRetry={retrySource}
-                onSave={save}
-              />
-            ) : undefined
-          }
-          initialSourceAddition={initialSourceAddition}
-          sourceChanges={
-            settingsDraft && project && candidate ? (
-              <SourceDraftChanges
-                snapshot={snapshot}
-                addedSourceIds={review.addedSourceIds}
-                onSave={save}
-                retries={review.retries}
-                retryDisabled={editBlocked}
-                onRetry={retrySource}
-                sources={sources}
-                selectedSource={selectedSource}
-                input={sourceUrl}
-                setInput={setSourceUrl}
-                excluded={candidate.excluded_project_source_ids}
-                removed={
-                  snapshot.source_removal_preview?.sources.map(
-                    ({ project_source_id }) => project_source_id,
-                  ) ?? review.requestedRemovals
-                }
-                revision={snapshot.candidate_revision}
-                requestError={review.changeError}
-                requestPending={review.changingSource}
-                pendingChange={review.pendingChange}
-                disabled={!canChangeSources}
-                onChange={changeSource}
-              />
-            ) : undefined
-          }
-        />
-        {candidate && review.step === 1 && (
-          <CommonFieldsSection
-            snapshot={snapshot}
-            fields={fields}
-            initial={!settingsDraft}
-            active={active}
-            disabled={editBlocked}
-            onAdd={addField}
-            onEdit={editField}
-          />
-        )}
-        {candidate && review.step === 2 && (
-          <CollectionRulesSection
-            candidate={candidate}
-            fields={fields}
-            sources={sources}
-            disabled={editBlocked}
-            onAdd={addField}
-            onEdit={selectEditor}
-            sourceAddition={
-              sourceAddition && (
-                <CollectionRuleSourceAddition
-                  form={sourceAddition}
-                  candidate={candidate}
-                  analysisSources={snapshot.sources}
-                  addedIds={review.addedSourceIds}
+        <div className="analysis-review-step-content grid min-w-0 gap-[inherit]">
+          {candidate && step !== 3 && smallSampleCount !== undefined && (
+            <Alert role="status">
+              <AlertTitle>Small recommendation sample</AlertTitle>
+              <AlertDescription>
+                The shared field recommendation used {smallSampleCount} of the
+                10 recommended records. Review the source samples before
+                approving.
+              </AlertDescription>
+            </Alert>
+          )}
+          <AnalysisSourcesStep
+            step={step}
+            sourcesSection={
+              showSources ? (
+                <SourcesSection
+                  snapshot={snapshot}
+                  sources={sources}
                   retries={review.retries}
-                  onReviewSources={() => selectStep(0)}
+                  pendingExclusions={review.pendingExclusions}
+                  disabled={editBlocked}
+                  removalIds={impactSourceIds}
+                  onRetry={retrySource}
+                  onSave={save}
                 />
-              )
+              ) : undefined
+            }
+            initialSourceAddition={initialSourceAddition}
+            sourceChanges={
+              showSourceChanges && candidate ? (
+                <SourceDraftChanges
+                  snapshot={snapshot}
+                  addedSourceIds={review.addedSourceIds}
+                  onSave={save}
+                  retries={review.retries}
+                  retryDisabled={editBlocked}
+                  onRetry={retrySource}
+                  sources={sources}
+                  selectedSource={selectedSource}
+                  input={sourceUrl}
+                  setInput={setSourceUrl}
+                  excluded={candidate.excluded_project_source_ids}
+                  removed={removedSourceIds}
+                  revision={snapshot.candidate_revision}
+                  requestError={review.changeError}
+                  requestPending={review.changingSource}
+                  pendingChange={review.pendingChange}
+                  disabled={!canChangeSources}
+                  onChange={changeSource}
+                />
+              ) : undefined
             }
           />
-        )}
-        {candidate && review.step === 3 && (
-          <SamplesSection
-            snapshot={snapshot}
-            fields={fields}
-            sources={sources}
-            validationPending={pending}
-            onReviewRule={selectEditor}
-            ruleEditingDisabled={editBlocked}
-          />
-        )}
-        {candidate && review.step === 4 && (
-          <ApprovalSection
-            projectId={projectId}
-            settingsDraft={settingsDraft}
-            active={active}
-            snapshot={snapshot}
-            candidate={candidate}
-            sources={sources}
-            removalImpact={removalImpact}
-            retryRemovalImpact={review.reloadAnalysis}
-            canApprove={canApprove}
-            saving={review.approving}
-            checkingJobs={review.retryRunning}
-            onReviewRule={selectEditor}
-            ruleEditingDisabled={editBlocked}
-            onViewRules={() => selectStep(2)}
-            onApprove={() => beginConfirmation("approve")}
-          />
-        )}
-        <footer className="flex flex-wrap justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
-            {review.step > 0 && (
-              <Button
-                variant="outline"
-                onClick={() => selectStep(review.step - 1)}
-              >
-                Back · {reviewSteps[review.step - 1]}
-              </Button>
-            )}
-            <Button
-              variant="link"
-              disabled={editBlocked || snapshot.candidate_revision < 1}
-              onClick={() => beginConfirmation("cancel")}
-            >
-              Cancel draft
-            </Button>
-          </div>
-          {candidate && review.step < 4 && (
-            <Button onClick={() => selectStep(review.step + 1)}>
-              Next · {reviewSteps[review.step + 1]}
-            </Button>
+          {candidate && step === 1 && (
+            <CommonFieldsSection
+              snapshot={snapshot}
+              fields={fields}
+              initial={!settingsDraft}
+              active={active}
+              disabled={editBlocked}
+              onAdd={addField}
+              onEdit={editField}
+            />
           )}
-        </footer>
+          {candidate && step === 2 && (
+            <CollectionRulesSection
+              candidate={candidate}
+              fields={fields}
+              sources={sources}
+              disabled={editBlocked}
+              onAdd={addField}
+              onEdit={selectEditor}
+              sourceAddition={
+                sourceAddition && (
+                  <CollectionRuleSourceAddition
+                    form={sourceAddition}
+                    candidate={candidate}
+                    analysisSources={snapshot.sources}
+                    addedIds={review.addedSourceIds}
+                    retries={review.retries}
+                    onReviewSources={() => selectStep(0)}
+                  />
+                )
+              }
+            />
+          )}
+          {candidate && step === 3 && (
+            <SampleReviewSection
+              snapshot={snapshot}
+              fields={fields}
+              sources={sources}
+              validationPending={pending}
+              readUnavailable={refreshUnavailable}
+              refreshing={review.draftRefreshing}
+              onReload={review.reloadAnalysis}
+              onReviewRule={selectEditor}
+              ruleEditingDisabled={editBlocked}
+            />
+          )}
+          {candidate && step === 4 && (
+            <ApprovalSection
+              projectId={projectId}
+              active={active}
+              snapshot={snapshot}
+              candidate={candidate}
+              sources={sources}
+              addedSourceIds={review.addedSourceIds}
+              initialApproval={initialApproval}
+              draftSamplesState={draftSamplesState}
+              removalImpact={removalImpact}
+              retryRemovalImpact={review.reloadAnalysis}
+              canApprove={canApprove}
+              saving={review.approving}
+              checkingJobs={review.retryRunning}
+              onViewRules={() => selectStep(2)}
+              onApprove={requestApproval}
+              onBack={() => selectStep(3)}
+              onCancel={() => beginConfirmation("cancel")}
+              cancelDisabled={cancelDisabled}
+            />
+          )}
+          {(step !== 4 || !candidate) && (
+            <footer className="flex flex-wrap justify-between gap-3">
+              <div className="flex flex-wrap gap-2">
+                {step > 0 && (
+                  <Button
+                    variant="outline"
+                    onClick={() => selectStep(step - 1)}
+                  >
+                    Back · {reviewSteps[step - 1]}
+                  </Button>
+                )}
+                <Button
+                  variant="link"
+                  disabled={cancelDisabled}
+                  onClick={() => beginConfirmation("cancel")}
+                >
+                  Cancel draft
+                </Button>
+              </div>
+              {candidate && step < 4 && (
+                <Button onClick={() => selectStep(step + 1)}>
+                  Next · {reviewSteps[step + 1]}
+                </Button>
+              )}
+            </footer>
+          )}
+        </div>
       </div>
       {editorPanel}
       <AnalysisConfirmationDialog
