@@ -176,6 +176,7 @@
   --size-table-row-height: 42px;
   --size-skeleton-min-height: 16px;
   --size-dialog-max-width: 480px;
+  --size-api-key-dialog-max-width: 576px;
   --size-dialog-min-height: 200px;
   --size-dialog-viewport-inset: 32px;
   --border-width-ui: 1px;
