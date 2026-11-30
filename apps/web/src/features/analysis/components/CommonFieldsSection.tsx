@@ -1,15 +1,19 @@
 import { Table } from "@/shared/components/ui/Table";
+import { Badge } from "@/shared/components/ui/Badge";
 import { Button } from "@/shared/components/ui/Button";
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import type { AnalysisField, AnalysisSnapshot } from "../types/analysis";
 import { dashboardSectionTitle } from "@/shared/components/workspaceStyles";
 import { heading, muted } from "./reviewStyles";
 import { firstSample } from "../model/analysisReviewData";
+import { DraftAddButton } from "./DraftAddButton";
 
 export function CommonFieldsSection({
   snapshot,
   fields,
   initial,
+  sampleNotice,
+  selectedFieldId,
   active,
   disabled,
   onEdit,
@@ -18,29 +22,45 @@ export function CommonFieldsSection({
   snapshot: AnalysisSnapshot;
   fields: AnalysisField[];
   initial: boolean;
+  sampleNotice?: string;
+  selectedFieldId?: string;
   active?: ActiveSchema | null;
   disabled: boolean;
   onEdit: (field: AnalysisField) => void;
   onAdd: () => void;
 }) {
+  const suggestedFields = fields.filter((field) => field.recommendation_reason);
+
   return (
-    <section className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className={initial ? dashboardSectionTitle : heading}>
-          Common fields
-        </h2>
-        <Button variant="outline" onClick={onAdd} disabled={disabled}>
-          Add field
-        </Button>
-      </div>
+    <section className={initial ? "grid min-w-0 gap-4" : "grid gap-4"}>
+      <h2 className={initial ? dashboardSectionTitle : heading}>
+        Common fields
+      </h2>
       <p className={muted}>
         Check the suggested mappings, reasoning and samples before approving.
       </p>
       <Table
         variant="lined"
-        className={initial ? "text-body-sm-relaxed" : undefined}
+        className={
+          initial ? "min-w-2xl table-fixed text-body-sm-relaxed" : undefined
+        }
       >
-        <thead className={initial ? "text-body-xs-relaxed" : "text-body-xs"}>
+        {initial && (
+          <colgroup>
+            <col className="w-[20.6%]" />
+            <col className="w-[13.6%]" />
+            <col className="w-[36.6%]" />
+            <col className="w-26.5" />
+            <col />
+          </colgroup>
+        )}
+        <thead
+          className={
+            initial
+              ? "text-body-xs-relaxed text-muted-foreground"
+              : "text-body-xs"
+          }
+        >
           <tr>
             <th className="font-normal">
               {initial ? "Display name / API name" : "Field"}
@@ -56,13 +76,24 @@ export function CommonFieldsSection({
             <th className="font-normal">
               {initial ? "Mapping status" : "Recommendation"}
             </th>
-            <th className="sr-only font-normal">Action</th>
+            {initial ? (
+              <th scope="col" className="relative">
+                <span className="sr-only">Action</span>
+              </th>
+            ) : (
+              <th className="sr-only font-normal">Action</th>
+            )}
           </tr>
         </thead>
         <tbody>
           {fields.map((field) => (
-            <tr key={field.field_id}>
-              <td>
+            <tr
+              key={field.field_id}
+              className={
+                selectedFieldId === field.field_id ? "bg-secondary" : undefined
+              }
+            >
+              <td className={initial ? "wrap-anywhere" : undefined}>
                 <span className="text-label-sm">{field.display_name}</span>
                 {initial && (
                   <code className="block font-ui text-body-xs-relaxed text-muted-foreground">
@@ -74,30 +105,37 @@ export function CommonFieldsSection({
                 <>
                   <td>
                     {active?.fields.find(
-                      ({ field_id }) => field_id === field.field_id,
-                    )?.api_name ?? "—"}
+                      ({ fieldId }) => fieldId === field.field_id,
+                    )?.apiName ?? "—"}
                   </td>
                   <td>{field.api_name}</td>
                 </>
               )}
               <td>{field.type}</td>
-              <td className="max-w-64 break-words">
+              <td
+                className={initial ? "wrap-anywhere" : "max-w-64 break-words"}
+              >
                 {firstSample(field, snapshot)}
               </td>
               <td>
-                {initial
-                  ? field.recommendation_reason
-                    ? "Suggested"
-                    : "—"
-                  : field.recommendation_reason || "—"}
+                {initial && field.recommendation_reason ? (
+                  <Badge variant="secondary" className="w-22.5 justify-center">
+                    Suggested
+                  </Badge>
+                ) : (
+                  field.recommendation_reason || "—"
+                )}
               </td>
               <td>
                 <Button
-                  variant="link"
+                  variant={initial ? "ghost" : "link"}
                   size="sm"
                   disabled={disabled}
                   onClick={() => onEdit(field)}
                   aria-label={`Edit ${field.display_name}`}
+                  aria-current={
+                    selectedFieldId === field.field_id ? true : undefined
+                  }
                 >
                   Edit
                 </Button>
@@ -106,22 +144,38 @@ export function CommonFieldsSection({
           ))}
         </tbody>
       </Table>
-      {initial && fields.some((field) => field.recommendation_reason) && (
+      {!fields.length && (
+        <p className={muted}>There are no common fields in this draft.</p>
+      )}
+      <DraftAddButton
+        aria-label="Add field"
+        disabled={disabled}
+        onClick={onAdd}
+        className="justify-self-start"
+      >
+        Add field
+      </DraftAddButton>
+      {initial && (suggestedFields.length > 0 || sampleNotice) && (
         <section aria-label="Recommendation rationale" className="grid gap-2">
           <h3 className="m-0 text-stat-value">Review rationale and samples</h3>
-          <ul className="m-0 grid gap-1 pl-5 text-body-sm-relaxed">
-            {fields
-              .filter((field) => field.recommendation_reason)
-              .map((field) => (
+          {suggestedFields.length > 0 && (
+            <ul className="m-0 grid gap-1 pl-5 text-body-sm-relaxed">
+              {suggestedFields.map((field) => (
                 <li key={field.field_id}>
                   {field.display_name}: {field.recommendation_reason}
                 </li>
               ))}
-          </ul>
+            </ul>
+          )}
+          {sampleNotice && (
+            <p
+              role="status"
+              className="m-0 text-body-xs-relaxed text-muted-foreground"
+            >
+              {sampleNotice}
+            </p>
+          )}
         </section>
-      )}
-      {!fields.length && (
-        <p className={muted}>There are no common fields in this draft.</p>
       )}
     </section>
   );

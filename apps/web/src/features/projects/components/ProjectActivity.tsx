@@ -2,9 +2,6 @@
 
 import { Fragment, type ReactNode } from "react";
 import { useProjectPageContext } from "../model/projectPageContext";
-import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
-import { LoadingTable } from "@/shared/components/LoadingTable";
-import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import { pageTitle, muted } from "@/shared/components/workspaceStyles";
 import { ProjectActivityContext } from "../model/projectActivityContext";
@@ -13,6 +10,8 @@ import {
   type DashboardView,
 } from "../model/useProjectDashboard";
 import { BackToDashboard } from "./BackToDashboard";
+import { CollectionTaskPending } from "./CollectionTaskPending";
+import { SourceCollectionPending } from "./SourceCollectionPending";
 
 export function ProjectActivity({
   projectId,
@@ -42,20 +41,10 @@ export function ProjectActivity({
             text="We couldn’t load this project."
             retry={dashboard.retryProject}
           />
-        ) : !dashboard.projectReady ? (
-          <div className="grid gap-6">
-            <LoadingPlaceholder label="Loading project…">
-              <div className="grid gap-4 sm:grid-cols-3">
-                <Skeleton className="h-8 sm:col-span-3 sm:w-1/3" />
-                <Skeleton className="h-16" />
-                <Skeleton className="h-16" />
-                <Skeleton className="h-16" />
-              </div>
-            </LoadingPlaceholder>
-            <div aria-hidden="true">
-              <LoadingTable label="Loading source summary…" columns={4} />
-            </div>
-          </div>
+        ) : !dashboard.projectReady && view.sourceId ? (
+          <SourceCollectionPending projectId={projectId} />
+        ) : !dashboard.projectReady && view.jobId ? (
+          <CollectionTaskPending projectId={projectId} />
         ) : dashboard.sourceUnavailable ? (
           <div className="grid gap-4">
             <BackToDashboard projectId={projectId} />

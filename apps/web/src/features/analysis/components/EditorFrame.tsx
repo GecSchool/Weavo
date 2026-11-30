@@ -1,17 +1,13 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { FormFieldFeedback } from "@/shared/components/ui/FormFieldFeedback";
 import { Button } from "@/shared/components/ui/Button";
 import { AlertDialog, Dialog } from "@/shared/components/ui/Dialog";
+import { Drawer } from "@/shared/components/ui/Drawer";
 
 export function EditorFrame({
   title,
   drawer,
-  inline = false,
+  fieldDrawer,
   saveLabel = "Save draft",
   revision,
   current,
@@ -32,7 +28,7 @@ export function EditorFrame({
 }: {
   title: string;
   drawer: boolean;
-  inline?: boolean;
+  fieldDrawer?: boolean;
   saveLabel?: string;
   revision: number;
   current: number;
@@ -52,40 +48,45 @@ export function EditorFrame({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const [discard, setDiscard] = useState(false);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    if (!inline) return;
-    const heading = headingRef.current;
-    const workspace = heading?.closest("main");
-    heading?.focus({ preventScroll: true });
-    return () => {
-      queueMicrotask(() => {
-        if (
-          document.activeElement === document.body &&
-          workspace?.isConnected
-        ) {
-          workspace
-            .querySelector<HTMLElement>('button[aria-current="step"]')
-            ?.focus({ preventScroll: true });
-        }
-      });
-    };
-  }, [inline]);
+  const drawerLayout = drawer || fieldDrawer;
   function closeEditor() {
     if (saving) return;
     if (dirty) setDiscard(true);
     else onClose();
   }
+
+  function onOpenChange(open: boolean) {
+    if (!open) closeEditor();
+  }
+
+  const message = error || serverError;
+  const draftActions = (
+    <>
+      <Button variant="outline" onClick={closeEditor} disabled={saving}>
+        Cancel
+      </Button>
+      <Button
+        type="submit"
+        disabled={blocked || saving || current !== revision}
+      >
+        {saving ? "Saving…" : saveLabel}
+      </Button>
+    </>
+  );
   const form = (
     <form
-      className={drawer ? "mt-4 flex min-h-0 flex-col" : "mt-4 grid gap-4"}
+      className={
+        drawerLayout
+          ? `mt-4 flex min-h-0 flex-col ${fieldDrawer ? "flex-1" : ""}`
+          : "mt-4 grid gap-4"
+      }
       onSubmit={onSubmit}
       noValidate
     >
       <div
         className={
-          drawer
-            ? "grid min-h-0 gap-4 overflow-y-auto overflow-x-hidden pb-4 px-1 -mx-1"
+          drawerLayout
+            ? `grid min-h-0 gap-4 overflow-y-auto overflow-x-hidden pb-4 px-1 -mx-1 ${fieldDrawer ? "flex-1 content-start" : ""}`
             : "contents"
         }
       >
@@ -109,36 +110,31 @@ export function EditorFrame({
         )}
         {content}
         {evidence}
-        {(error || serverError) && (
-          <p role="alert" className="m-0 text-body-sm text-destructive">
-            {error || serverError}
-          </p>
-        )}
+        <FormFieldFeedback
+          lines={2}
+          message={message ? { kind: "form-error", text: message } : undefined}
+        />
       </div>
       <div
         className={
-          drawer
+          drawerLayout
             ? "grid shrink-0 gap-2 border-0 border-t border-solid border-border pt-3"
             : "contents"
         }
       >
         <div
-          className={
-            drawer ? "flex flex-wrap gap-2" : "flex flex-wrap justify-end gap-2"
-          }
+          className={`flex flex-wrap gap-2 ${fieldDrawer ? "items-center justify-between" : drawerLayout ? "" : "justify-end"}`}
         >
           {extra}
-          <Button variant="outline" onClick={closeEditor} disabled={saving}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={blocked || saving || current !== revision}
-          >
-            {saving ? "Saving…" : saveLabel}
-          </Button>
+          {fieldDrawer ? (
+            <div className="ml-auto flex flex-wrap justify-end gap-2">
+              {draftActions}
+            </div>
+          ) : (
+            draftActions
+          )}
         </div>
-        {drawer && (
+        {drawerLayout && (
           <p className="m-0 text-body-xs text-muted-foreground">
             Changes need validation before approval.
           </p>
@@ -148,30 +144,21 @@ export function EditorFrame({
   );
   return (
     <>
-      {inline ? (
-        <section
-          className="w-full max-w-project-create"
-          aria-label={title}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !event.defaultPrevented) {
-              event.preventDefault();
-              closeEditor();
-            }
-          }}
+      {fieldDrawer ? (
+        <Drawer
+          open
+          title={title}
+          onOpenChange={onOpenChange}
+          className="overflow-hidden"
         >
-          <h2 ref={headingRef} tabIndex={-1} className="m-0 text-title-lg">
-            {title}
-          </h2>
           {form}
-        </section>
+        </Drawer>
       ) : (
         <Dialog
           open
           title={title}
           placement={drawer ? "drawer" : "centered"}
-          onOpenChange={(open) => {
-            if (!open) closeEditor();
-          }}
+          onOpenChange={onOpenChange}
           className={drawer ? "overflow-hidden" : "overflow-y-auto"}
         >
           {form}

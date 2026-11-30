@@ -1,3 +1,7 @@
+import {
+  isResponseObject,
+  readResponseArray,
+} from "@/shared/services/responseReaders";
 import { readProjectJob } from "./projectJobRequest";
 import type { AxiosInstance } from "axios";
 import { ApiError } from "@/shared/types/ApiError";
@@ -8,7 +12,7 @@ import type {
   ProjectJob,
 } from "../types/collection";
 import { changeKinds, changeStates } from "../types/collection";
-import { parseProjectSourceMetrics } from "./projectService";
+import { parseProjectSourceMetrics } from "./projectSourceResponse";
 
 function invalid() {
   return new ApiError({
@@ -20,9 +24,7 @@ function invalid() {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
+  if (isResponseObject(value)) return value;
   throw invalid();
 }
 
@@ -32,8 +34,7 @@ function string(value: unknown) {
 }
 
 function list<T>(value: unknown, parse: (entry: unknown) => T): T[] {
-  if (!Array.isArray(value)) throw invalid();
-  return value.map(parse);
+  return readResponseArray(value, parse, invalid);
 }
 
 function issue(value: unknown): CollectionIssue | null {
@@ -47,7 +48,7 @@ function issue(value: unknown): CollectionIssue | null {
 
 function jobSource(value: unknown): JobSource {
   return {
-    ...parseProjectSourceMetrics(value),
+    ...parseProjectSourceMetrics(value, invalid),
     issue: issue(object(value).error),
   };
 }
@@ -111,10 +112,9 @@ export function createCollectionService(
       return list(object(data).jobs, job);
     },
     async getJob(projectId, jobId, signal) {
-      const data = await readProjectJob(client, projectId, jobId, signal);
-      const result = job(data);
-      if (result.id !== jobId) throw invalid();
-      return result;
+      return job(
+        await readProjectJob(client, projectId, jobId, invalid, signal),
+      );
     },
     async collect(projectId, sourceId) {
       const path = sourceId

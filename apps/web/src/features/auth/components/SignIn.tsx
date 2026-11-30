@@ -13,7 +13,7 @@ type SignInProps = Pick<
 export function SignIn({ next, ...shell }: SignInProps) {
   const form = useSignInFlow(next);
   return (
-    <AuthShell {...shell}>
+    <AuthShell {...shell} motionKey="sign-in">
       <SignInForm form={form} />
     </AuthShell>
   );

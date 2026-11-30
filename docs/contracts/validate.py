@@ -349,12 +349,50 @@ def main():
     job = {"job_id": "71c46a95-e328-47a5-92e7-a9018e5a5de6", "job_type": "COLLECTION", "status": "RUNNING", "created_at": "2026-11-16T00:00:00Z", "sources": []}
     assert Draft202012Validator(jobs_schema).is_valid({"jobs": [job] * 5})
     assert not Draft202012Validator(jobs_schema).is_valid({"jobs": [job] * 6})
+
+    applied = {"kind": "SOURCE_CHANGE", "state": "HELD", "active_schema_version": 1, "deletion_held": True}
+    assert Draft202012Validator(jobs_schema).is_valid({"jobs": [{**job, "change_result": applied}]})
+    assert not Draft202012Validator(jobs_schema).is_valid(
+        {"jobs": [{**job, "change_result": {**applied, "active_schema_version": 0}}]}
+    )
+    project_schema = control["/control/v1/projects/{p}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    source_schema = project_schema["properties"]["sources"]["items"]["properties"]
+    issue_schema = Draft202012Validator(source_schema["current_issue"])
+    recheck_schema = Draft202012Validator(source_schema["current_recheck"])
+    assert issue_schema.is_valid({"code": "EMPTY_LIST", "recheck_allowed": True})
+    assert not issue_schema.is_valid({"code": "EMPTY_LIST"})
+    assert recheck_schema.is_valid(None)
+    assert not recheck_schema.is_valid({"job_id": job["job_id"]})
+    candidate_schema = control["/control/v1/projects/{p}/analyses/{a}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    candidate_properties = candidate_schema["properties"]
+    summary_schema = Draft202012Validator(candidate_properties["rule_changes"])
+    assert summary_schema.is_valid({"revision": 1, "entries": []})
+    assert not summary_schema.is_valid({"revision": 0, "entries": []})
+    block_schema = Draft202012Validator(candidate_properties["approval_block"])
+    assert block_schema.is_valid({"code": "PREVIOUS_CHANGE_PENDING"})
+    assert not block_schema.is_valid({"code": "REVISION_CONFLICT"})
     sample_schema = control["/control/v1/projects/{p}/analyses/{a}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]["properties"]["sources"]["items"]["properties"]["samples"]["items"]
     sample = {"sample_index": 0, "source_url": None, "fields": [{"field_id": "ba4f9e1e-ae8e-4a3c-9261-dca457848148", "raw_values": [], "match_count": None, "value": None, "status": "ABSENT", "error": None, "failure_expires_at": None}]}
     assert Draft202012Validator(sample_schema).is_valid(sample)
     sample["fields"][0]["status"] = "UNKNOWN"
     assert not Draft202012Validator(sample_schema).is_valid(sample), "정의되지 않은 샘플 상태 허용"
     assert {"202", "409", "422"} <= set(control["/control/v1/projects/{p}/analyses/{a}/approve"]["post"]["responses"])
+    preview_schema = control["/control/v1/projects/{p}/analyses/{a}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]["properties"]["source_removal_preview"]
+    preview = {
+        "revision": 2,
+        "removal_only": True,
+        "sources": [{
+            "project_source_id": "95f7d7de-ec00-4fbe-b430-fa3a79763c18",
+            "status": "READY",
+            "record_count": 0,
+        }],
+    }
+    preview_validator = Draft202012Validator(preview_schema)
+    assert preview_validator.is_valid(None) and preview_validator.is_valid(preview)
+    preview["sources"][0]["status"] = "UNAVAILABLE"
+    assert not preview_validator.is_valid(preview)
+    preview["sources"][0]["record_count"] = None
+    assert preview_validator.is_valid(preview)
     project["source_urls"] = [f"https://example.com/{i}" for i in range(30)]
     assert Draft202012Validator(project_request).is_valid(project), "출처 수에 제품 상한이 들어감"
     assert "requestBody" not in auth_api["paths"]["/auth/v1/me"]["delete"], "탈퇴 시 별도 비밀번호/확인값 요청"

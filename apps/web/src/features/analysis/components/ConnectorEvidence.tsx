@@ -1,5 +1,6 @@
+import { formatScalarValue } from "@/shared/model/formatScalarValue";
 import { analysisIssueText } from "../model/analysisFeedback";
-import { type AnalysisSource, type SampleField } from "../types/analysis";
+import type { AnalysisSource } from "../types/analysis";
 
 import type { EvidenceSelection } from "../types/analysisEditor";
 
@@ -33,10 +34,8 @@ export function ConnectorEvidence({
   ]
     .filter(Boolean)
     .join(" · ");
-  const displayValue = (value: SampleField["value"]) =>
-    value === null ? "null" : value === "" ? '""' : String(value);
-  const raw = example?.field.raw_values.map(displayValue).join("\n");
-  const value = example ? displayValue(example.field.value) : undefined;
+  const raw = example?.field.raw_values.map(formatScalarValue).join("\n");
+  const value = example ? formatScalarValue(example.field.value) : undefined;
   return (
     <section className="grid gap-1" aria-label="Rule validation sample">
       <h3 className="m-0 text-body-xs font-medium text-muted-foreground">

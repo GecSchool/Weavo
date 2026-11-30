@@ -14,6 +14,9 @@
   --color-neutral-205: #171717;
   --color-neutral-145: #0a0a0a;
   --color-red-light: #e7000b;
+  --color-status-ready: #15803d;
+  --color-status-progress: #1d4ed8;
+  --color-status-attention: #9a3412;
   --color-red-dark: #ff6467;
   --color-destructive-hover: #c9000a;
   --color-primary-hover: #303030;
@@ -49,6 +52,13 @@
   --color-showcase-shadow: #222a3508;
   /* Figma spacing/1, /2, /3, /4, /6 and /8. */
   --spacing: 4px;
+  --spacing-form-field: calc(var(--spacing) * 2);
+  --spacing-form-feedback-y: calc(var(--spacing) / 2);
+  --spacing-form-feedback-line: calc(
+    var(--leading-body-sm) + 2 * var(--spacing-form-feedback-y)
+  );
+  --spacing-form-feedback-two-lines: calc(2 * var(--leading-body-sm));
+  --spacing-auth-submit: calc(var(--spacing) * 3);
   --spacing-brand: 9px;
   /* Figma: Weavo / Template / Authentication shell (25:83). */
   --spacing-auth-brand: 7.65px;
@@ -56,8 +66,8 @@
   --spacing-auth-brand-x: 64px;
   --spacing-auth-brand-y: 48px;
   --spacing-auth-back: 48px;
-  --spacing-auth-code-cell: 60px;
-  --container-auth-code: 376px;
+  --spacing-auth-code-cell: 76px;
+  --spacing-auth-code-cell-compact: 56px;
   /* Figma: Weavo / Project workspace and Account settings (125:5071). */
   --spacing-workspace-sidebar: 240px;
   --spacing-workspace-header: 72px;
@@ -66,8 +76,20 @@
   --spacing-workspace-inset: 64px;
   /* Figma: Dashboard application content (125:3195). */
   --spacing-workspace-content: 1000px;
-  --spacing-record-column-compact: 128px;
-  --spacing-record-column: 176px;
+  /* Figma: Review sources, including the space around each row (125:2872). */
+  --spacing-analysis-source-row: 92px;
+  --spacing-analysis-review-heading: 110px;
+  --spacing-analysis-review-steps: 82px;
+  /* Figma: Change review and comparison (125:4567, 125:4663). */
+  --spacing-analysis-change-review: 531px;
+  --spacing-analysis-response-comparison: 420px;
+  --spacing-dashboard-heading: 110px;
+  --spacing-dashboard-attention: 128px;
+  --spacing-dashboard-summary: 100px;
+  --spacing-dashboard-summary-width: 932px;
+  --spacing-dashboard-source-row: 136px;
+  --spacing-dashboard-source-details-width: 940px;
+  --spacing-dashboard-task-row: 76px;
   /* Figma: Data record details (125:3348). */
   --spacing-record-drawer: 400px;
   /* Figma: Collection rule settings drawer (140:2150). */
@@ -154,10 +176,76 @@
   --radius-option: 4px;
   --duration-ui-fast: 150ms;
   --duration-ui-spinner: 1000ms;
+  --animate-operation-progress: operation-progress
+    calc(var(--duration-ui-spinner) * 1.8) cubic-bezier(0.4, 0, 0.2, 1) infinite;
+
+  @keyframes operation-progress {
+    from {
+      transform: translateX(-50%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
   --duration-ui-skeleton: 2000ms;
+  --delay-ui-skeleton-shimmer: 500ms;
   --animate-spin: spin var(--duration-ui-spinner) linear infinite;
-  --animate-pulse: pulse var(--duration-ui-skeleton)
+  --animate-skeleton-pulse: skeleton-pulse var(--duration-ui-skeleton)
     cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-skeleton-shimmer: skeleton-shimmer var(--duration-ui-skeleton)
+    linear var(--delay-ui-skeleton-shimmer) infinite;
+
+  @keyframes skeleton-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.5;
+    }
+  }
+  @keyframes skeleton-shimmer {
+    0% {
+      transform: translateX(-100%);
+    }
+    50%,
+    100% {
+      transform: translateX(100%);
+    }
+  }
+  --animate-disclosure-open: disclosure-open var(--duration-ui-fast) ease-out;
+
+  @keyframes disclosure-open {
+    from {
+      grid-template-rows: 0fr;
+    }
+    to {
+      grid-template-rows: 1fr;
+    }
+  }
+  --animate-fade-in: fade-in var(--duration-ui-fast) ease-out both;
+  --animate-content-enter: content-enter var(--duration-ui-fast) ease-out;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes content-enter {
+    from {
+      opacity: 0;
+      transform: translateY(var(--spacing));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
   --breakpoint-showcase: 700px;
   --shadow-ui-control: 0 1px 3px var(--color-black-13);
   --shadow-ui-input: 0 1px 3px var(--color-black-6);
@@ -253,6 +341,7 @@
   --color-secondary: var(--ui-secondary);
   --color-secondary-foreground: var(--ui-secondary-foreground);
   --color-muted: var(--ui-muted);
+  --color-skeleton: var(--ui-skeleton);
   --color-muted-foreground: var(--ui-muted-foreground);
   --color-accent: var(--ui-accent);
   --color-accent-foreground: var(--ui-accent-foreground);
@@ -261,6 +350,36 @@
   --color-border: var(--ui-border);
   --color-input: var(--ui-input);
   --color-ring: var(--ui-ring);
+}
+
+@utility control-focus {
+  outline: var(--border-width-ui) solid var(--ui-ring);
+  outline-offset: 0;
+}
+
+@utility animate-sign-in-destination {
+  & main:not([data-page-loading]) {
+    animation: var(--animate-content-enter);
+  }
+}
+
+@utility skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+
+  &::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      var(--ui-skeleton-wave),
+      transparent
+    );
+    transform: translateX(-100%);
+    animation: var(--animate-skeleton-shimmer);
+  }
 }
 
 :root {
@@ -275,6 +394,8 @@
   --ui-secondary: var(--color-neutral-970);
   --ui-secondary-foreground: var(--color-neutral-205);
   --ui-muted: var(--color-neutral-970);
+  --ui-skeleton: var(--color-neutral-922);
+  --ui-skeleton-wave: rgb(0 0 0 / 4%);
   --ui-muted-foreground: var(--color-neutral-556);
   --ui-accent: var(--color-neutral-970);
   --ui-accent-foreground: var(--color-neutral-205);
@@ -289,6 +410,9 @@
 
 * {
   box-sizing: border-box;
+}
+html:has(dialog[data-preserve-page-width][open]) body {
+  padding-inline-end: var(--drawer-scrollbar-gutter, 0px);
 }
 html:has(dialog[data-placement="drawer"][open]) {
   overflow: hidden;
@@ -333,6 +457,22 @@ a:not([class]) {
     pointer-events: none;
   }
 
+  .project-creation-dialog::backdrop {
+    opacity: 0;
+    transition:
+      opacity var(--duration-ui-fast) ease-out,
+      display var(--duration-ui-fast) allow-discrete,
+      overlay var(--duration-ui-fast) allow-discrete;
+  }
+
+  .project-creation-dialog[open]::backdrop {
+    opacity: 1;
+  }
+
+  .project-creation-dialog:not([open])::backdrop {
+    pointer-events: none;
+  }
+
   @starting-style {
     .ui-dialog[open] {
       opacity: 0;
@@ -342,5 +482,52 @@ a:not([class]) {
     .ui-dialog[open][data-placement="drawer"] {
       transform: translateX(var(--spacing-4));
     }
+
+    .project-creation-dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(analysis-review-step) {
+    view-transition-name: none;
+  }
+
+  :root:active-view-transition-type(analysis-review-step)
+    .analysis-review-step-content {
+    view-transition-name: analysis-review-panel;
+  }
+
+  :root:active-view-transition-type(analysis-review-step)::view-transition {
+    pointer-events: none;
+  }
+
+  ::view-transition-group(analysis-review-panel) {
+    animation-duration: var(--duration-ui-fast);
+  }
+
+  ::view-transition-old(analysis-review-panel) {
+    animation: analysis-review-out var(--duration-ui-fast) ease-out both;
+    mix-blend-mode: normal;
+  }
+
+  ::view-transition-new(analysis-review-panel) {
+    animation: analysis-review-in var(--duration-ui-fast) ease-out both;
+    mix-blend-mode: normal;
+  }
+}
+
+@keyframes analysis-review-out {
+  to {
+    opacity: 0;
+    translate: calc(-1 * var(--spacing-8)) 0;
+  }
+}
+
+@keyframes analysis-review-in {
+  from {
+    opacity: 0;
+    translate: var(--spacing-8) 0;
   }
 }

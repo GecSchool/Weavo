@@ -1,18 +1,15 @@
 "use client";
 
-import { createRecordService } from "@/features/data/services/recordService";
-import type { DataServices } from "@/features/data/model/dataServices";
+import { loadPublishedSamples } from "@/features/data/services/publishedSamples";
 import { createCollectionService } from "@/features/projects/services/collectionService";
-import {
-  createAnalysisService,
-  loadPublishedSamples,
-} from "@/features/analysis/services/analysisService";
+import { createAnalysisService } from "@/features/analysis/services/analysisService";
 import type { AnalysisServices } from "@/features/analysis/types/analysis";
 import { WebServicesProvider } from "@/features/webServices";
 import { createProjectService } from "@/features/projects/services/projectService";
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AuthProvider } from "@/features/auth/model/AuthProvider";
+import { SignInMotionProvider } from "@/features/auth/model/signInMotion";
 import { createSession, type AuthSession } from "@/features/auth/model/session";
 import { createAccountService } from "@/features/auth/services/accountService";
 import { authorizeClient } from "@/features/auth/services/authorizeClient";
@@ -36,10 +33,6 @@ function AppServices({ children }: { children: ReactNode }) {
     );
     return {
       services: {
-        data: {
-          records: (projectId, version) =>
-            createRecordService(client, projectId, version),
-        } satisfies DataServices,
         collection: createCollectionService(client),
         analysis: {
           draft: (projectId, analysisId) =>
@@ -55,7 +48,7 @@ function AppServices({ children }: { children: ReactNode }) {
   return (
     <AuthProvider value={runtime.auth}>
       <WebServicesProvider value={runtime.services}>
-        {children}
+        <SignInMotionProvider>{children}</SignInMotionProvider>
       </WebServicesProvider>
     </AuthProvider>
   );

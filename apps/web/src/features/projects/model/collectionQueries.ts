@@ -1,7 +1,7 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
 import { projectScopeKey } from "./projectQueries";
 import type { CollectionService } from "../types/collection";
-import { jobFinished } from "./collectionStatus";
+import { jobFinished } from "./collectionJobLifecycle";
 
 export const collectionKeys = {
   jobs: (projectId: string) => [...projectScopeKey(projectId), "jobs"] as const,

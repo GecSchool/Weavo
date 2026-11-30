@@ -5,6 +5,13 @@ import type {
   ProjectService,
 } from "../types/projectApi";
 
+export const emptyProjectInput: NewProject = {
+  name: "",
+  purpose: "",
+  sourceUrls: [""],
+  emailEnabled: false,
+};
+
 const minimumRetention = 24 * 60 * 60 * 1_000;
 
 export type CreationAttempt = {

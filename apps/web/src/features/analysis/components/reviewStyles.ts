@@ -8,3 +8,7 @@ export const outlineLink = buttonClasses({
   variant: "outline",
   className: "w-fit no-underline",
 });
+
+export const sourceReviewIntro =
+  "Review each source. You can retry or exclude a failed source.";
+export const initialReviewIntro = "Review the analysis result for each source.";

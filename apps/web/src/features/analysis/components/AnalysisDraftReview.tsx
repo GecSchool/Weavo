@@ -7,87 +7,111 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@/shared/components/ui/Alert";
-import { Spinner } from "@/shared/components/ui/Spinner";
 import { Button } from "@/shared/components/ui/Button";
+import { AnalysisReviewSteps } from "./AnalysisReviewSteps";
 import { reviewSteps } from "../model/useAnalysisReview";
 import { AnalysisEditor } from "./AnalysisEditor";
 import { ApprovalSection } from "./ApprovalSection";
+import { CollectionRuleSourceAddition } from "./CollectionRuleSourceAddition";
 import { CollectionRulesSection } from "./CollectionRulesSection";
 import { CommonFieldsSection } from "./CommonFieldsSection";
-import { SamplesSection } from "./SamplesSection";
+import { SampleReviewSection } from "./SampleReviewSection";
 import { SourcesSection } from "./SourcesSection";
+import { AnalysisSourcesStep } from "./AnalysisSourcesStep";
+import { AnalysisSourcesPending } from "./AnalysisSourcesPending";
 import { CandidateIssueList } from "./CandidateIssueList";
+import { SourceDraftChanges } from "./SourceDraftChanges";
 import { muted } from "./reviewStyles";
-import { workspaceTitle } from "@/shared/components/workspaceStyles";
+import { AnalysisDraftHeader } from "./AnalysisDraftHeader";
 
-import { useEffect, useRef, type ReactNode } from "react";
-import { useAnalysisReviewContext } from "../model/analysisReviewContext";
+import type { ReactNode } from "react";
+import type { useAnalysisReviewFlow } from "../model/useAnalysisReviewFlow";
 import { AnalysisConfirmationDialog } from "./AnalysisConfirmationDialog";
 
-export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
+export function AnalysisDraftReview({
+  children,
+  draft,
+}: {
+  children?: ReactNode;
+  draft: Omit<
+    ReturnType<typeof useAnalysisReviewFlow>,
+    "showStatus" | "status"
+  >;
+}) {
   const {
     projectId,
-    viewerName,
-    viewerFailed,
-    review,
-    editor,
-    closeEditor,
-    confirmation,
-    selectStep,
+    settingsDraft,
     snapshot,
     name,
     candidate,
-    refreshUnavailable,
     fields,
-    sources,
     active,
-    sampleCount,
+    smallSampleCount,
     pending,
-    editBlocked,
+  } = draft.document;
+  const {
+    step,
+    sourceUrl,
+    setSourceUrl,
+    unsaved,
+    selectStep,
+    awaitingDraftKind,
+  } = draft.navigation;
+  const {
+    initialSources,
+    needsSourceReview,
+    showSources,
+    selectedSource,
+    sources,
     impactSourceIds,
+    retrySource,
+    changeSource,
+    canChangeSources,
+    sourceAddition,
+    initialSourceAddition,
+    showSourceChanges,
+    removedSourceIds,
+  } = draft.sourceReview;
+  const {
+    cancelDisabled,
+    draftSamplesState,
+    confirmationOpen,
+    removalImpact,
     canApprove,
-    showStatus,
+    beginConfirmation,
+    requestApproval,
+    initialApproval,
+  } = draft.approval;
+  const {
+    viewerName,
+    viewerFailed,
+    review,
+    confirmationDialog,
+    refreshUnavailable,
+    retryAccount,
+    retryProject,
+    retrySchema,
+  } = draft;
+  const {
+    editor,
+    closeEditor,
+    blocked: editBlocked,
     save,
     selectEditor,
     addField,
     editField,
-    retrySource,
-    retryAccount,
-    retryProject,
-    retrySchema,
-    beginConfirmation,
-  } = useAnalysisReviewContext();
+  } = draft.editing;
 
-  const steps = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const strip = steps.current;
-    const selected = strip?.querySelector('[aria-current="step"]');
-    if (!strip || !selected) return;
-
-    const keepSelectedVisible = () => {
-      const bounds = strip.getBoundingClientRect();
-      const current = selected.getBoundingClientRect();
-      if (current.left < bounds.left) {
-        strip.scrollLeft += Math.floor(current.left - bounds.left);
-      } else if (current.right > bounds.right) {
-        strip.scrollLeft += Math.ceil(current.right - bounds.right);
-      }
-    };
-
-    keepSelectedVisible();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(keepSelectedVisible);
-    observer.observe(strip);
-    observer.observe(selected);
-    return () => observer.disconnect();
-  }, [review.step, candidate, showStatus]);
-
-  if (showStatus || !snapshot) return null;
-  const announceValidation = pending && review.step !== 3;
+  if (!snapshot) return null;
+  const smallSampleMessage =
+    smallSampleCount !== undefined
+      ? `The shared field recommendation used ${smallSampleCount} of the 10 recommended records. Review the source samples before approving.`
+      : undefined;
+  const announceValidation = pending && step !== 3;
   const title =
     snapshot.status === "FAILED"
       ? "Analysis needs review"
-      : active
+      : !awaitingDraftKind && settingsDraft
         ? "Edit collection settings"
         : "Review analysis";
   const draftRefreshNotice = refreshUnavailable ? (
@@ -116,12 +140,16 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       </div>
     ) : null;
 
-  const inlineEditor = Boolean(active && editor?.type === "field");
+  const fieldDrawer = editor?.type === "field";
+  const editedFieldId =
+    step === 1 && fieldDrawer && editor.existing
+      ? editor.field.field_id
+      : undefined;
   const editorPanel =
     editor && candidate ? (
       <AnalysisEditor
         selected={editor}
-        inline={inlineEditor}
+        fieldDrawer={fieldDrawer}
         candidate={candidate}
         sources={snapshot.sources}
         revision={snapshot.candidate_revision}
@@ -140,44 +168,26 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       name={name}
       section="Collection settings"
       viewer={viewerName}
+      onNavigate={unsaved.onNavigate}
     >
-      <div className="grid min-w-0 max-w-workspace-content gap-8">
-        {!editor && !confirmation && refreshNotices}
-        <div className="grid gap-2">
-          <p className="m-0 text-body-xs-relaxed text-muted-foreground">
-            {active ? "COLLECTION SETTINGS / CHANGE DRAFT" : "ANALYSIS / DRAFT"}
-          </p>
-          <h1 className={workspaceTitle}>{title}</h1>
+      <div
+        className={`grid min-w-0 max-w-workspace-content ${initialSources ? "gap-6" : "gap-8"}`}
+      >
+        {!editor &&
+          !confirmationOpen &&
+          (step === 3 ? projectRefreshNotice : refreshNotices)}
+        <AnalysisDraftHeader
+          title={title}
+          settingsDraft={settingsDraft}
+          initialSources={initialSources}
+          snapshot={snapshot}
+          pending={pending}
+          needsSourceReview={needsSourceReview}
+          announceValidation={announceValidation}
+          active={active}
+        >
           {children}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 min-h-16 rounded-lg bg-secondary px-5 py-4 text-label-sm">
-          <span
-            className="inline-flex flex-wrap items-center gap-2"
-            role={announceValidation ? "status" : undefined}
-          >
-            <span>
-              Draft · Revision {snapshot.candidate_revision} ·{" "}
-              {pending
-                ? "Checking"
-                : (snapshot.validation_status ?? snapshot.status)}
-            </span>
-            {announceValidation && (
-              <>
-                <Spinner decorative size="sm" />
-                <span className="sr-only">
-                  {snapshot.validation_status === "PENDING"
-                    ? "Validating your draft…"
-                    : "Loading the latest draft…"}
-                </span>
-              </>
-            )}
-          </span>
-          {active && (
-            <span className="text-body-xs-relaxed font-normal text-muted-foreground">
-              Active API v{active.schema_version}
-            </span>
-          )}
-        </div>
+        </AnalysisDraftHeader>
         {review.notice && (
           <p className={muted} role={review.hasError ? "alert" : "status"}>
             {review.notice}
@@ -210,128 +220,178 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
           </div>
         )}
         {candidate && (
-          <nav aria-label="Review steps" className="grid min-w-0 gap-2">
-            <p className="m-0 text-body-xs-relaxed text-muted-foreground">
-              REVIEW STEPS · You can move between steps before approval.
-            </p>
-            <div
-              ref={steps}
-              className="flex min-w-0 gap-2 overflow-x-auto p-1 -m-1 lg:grid lg:grid-cols-5"
-            >
-              {reviewSteps.map((label, index) => (
+          <AnalysisReviewSteps
+            step={step}
+            furthestStep={review.furthestStep}
+            freeNavigation={settingsDraft}
+            onSelect={awaitingDraftKind ? undefined : selectStep}
+            compact={initialSources}
+          />
+        )}
+        <div className="analysis-review-step-content grid min-w-0 gap-[inherit]">
+          <AnalysisSourcesStep
+            step={step}
+            pendingSources={
+              awaitingDraftKind ? (
+                <AnalysisSourcesPending
+                  sourceKeys={snapshot.sources.map(
+                    ({ project_source_id }) => project_source_id,
+                  )}
+                />
+              ) : undefined
+            }
+            sourcesSection={
+              showSources ? (
+                <SourcesSection
+                  snapshot={snapshot}
+                  sources={sources}
+                  retries={draft.sourceReview.retries}
+                  pendingExclusions={draft.sourceReview.pendingExclusions}
+                  disabled={editBlocked}
+                  removalIds={impactSourceIds}
+                  onRetry={retrySource}
+                  onSave={save}
+                />
+              ) : undefined
+            }
+            initialSourceAddition={initialSourceAddition}
+            sourceChanges={
+              showSourceChanges && candidate ? (
+                <SourceDraftChanges
+                  snapshot={snapshot}
+                  addedSourceIds={draft.sourceReview.addedSourceIds}
+                  onSave={save}
+                  retries={draft.sourceReview.retries}
+                  retryDisabled={editBlocked}
+                  onRetry={retrySource}
+                  sources={sources}
+                  selectedSource={selectedSource}
+                  input={sourceUrl}
+                  setInput={setSourceUrl}
+                  excluded={candidate.excluded_project_source_ids}
+                  removed={removedSourceIds}
+                  revision={snapshot.candidate_revision}
+                  requestError={draft.sourceReview.changeError}
+                  requestPending={draft.sourceReview.changingSource}
+                  pendingChange={draft.sourceReview.pendingChange}
+                  disabled={!canChangeSources}
+                  onChange={changeSource}
+                />
+              ) : undefined
+            }
+          />
+          {candidate &&
+            step !== 3 &&
+            smallSampleMessage &&
+            (settingsDraft || step !== 1) && (
+              <Alert role="status">
+                <AlertTitle>Small recommendation sample</AlertTitle>
+                <AlertDescription>{smallSampleMessage}</AlertDescription>
+              </Alert>
+            )}
+          {candidate && step === 1 && (
+            <CommonFieldsSection
+              snapshot={snapshot}
+              fields={fields}
+              selectedFieldId={editedFieldId}
+              initial={!settingsDraft}
+              sampleNotice={smallSampleMessage}
+              active={active}
+              disabled={editBlocked}
+              onAdd={addField}
+              onEdit={editField}
+            />
+          )}
+          {candidate && step === 2 && (
+            <CollectionRulesSection
+              candidate={candidate}
+              fields={fields}
+              sources={sources}
+              disabled={editBlocked}
+              onAdd={addField}
+              onEdit={selectEditor}
+              sourceAddition={
+                sourceAddition && (
+                  <CollectionRuleSourceAddition
+                    form={sourceAddition}
+                    candidate={candidate}
+                    analysisSources={snapshot.sources}
+                    addedIds={draft.sourceReview.addedSourceIds}
+                    retries={draft.sourceReview.retries}
+                    onReviewSources={() => selectStep(0)}
+                  />
+                )
+              }
+            />
+          )}
+          {candidate && step === 3 && (
+            <SampleReviewSection
+              snapshot={snapshot}
+              fields={fields}
+              sources={sources}
+              validationPending={pending}
+              readUnavailable={refreshUnavailable}
+              refreshing={review.draftRefreshing}
+              onReload={review.reloadAnalysis}
+              onReviewRule={selectEditor}
+              ruleEditingDisabled={editBlocked}
+            />
+          )}
+          {candidate && step === 4 && (
+            <ApprovalSection
+              projectId={projectId}
+              active={active}
+              snapshot={snapshot}
+              candidate={candidate}
+              sources={sources}
+              addedSourceIds={draft.sourceReview.addedSourceIds}
+              initialApproval={initialApproval}
+              draftSamplesState={draftSamplesState}
+              removalImpact={removalImpact}
+              retryRemovalImpact={review.reloadAnalysis}
+              canApprove={canApprove}
+              saving={draft.approval.approving}
+              checkingJobs={draft.approval.retryRunning}
+              onViewRules={() => selectStep(2)}
+              onApprove={requestApproval}
+              onBack={() => selectStep(3)}
+              onCancel={() => beginConfirmation("cancel")}
+              cancelDisabled={cancelDisabled}
+            />
+          )}
+          {(step !== 4 || !candidate) && (
+            <footer className="flex flex-wrap justify-between gap-3">
+              <div className="flex flex-wrap gap-2">
+                {step > 0 && (
+                  <Button
+                    variant="outline"
+                    onClick={() => selectStep(step - 1)}
+                  >
+                    Back · {reviewSteps[step - 1]}
+                  </Button>
+                )}
                 <Button
-                  key={label}
-                  aria-current={index === review.step ? "step" : undefined}
-                  variant={index === review.step ? "default" : "secondary"}
-                  className="h-10 shrink-0 px-3 font-normal lg:w-full lg:whitespace-normal lg:px-2"
-                  onClick={() => selectStep(index)}
-                  disabled={inlineEditor}
+                  variant="link"
+                  disabled={cancelDisabled}
+                  onClick={() => beginConfirmation("cancel")}
                 >
-                  {index + 1} {label}
+                  Cancel draft
                 </Button>
-              ))}
-            </div>
-          </nav>
-        )}
-        {candidate && sampleCount != null && sampleCount < 10 && (
-          <Alert role="status">
-            <AlertTitle>Small recommendation sample</AlertTitle>
-            <AlertDescription>
-              The shared field recommendation used {sampleCount} of the 10
-              recommended records. Review the source samples before approving.
-            </AlertDescription>
-          </Alert>
-        )}
-        {(!candidate || review.step === 0) && (
-          <SourcesSection
-            snapshot={snapshot}
-            sources={sources}
-            retries={review.retries}
-            pendingExclusions={review.pendingExclusions}
-            disabled={editBlocked}
-            removalIds={impactSourceIds}
-            onRetry={retrySource}
-            onSave={save}
-          />
-        )}
-        {inlineEditor && editorPanel}
-        {candidate && review.step === 1 && !inlineEditor && (
-          <CommonFieldsSection
-            snapshot={snapshot}
-            fields={fields}
-            initial={!active}
-            active={active}
-            disabled={editBlocked}
-            onAdd={addField}
-            onEdit={editField}
-          />
-        )}
-        {candidate && review.step === 2 && (
-          <CollectionRulesSection
-            candidate={candidate}
-            fields={fields}
-            sources={sources}
-            disabled={editBlocked}
-            onAdd={addField}
-            onEdit={selectEditor}
-          />
-        )}
-        {candidate && review.step === 3 && (
-          <SamplesSection
-            snapshot={snapshot}
-            fields={fields}
-            sources={sources}
-            validationPending={pending}
-            onReviewRule={selectEditor}
-            ruleEditingDisabled={editBlocked}
-          />
-        )}
-        {candidate && review.step === 4 && (
-          <ApprovalSection
-            projectId={projectId}
-            active={active}
-            snapshot={snapshot}
-            candidate={candidate}
-            sources={sources}
-            impactSourceIds={impactSourceIds}
-            canApprove={canApprove}
-            saving={review.approving}
-            checkingJobs={review.retryRunning}
-            onReviewRule={selectEditor}
-            ruleEditingDisabled={editBlocked}
-            onViewRules={() => selectStep(2)}
-            onApprove={() => beginConfirmation("approve")}
-          />
-        )}
-        {!inlineEditor && (
-          <footer className="flex flex-wrap justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
-              {review.step > 0 && (
-                <Button
-                  variant="outline"
-                  onClick={() => selectStep(review.step - 1)}
-                >
-                  Back · {reviewSteps[review.step - 1]}
+              </div>
+              {candidate && step < 4 && (
+                <Button onClick={() => selectStep(step + 1)}>
+                  Next · {reviewSteps[step + 1]}
                 </Button>
               )}
-              <Button
-                variant="link"
-                disabled={editBlocked || snapshot.candidate_revision < 1}
-                onClick={() => beginConfirmation("cancel")}
-              >
-                Cancel draft
-              </Button>
-            </div>
-            {candidate && review.step < 4 && (
-              <Button onClick={() => selectStep(review.step + 1)}>
-                Next · {reviewSteps[review.step + 1]}
-              </Button>
-            )}
-          </footer>
-        )}
+            </footer>
+          )}
+        </div>
       </div>
-      {!inlineEditor && editorPanel}
-      <AnalysisConfirmationDialog refreshNotices={refreshNotices} />
+      {editorPanel}
+      <AnalysisConfirmationDialog
+        {...confirmationDialog}
+        refreshNotices={refreshNotices}
+      />
     </ProjectWorkspace>
   );
 }

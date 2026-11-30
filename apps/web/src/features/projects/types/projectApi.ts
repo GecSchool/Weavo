@@ -49,7 +49,17 @@ export type NewProject = {
 
 export type AnalysisMode = "initial" | "schema_revision" | "source_attachment";
 
+export type ProjectSettingsChange = { name?: string; emailEnabled?: boolean };
+
+export type ProjectAnalysisStatus =
+  "RUNNING" | "READY" | "FAILED" | "CANCELLED";
+
 export type ProjectService = {
+  getAnalysisStatus: (
+    projectId: string,
+    analysisId: string,
+    signal?: AbortSignal,
+  ) => Promise<ProjectAnalysisStatus>;
   activeSchema: (
     id: string,
     signal?: AbortSignal,
@@ -60,6 +70,11 @@ export type ProjectService = {
     input: NewProject,
     requestKey: string,
   ) => Promise<{ projectId: string }>;
+  update: (
+    id: string,
+    changes: ProjectSettingsChange,
+  ) => Promise<ProjectDetails>;
+  remove: (id: string) => Promise<{ jobId: string }>;
   listSources: (id: string, signal?: AbortSignal) => Promise<ProjectSource[]>;
   beginAnalysis: (
     id: string,

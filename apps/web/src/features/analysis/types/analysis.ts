@@ -1,4 +1,5 @@
 import type { FieldType } from "@/features/projects/types/activeSchema";
+import type { AnalysisMode } from "@/features/projects/types/projectApi";
 export { fieldTypes as analysisFieldTypes } from "@/features/projects/types/activeSchema";
 export type AnalysisFieldType = FieldType;
 
@@ -103,6 +104,16 @@ export type AnalysisSource = {
   error: AnalysisError | null;
 };
 
+export type SourceRemovalImpact =
+  | { project_source_id: string; status: "READY"; record_count: number }
+  | { project_source_id: string; status: "UNAVAILABLE"; record_count: null };
+
+export type SourceRemovalPreview = {
+  revision: number;
+  removal_only: boolean;
+  sources: SourceRemovalImpact[];
+};
+
 export type RuleChange = {
   project_source_id: string;
   field_id: string | null;
@@ -113,6 +124,7 @@ export type RuleChangeSummary = { revision: number; entries: RuleChange[] };
 
 export type AnalysisSnapshot = {
   analysis_id: string;
+  mode?: AnalysisMode;
   status: "RUNNING" | "READY" | "FAILED" | "CANCELLED";
   candidate_revision: number;
   recommendation_sample_count: number | null;
@@ -121,6 +133,7 @@ export type AnalysisSnapshot = {
   validation_status: string | null;
   candidate: Candidate | null;
   sources: AnalysisSource[];
+  source_removal_preview?: SourceRemovalPreview | null;
 };
 
 export type CandidateChanges = {
@@ -148,6 +161,10 @@ export type AnalysisDraftService = {
     revision: number,
     changes: CandidateChanges,
   ) => Promise<{ revision: number; validation: "PASSED" | "PENDING" }>;
+  changeSource: (
+    revision: number,
+    change: SourceChange,
+  ) => Promise<SourceChangeReceipt>;
 
   approve: (revision: number) => Promise<string>;
   retry: (sourceId: string) => Promise<string>;

@@ -1,26 +1,13 @@
 "use client";
 
 import {
-  readSessionValue,
-  storeSessionValue,
-} from "@/shared/model/sessionStorage";
-import { useSyncExternalStore } from "react";
+  useSessionSnapshot,
+  writeSessionSnapshot,
+} from "@/shared/model/useSessionSnapshot";
 import type { RecheckReceipt } from "../types/projectApi";
-
-const receiptChanges = new EventTarget();
-const emptySnapshot = () => "";
-
-function subscribe(listener: () => void) {
-  receiptChanges.addEventListener("change", listener);
-  return () => receiptChanges.removeEventListener("change", listener);
-}
 
 function storageKey(userId: string, projectId: string, sourceId: string) {
   return `weavo.source-recheck.${JSON.stringify([userId, projectId, sourceId])}`;
-}
-
-function readSnapshot(key?: string) {
-  return readSessionValue(key ?? "");
 }
 
 function decode(value: string): RecheckReceipt | undefined {
@@ -45,24 +32,15 @@ export function useRecheckReceipt(
   sourceId?: string,
   userId?: string,
 ) {
-  const key =
-    userId && sourceId ? storageKey(userId, projectId, sourceId) : undefined;
-  const snapshot = useSyncExternalStore(
-    subscribe,
-    () => readSnapshot(key),
-    emptySnapshot,
-  );
+  const key = userId && sourceId ? storageKey(userId, projectId, sourceId) : "";
+  const snapshot = useSessionSnapshot(key);
 
   function remember(targetSourceId: string, receipt: RecheckReceipt) {
     if (!userId) return;
-    if (
-      storeSessionValue(
-        storageKey(userId, projectId, targetSourceId),
-        JSON.stringify(receipt),
-      )
-    ) {
-      receiptChanges.dispatchEvent(new Event("change"));
-    }
+    writeSessionSnapshot(
+      storageKey(userId, projectId, targetSourceId),
+      JSON.stringify(receipt),
+    );
   }
 
   return { receipt: decode(snapshot), remember };

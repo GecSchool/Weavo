@@ -1,12 +1,11 @@
 "use client";
 
+import { useWorkspaceProjectDetails } from "../model/useProjectDetails";
 import { ProjectPageContext } from "../model/projectPageContext";
 import type { ReactNode } from "react";
 import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
-import {
-  projectWorkspaceName,
-  useProjectDetails,
-} from "../model/useProjectDetails";
+import { useRememberLastProject } from "../model/lastProject";
+import { projectWorkspaceName } from "../model/useProjectDetails";
 import { ProjectWorkspace } from "./ProjectWorkspace";
 
 export function ProjectPageWorkspace({
@@ -20,13 +19,12 @@ export function ProjectPageWorkspace({
 }) {
   const viewer = useCurrentAccount();
 
-  const project = useProjectDetails(projectId, ({ state }) => {
-    if (section === "Dashboard")
-      return state.status === "error" ? false : 8_000;
-    if (section === "Data" || section === "API access")
-      return state.status === "success" ? 8_000 : false;
-    return false;
-  });
+  const project = useWorkspaceProjectDetails(projectId, section);
+  useRememberLastProject(
+    viewer.data?.userId,
+    project.isSuccess ? project.data.id : undefined,
+  );
+
   const name = projectWorkspaceName(project);
   return (
     <ProjectWorkspace

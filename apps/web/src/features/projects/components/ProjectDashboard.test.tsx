@@ -39,6 +39,10 @@ const { adapter, push, viewer } = vi.hoisted(() => ({
   push: vi.fn(),
   viewer: { userId: "owner" },
 }));
+vi.mock("@/features/projects/components/ProjectSwitcher", () => ({
+  ProjectSwitcher: () => null,
+}));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/projects/project-1",
   useRouter: () => ({ push }),
@@ -127,6 +131,174 @@ describe("project dashboard", () => {
     viewer.userId = "owner";
   });
 
+  it("fills the dashboard values and rows as their responses arrive", async () => {
+    const loadProject = Promise.withResolvers<void>();
+    const loadSchema = Promise.withResolvers<void>();
+    const loadJobs = Promise.withResolvers<void>();
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url === root) {
+        await loadProject.promise;
+        return response(config, 200, project);
+      }
+      if (config.url === `${root}/schema`) {
+        await loadSchema.promise;
+        return response(config, 200, { schema_version: 1, fields: [] });
+      }
+      await loadJobs.promise;
+      return response(config, 200, { jobs: [] });
+    });
+    render(screenFor());
+    const main = within(screen.getByRole("main"));
+    expect(screen.getAllByRole("link", { name: "Data" })[0]).toHaveAttribute(
+      "href",
+      "/projects/project/data",
+    );
+    expect(main.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+    expect(
+      main.getByText(
+        "Review collection status and pick up where you left off.",
+      ),
+    ).toBeVisible();
+    expect(main.getByText("Last successful update")).toBeVisible();
+    const summary = within(
+      main.getByRole("region", { name: "Project overview" }),
+    );
+    const sources = within(main.getByRole("region", { name: "Sources" }));
+    const sourcePlaceholders = sources.getAllByRole("listitem", {
+      hidden: true,
+    });
+    expect(sourcePlaceholders.map((row) => row.textContent)).toEqual(["", ""]);
+    const tasks = within(main.getByRole("region", { name: "Recent activity" }));
+    expect(summary.queryByText("—")).not.toBeInTheDocument();
+    expect(
+      sources.queryByText("No sources are connected yet."),
+    ).not.toBeInTheDocument();
+    expect(
+      tasks.queryByText("No tasks have been recorded."),
+    ).not.toBeInTheDocument();
+    expect(
+      sources.queryByRole("link", { name: "View details" }),
+    ).not.toBeInTheDocument();
+    expect(
+      tasks.queryByRole("link", { name: "View task" }),
+    ).not.toBeInTheDocument();
+    expect(main.getByRole("heading", { name: "Sources" })).toBeVisible();
+    expect(
+      main.getByRole("heading", { name: "Recent activity" }),
+    ).toBeVisible();
+    expect(main.getByText("Loading project overview…")).toBeInTheDocument();
+    expect(
+      main.queryByRole("button", { name: "Run collection" }),
+    ).not.toBeInTheDocument();
+
+    loadProject.resolve();
+    expect(
+      await main.findByRole("button", { name: "Run collection" }),
+    ).toBeEnabled();
+    expect(
+      main.queryByText("Loading project overview…"),
+    ).not.toBeInTheDocument();
+    expect(sources.getByRole("link", { name: "View details" })).toHaveAttribute(
+      "href",
+      "/projects/project?source=notices",
+    );
+    expect(sources.getAllByRole("listitem")).toHaveLength(1);
+    expect(summary.queryByText("v1")).not.toBeInTheDocument();
+    expect(tasks.getByText("Loading tasks…")).toBeInTheDocument();
+
+    loadSchema.resolve();
+    expect(await summary.findByText("v1")).toBeVisible();
+    expect(tasks.getByText("Loading tasks…")).toBeInTheDocument();
+
+    loadJobs.resolve();
+    expect(
+      await tasks.findByText("No tasks have been recorded."),
+    ).toBeVisible();
+    expect(summary.getByText("—")).toBeVisible();
+  });
+
+  it.each([
+    { currentJob: null, invalidate: false },
+    { currentJob: "order", invalidate: true },
+  ])(
+    "only refreshes downstream data for a completed current task ($currentJob)",
+    async ({ currentJob, invalidate }) => {
+      const cache = new QueryClient();
+      const recordsKey = ["projects", "project", "records"];
+      cache.setQueryData(recordsKey, []);
+      adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+        if (config.url === root)
+          return response(config, 200, {
+            ...project,
+            current_job_id: currentJob,
+          });
+        expect(config.url).toBe("/control/v1/jobs/order");
+        return response(config, 200, result("SUCCEEDED", []));
+      });
+      render(
+        <QueryClientProvider client={cache}>
+          <ProjectDashboardFixture
+            projectId="project"
+            view={{ jobId: "order" }}
+          />
+        </QueryClientProvider>,
+      );
+      await waitFor(() => {
+        expect(
+          cache.getQueryData(["projects", "project", "job-detail", "order"]),
+        ).toMatchObject({ status: "SUCCEEDED" });
+        expect(cache.getQueryState(recordsKey)?.isInvalidated).toBe(invalidate);
+      });
+    },
+  );
+
+  it("keeps collection request errors in English when the server sends a localized message", async () => {
+    contract((config) => {
+      if (config.url === `${root}/jobs`)
+        return response(config, 200, { jobs: [] });
+      expect(config.url).toBe(`${root}/collect`);
+      throw new AxiosError(
+        "Rejected",
+        "ERR_BAD_REQUEST",
+        config,
+        null,
+        response(config, 403, {
+          error: { code: "FORBIDDEN", message: "권한이 없습니다." },
+        }),
+      );
+    });
+    render(screenFor());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Run collection" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You don’t have permission to request this job.",
+    );
+  });
+
+  it("links to the most recent task and explains when its sources need review", async () => {
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url === root)
+        return response(config, 200, { ...project, current_job_id: null });
+      if (config.url === `${root}/schema`)
+        return response(config, 200, { schema_version: 1, fields: [] });
+      expect(config.url).toBe(`${root}/jobs`);
+      return response(config, 200, {
+        jobs: [result("PARTIAL", [jobSource], "latest-run")],
+      });
+    });
+    render(screenFor());
+    const activity = within(
+      await screen.findByRole("region", { name: "Recent activity" }),
+    );
+    expect(
+      await activity.findByRole("link", { name: "View task details" }),
+    ).toHaveAttribute("href", "/projects/project?job=latest-run");
+    expect(
+      await activity.findByText(/Review the results and next steps/),
+    ).toBeVisible();
+  });
+
   it("keeps the unresolved collection issue visible on reentry until recovery is confirmed", async () => {
     let recovered = false;
     const cache = new QueryClient();
@@ -176,7 +348,14 @@ describe("project dashboard", () => {
     expect(
       await attention.findByText("Last reported issue · No list items found"),
     ).toBeVisible();
-    expect(attention.getByText(`Recovering · ${sourceUrl}`)).toBeVisible();
+    expect(attention.getByText("Recovering").parentElement).toHaveTextContent(
+      `Recovering · ${sourceUrl}`,
+    );
+    expect(
+      await attention.findByText(
+        "The last successful data remains available. Review this source.",
+      ),
+    ).toBeVisible();
     expect(
       attention.getByRole("link", { name: "Review issue" }),
     ).toHaveAttribute("href", "/projects/project?source=notices");
@@ -727,8 +906,9 @@ describe("project dashboard", () => {
       );
     });
     render(screenFor({ jobId: "order" }));
-    const task = await screen.findByRole("region", { name: "Task status" });
-    expect(within(task).getByText("Complete")).toBeVisible();
+    await screen.findByRole("heading", { name: "Collection results" });
+    const task = screen.getByRole("region", { name: "Task status" });
+    expect(await within(task).findByText("Complete")).toBeVisible();
     expect(within(task).queryByText("No new data")).not.toBeInTheDocument();
   });
 
@@ -899,5 +1079,82 @@ describe("project dashboard", () => {
     expect(
       screen.queryByText(/Manual requests do not change/),
     ).not.toBeInTheDocument();
+  });
+  it("does not navigate when a collection request is accepted after its page unmounts", async () => {
+    const release = Promise.withResolvers<void>();
+    const sent = vi.fn();
+    contract(async (config) => {
+      if (config.url === `${root}/jobs`)
+        return response(config, 200, { jobs: [] });
+      expect(config.url).toBe(`${root}/collect`);
+      sent();
+      await release.promise;
+      return response(config, 202, { job_id: "delayed-job" });
+    });
+    const view = render(screenFor());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Run collection" }),
+    );
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    view.rerender(<h1>Another page</h1>);
+    expect(screen.getByRole("heading", { name: "Another page" })).toBeVisible();
+    expect(push).not.toHaveBeenCalled();
+    await act(async () => {
+      release.resolve();
+    });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("opens a historical recheck twice without invalidating current records", async () => {
+    const cache = new QueryClient();
+    const recordsKey = ["projects", "project", "records", 1, "probe"];
+    cache.setQueryData(recordsKey, []);
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url === root)
+        return response(config, 200, {
+          ...project,
+          current_job_id: null,
+          sources: [
+            {
+              ...metrics,
+              list_url: sourceUrl,
+              current_issue: { code: "EMPTY_LIST", recheck_allowed: true },
+              current_recheck: null,
+            },
+          ],
+        });
+      if (config.url === `${root}/schema`)
+        return response(config, 200, { schema_version: 1, fields: [] });
+      if (config.url === `${root}/jobs`)
+        return response(config, 200, { jobs: [] });
+      expect(config.url).toBe("/control/v1/jobs/older-recheck");
+      return response(config, 200, result("SUCCEEDED", [], "older-recheck"));
+    });
+    const show = () =>
+      render(
+        <QueryClientProvider client={cache}>
+          <ProjectDashboardFixture
+            projectId="project"
+            view={{
+              sourceId: "notices",
+              jobId: "older-recheck",
+              analysisId: "older-analysis",
+            }}
+          />
+        </QueryClientProvider>,
+      );
+    const first = show();
+    expect(
+      await screen.findByText("Recheck · Analysis finished"),
+    ).toBeVisible();
+    expect(cache.getQueryState(recordsKey)?.isInvalidated).toBe(false);
+    first.unmount();
+    cache.setQueryData(recordsKey, []);
+    expect(cache.getQueryState(recordsKey)?.isInvalidated).toBe(false);
+    show();
+    expect(
+      await screen.findByText("Recheck · Analysis finished"),
+    ).toBeVisible();
+    expect(cache.getQueryState(recordsKey)?.isInvalidated).toBe(false);
   });
 });
