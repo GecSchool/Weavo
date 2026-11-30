@@ -8,7 +8,7 @@ import type { AuthSession } from "./session";
 
 type AuthRuntime = {
   session: AuthSession;
-  account: Pick<AccountService, "getAccount">;
+  account: AccountService;
 };
 
 const { Provider, useService: useAuthRuntime } =

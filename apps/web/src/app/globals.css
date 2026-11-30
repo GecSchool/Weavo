@@ -66,8 +66,8 @@
   --spacing-auth-brand-x: 64px;
   --spacing-auth-brand-y: 48px;
   --spacing-auth-back: 48px;
-  --spacing-auth-code-cell: 60px;
-  --container-auth-code: 376px;
+  --spacing-auth-code-cell: 76px;
+  --spacing-auth-code-cell-compact: 56px;
   /* Figma: Weavo / Project workspace and Account settings (125:5071). */
   --spacing-workspace-sidebar: 240px;
   --spacing-workspace-header: 72px;
