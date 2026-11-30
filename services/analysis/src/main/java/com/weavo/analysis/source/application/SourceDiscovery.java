@@ -6,6 +6,8 @@ import com.weavo.siteaccess.SiteAccess;
 import com.weavo.siteaccess.WorkBudget;
 import com.weavo.worker.application.AttemptContext;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
 
 /** Discovers one source within the parent attempt and delegates Java execution to its executor. */
 public final class SourceDiscovery {
@@ -20,15 +22,46 @@ public final class SourceDiscovery {
     this.parser = parser;
   }
 
-  public SourceAnalyzer.Result analyze(String url, String purpose, AttemptContext attempt)
+  public SourceValidation.Result analyze(String url, String purpose, AttemptContext attempt)
       throws InterruptedException {
     var budget = budget(attempt);
     return analyzer(budget).analyze(url, purpose, budget);
   }
 
-  public SourceAnalyzer.Verification verify(SourceCandidate candidate, AttemptContext attempt) {
+  public SourceValidation.Verification verify(SourceCandidate candidate, AttemptContext attempt) {
     var budget = budget(attempt);
     return analyzer(budget).verify(candidate, budget);
+  }
+
+  public SourceValidation.Verification verifyNavigationRepair(
+      SourceCandidate candidate,
+      Function<SourceValidation.Sample, SourceValidation.RecoveryMatch> comparison,
+      AttemptContext attempt) {
+    var budget = budget(attempt);
+    return analyzer(budget).verifyNavigationRepair(candidate, comparison, budget);
+  }
+
+  public SourceCandidate proposeRepair(
+      SourceCandidate approved,
+      SourceCandidate previous,
+      SourceValidation.Failure failure,
+      String purpose,
+      boolean sharedNavigation,
+      AttemptContext attempt)
+      throws InterruptedException {
+    var budget = budget(attempt);
+    return analyzer(budget)
+        .proposeRepair(approved, previous, failure, purpose, sharedNavigation, budget);
+  }
+
+  public SourceValidation.RepairCheck verifyRepair(
+      SourceCandidate candidate,
+      String purpose,
+      Set<String> repairedFields,
+      Function<SourceValidation.Sample, SourceValidation.RecoveryMatch> comparison,
+      AttemptContext attempt) {
+    var budget = budget(attempt);
+    return analyzer(budget).verifyRepair(candidate, budget, purpose, repairedFields, comparison);
   }
 
   private SourceAnalyzer analyzer(WorkBudget budget) {

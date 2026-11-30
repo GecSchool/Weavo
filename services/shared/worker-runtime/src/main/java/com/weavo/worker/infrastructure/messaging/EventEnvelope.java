@@ -1,4 +1,4 @@
-package com.weavo.crawler.collection.infrastructure.messaging;
+package com.weavo.worker.infrastructure.messaging;
 
 /** An event emitted by a worker. The execution attempt belongs to its payload. */
 public record EventEnvelope<T>(

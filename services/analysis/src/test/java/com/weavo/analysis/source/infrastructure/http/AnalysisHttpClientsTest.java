@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -44,7 +46,7 @@ class AnalysisHttpClientsTest {
         "navigation": {"initial_actions":[],"wait_selector":null,"item_selector":".notice",
           "pagination":{"type":"NEXT_LINK","selector":".next","url_attribute":"href","wait_selector":null,
           "url_template":null,"start":null,"step":null,"scroll_container_selector":null}},
-        "fields": [{"name":"title","type":"STRING","nullable":true,"reason":"Visible heading",
+        "fields": [{"existing_field_id":null,"name":"title","type":"STRING","nullable":true,"reason":"Visible heading",
           "location":"LIST","selector":"h2","extract":{"type":"TEXT","attribute":null},
           "parser_code":null,"detail_navigation":null}]
       }
@@ -87,6 +89,42 @@ class AnalysisHttpClientsTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"SCROLL", "CLICK_NEXT", "LOAD_MORE"})
+  void rejectsAMissingWaitSelectorBeforeBindingTheNavigation(String type) throws Exception {
+    var previous = new AtomicReference<JsonNode>();
+    String invalid = PROPOSAL.replace("NEXT_LINK", type);
+    try (var server =
+        new Stub(exchange -> {
+          previous.set(read(exchange));
+          reply(
+              exchange,
+              200,
+              Map.of(
+                  "status",
+                  "completed",
+                  "output",
+                  List.of(
+                      Map.of(
+                          "type",
+                          "message",
+                          "content",
+                          List.of(Map.of("type", "output_text", "text", invalid))))));
+        })) {
+      var provider =
+          new OpenAiCandidateGenerator(
+              HttpClient.newHttpClient(), server.url(), "fixture-key", "gpt-6.1-terra");
+      assertThatThrownBy(() -> provider.propose(input(), budget()))
+          .isInstanceOf(SourceCandidateGenerator.InvalidPagination.class)
+          .hasMessage("PAGINATION_WAIT_SELECTOR_REQUIRED");
+      var variants =
+          previous
+              .get()
+              .at("/text/format/schema/properties/navigation/properties/pagination/anyOf");
+      assertThat(variants.toString()).contains("SCROLL", "CLICK_NEXT", "LOAD_MORE");
+    }
+  }
+
   @Test
   void classifiesAnIncompleteModelResponseAsUnavailable() throws Exception {
     try (var server = new Stub(exchange -> reply(exchange, 200, Map.of("status", "incomplete")))) {
@@ -96,6 +134,50 @@ class AnalysisHttpClientsTest {
       assertThatThrownBy(() -> provider.propose(input(), budget()))
           .isInstanceOf(SourceCandidateGenerator.Unavailable.class)
           .hasMessage("RESPONSE_INCOMPLETE");
+    }
+  }
+
+  @Test
+  void preservesTheApprovedFieldIdFromTheStructuredConnectorRepairResponse() throws Exception {
+    var approvedId = new AtomicReference<String>();
+    try (var server =
+        new Stub(exchange -> {
+          var request = read(exchange);
+          String field = approvedId.get();
+          String response = PROPOSAL;
+          if (field != null) {
+            assertThat(request.path("input").asText()).contains("CONNECTOR", field);
+            assertThat(
+                    request.at("/text/format/schema/properties/fields/items/required").toString())
+                .contains("existing_field_id");
+            response =
+                PROPOSAL.replace(
+                    "\"existing_field_id\":null", "\"existing_field_id\":\"" + field + "\"");
+          }
+          var content = Map.of("type", "output_text", "text", response);
+          reply(
+              exchange,
+              200,
+              Map.of(
+                  "status",
+                  "completed",
+                  "output",
+                  List.of(Map.of("type", "message", "content", List.of(content)))));
+        })) {
+      var provider =
+          new OpenAiCandidateGenerator(
+              HttpClient.newHttpClient(),
+              server.url(),
+              "fixture-key",
+              OpenAiCandidateGenerator.DEFAULT_MODEL);
+      var approved = provider.propose(input(), budget());
+      approvedId.set(approved.fields().getFirst().connector().fieldId());
+      var repaired =
+          provider.propose(
+              new SourceCandidateGenerator.Input(
+                  LIST, null, DOM, approved, null, Map.of(), "CONNECTOR"),
+              budget());
+      assertThat(repaired.fields().getFirst().connector().fieldId()).isEqualTo(approvedId.get());
     }
   }
 
@@ -131,7 +213,7 @@ class AnalysisHttpClientsTest {
                   "return rawValues.get(0);",
                   List.of("name"),
                   budget::beforeRequest,
-                  budget::remainingWhileWaiting);
+                  budget::remaining);
       assertThat(calls.get()).isEqualTo(2);
       assertThat(firstKey.get()).isEqualTo(nextKey.get());
       assertThat(observed.get().at("/items/0/raw_values/0").asText()).isEqualTo("name");
@@ -161,10 +243,7 @@ class AnalysisHttpClientsTest {
       var budget = budget();
       assertThatThrownBy(() ->
               parser.parse(
-                  "return null;",
-                  List.of("value"),
-                  budget::beforeRequest,
-                  budget::remainingWhileWaiting))
+                  "return null;", List.of("value"), budget::beforeRequest, budget::remaining))
           .isInstanceOf(ParserUnavailable.class)
           .hasMessage("INVALID_PARSER_RESPONSE");
     }

@@ -93,6 +93,18 @@
   ],
   "allOf": [
     {
+      "if": {"properties": {"purpose": {"not": {"const": "RECHECK_SOURCE"}}}},
+      "then": {
+        "properties": {
+          "failure_context": {
+            "properties": {
+              "source_id": {"$ref": "../common.schema.json#/definitions/uuid"}
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "purpose": {

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "collection.execute payload",
-  "description": "명세 7.2: FULL 하나라도 최대 300초, 모두 반복 최대 60초",
+  "description": "명세 7.2: INITIAL에 FULL 포함 시 최대 600초, SCHEDULED 또는 다른 FULL 포함 회차는 최대 300초, 나머지 순수 증분은 최대 60초",
   "x-weavo-source": "../../../service-message-contracts.md §7.2",
   "type": "object",
   "properties": {
@@ -20,7 +20,7 @@
     "max_duration_seconds": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 300
+      "maximum": 600
     },
     "navigation_revision": {
       "$ref": "../common.schema.json#/definitions/positive"
@@ -48,6 +48,36 @@
     {
       "if": {
         "properties": {
+          "execution_reason": {
+            "const": "REVISION"
+          }
+        },
+        "required": [
+          "execution_reason"
+        ]
+      },
+      "then": {
+        "properties": {
+          "projects": {
+            "items": {
+              "properties": {
+                "collection_mode": {
+                  "const": "FULL"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_reason": {
+            "not": {
+              "const": "SCHEDULED"
+            }
+          },
           "projects": {
             "not": {
               "contains": {
@@ -64,6 +94,7 @@
           }
         },
         "required": [
+          "execution_reason",
           "projects"
         ]
       },
@@ -71,6 +102,27 @@
         "properties": {
           "max_duration_seconds": {
             "maximum": 60
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_reason": {
+            "not": {
+              "const": "INITIAL"
+            }
+          }
+        },
+        "required": [
+          "execution_reason"
+        ]
+      },
+      "then": {
+        "properties": {
+          "max_duration_seconds": {
+            "maximum": 300
           }
         }
       }

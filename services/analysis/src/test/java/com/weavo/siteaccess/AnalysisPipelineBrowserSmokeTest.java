@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.weavo.analysis.approval.application.AddSourceAnalysis;
 import com.weavo.analysis.approval.application.FinalAnalysis;
 import com.weavo.analysis.job.application.AnalysisJobHandlers;
 import com.weavo.analysis.job.application.AnalysisJobHandlers.Purpose;
@@ -12,6 +13,10 @@ import com.weavo.analysis.job.infrastructure.messaging.AnalysisJobProcessor;
 import com.weavo.analysis.job.infrastructure.messaging.ContractJson;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute;
 import com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisSource;
+import com.weavo.analysis.job.infrastructure.messaging.Messages.Candidate;
+import com.weavo.analysis.job.infrastructure.messaging.Messages.Schema;
+import com.weavo.analysis.job.infrastructure.messaging.Messages.SchemaField;
+import com.weavo.analysis.job.infrastructure.messaging.Messages.SourceConfig;
 import com.weavo.analysis.joint.application.AnalysisArtifacts;
 import com.weavo.analysis.joint.application.JointAnalysis;
 import com.weavo.analysis.joint.application.JointRecommender;
@@ -57,6 +62,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -68,6 +75,178 @@ import tools.jackson.databind.json.JsonMapper;
 @EnabledIfSystemProperty(named = "weavo.browser.smoke", matches = "true")
 class AnalysisPipelineBrowserSmokeTest {
   private static final Extract TEXT = new Extract(ExtractType.TEXT, null);
+
+  @ParameterizedTest
+  @ValueSource(strings = {"nullable", "required", "parser"})
+  void verifiesNewSourceAgainstItsExistingSchema(String scenario) throws Exception {
+    try (var site = new TestSite(false)) {
+      String project = UUID.randomUUID().toString();
+      String existing = UUID.randomUUID().toString();
+      String target = UUID.randomUUID().toString();
+      String title = UUID.randomUUID().toString();
+      String body = UUID.randomUUID().toString();
+      String author = UUID.randomUUID().toString();
+      var storage = new LinkedHashMap<String, byte[]>();
+      var artifacts =
+          new AnalysisArtifacts(
+              "test-bucket", storage::get, (key, mime, bytes) -> storage.put(key, bytes));
+      var fixture = fixtureGenerator();
+      var generator =
+          new SourceCandidateGenerator() {
+            @Override
+            public SourceCandidate propose(Input input, WorkBudget budget)
+                throws InterruptedException {
+              assertThat(input.collectionPurpose()).contains("title", "body", "author");
+              var proposal = fixture.propose(input, budget);
+              var fields = new ArrayList<>(proposal.fields());
+              fields.add(
+                  new SourceCandidate.Field(
+                      "Author",
+                      Type.STRING,
+                      true,
+                      "No author displayed",
+                      new FieldConnector("author", Location.ABSENT, null, null, null, null)));
+              return new SourceCandidate(proposal.navigation(), fields);
+            }
+
+            @Override
+            public List<DetailField> refineDetails(DetailInput input, WorkBudget budget) {
+              return fixture.refineDetails(input, budget);
+            }
+          };
+      var parser = new JavaFieldParser();
+      var discovery =
+          new SourceDiscovery(
+              site.access(), generator, (code, values, budget) -> parser.parse(code, values));
+      var finalAnalysis = new FinalAnalysis(null, discovery::verify, artifacts);
+      var other =
+          new SourceConfig(
+              existing,
+              new Navigation(
+                  site.url("/never-visited"),
+                  List.of(),
+                  new ListAccess(AccessMethod.HTTP, null),
+                  "article",
+                  new Pagination(PaginationType.NONE, null, null, null, null, null, null, null)),
+              8L,
+              List.of(
+                  new FieldConnector(title, Location.LIST, "h2", TEXT, null, null),
+                  new FieldConnector(body, Location.LIST, ".body", TEXT, null, null),
+                  new FieldConnector(author, Location.LIST, ".author", TEXT, null, null)));
+      var schema =
+          new Schema(
+              List.of(
+                  new SchemaField(title, "title", "Title", null, 0, "string", false, null),
+                  new SchemaField(body, "body", "Body", null, 1, "string", false, null),
+                  new SchemaField(
+                      author,
+                      "author",
+                      "Author",
+                      null,
+                      2,
+                      "string",
+                      !scenario.equals("required"),
+                      null)));
+      var candidate = new Candidate(schema, List.of(other), List.of(), List.of());
+      var add =
+          new AddSourceAnalysis(
+              discovery::analyze,
+              (input, budget) -> {
+                assertThat(input.existingFields()).isEqualTo(schema.fields());
+                assertThat(input.sources())
+                    .singleElement()
+                    .satisfies(source -> {
+                      assertThat(source.projectSourceId()).isEqualTo(target);
+                      assertThat(source.fields().get(1).samples())
+                          .containsExactly("Body 1", "Body 2");
+                      assertThat(source.fields().get(2).reason()).contains("Explicitly absent");
+                    });
+                return List.of(
+                    existingMapping(target, title, "title", null),
+                    existingMapping(
+                        target, body, "body", scenario.equals("parser") ? "break;" : null),
+                    existingMapping(target, author, "author", null));
+              },
+              finalAnalysis);
+      var request =
+          new AnalysisExecute(
+              UUID.randomUUID().toString(),
+              project,
+              "ADD_SOURCE",
+              5L,
+              null,
+              45,
+              List.of(new AnalysisSource(target, null, site.url("/bulletins"))),
+              candidate,
+              null,
+              null,
+              null);
+      var now = Instant.now();
+      var attempt = mock(AttemptContext.class);
+      when(attempt.id()).thenReturn(UUID.randomUUID());
+      when(attempt.now()).thenAnswer(call -> Instant.now());
+      when(attempt.workDeadline()).thenReturn(now.plusSeconds(45));
+      var processor =
+          new AnalysisJobProcessor(
+              new ContractJson(),
+              new AnalysisJobHandlers(Map.of(Purpose.ADD_SOURCE, add::execute)));
+      var event =
+          processor.execute(
+              new Job<>(
+                  UUID.randomUUID(),
+                  now.plusSeconds(60).toString(),
+                  Duration.ofSeconds(45),
+                  request),
+              attempt);
+      var payload = JsonMapper.shared().readTree(event.body()).path("payload");
+      assertThat(payload.path("revision").asInt()).isEqualTo(5);
+      assertThat(payload.path("recommendation_sample_count").isNull()).isTrue();
+      assertThat(payload.at("/candidate/schema/fields/0/field_id").asText()).isEqualTo(title);
+      assertThat(payload.at("/candidate/source_configs/0/project_source_id").asText())
+          .isEqualTo(existing);
+      assertThat(payload.at("/candidate/source_configs/0/connector_revision").asInt()).isEqualTo(8);
+      assertThat(payload.path("source_results"))
+          .singleElement()
+          .satisfies(result -> {
+            assertThat(result.path("project_source_id").asText()).isEqualTo(target);
+            assertThat(result.path("intermediate_ref").isNull()).isTrue();
+            if (scenario.equals("required")) {
+              assertThat(result.at("/error/details/reason").asText())
+                  .isEqualTo("INVALID_ABSENT_FIELD");
+              assertThat(result.path("sample_ref").isNull()).isTrue();
+            } else if (scenario.equals("parser")) {
+              assertThat(result.at("/error/code").asText()).isEqualTo("PARSER_FAILED");
+              assertThat(result.path("validation_status").asText()).isEqualTo("FAILED");
+            } else {
+              assertThat(result.path("status").asText()).isEqualTo("SUCCEEDED");
+              assertThat(result.path("validation_status").asText()).isEqualTo("PASSED");
+              var saved =
+                  JsonMapper.shared().readTree(storage.get(result.at("/sample_ref/key").asText()));
+              assertThat(saved.path("revision").asInt()).isEqualTo(5);
+              assertThat(saved.path("project_id").asText()).isEqualTo(project);
+              Map<String, JsonNode> evidence = new LinkedHashMap<>();
+              saved
+                  .at("/samples/0/fields")
+                  .forEach(field -> evidence.put(field.path("field_id").asText(), field));
+              assertThat(evidence.get(body).path("value").asText()).isEqualTo("Body 1");
+              assertThat(evidence.get(author).path("status").asText()).isEqualTo("ABSENT");
+              assertThat(evidence.get(author).path("value").isNull()).isTrue();
+            }
+          });
+      assertThat(storage.keySet()).noneMatch(key -> key.contains("/intermediate/"));
+    }
+  }
+
+  private static JointRecommender.Field existingMapping(
+      String source, String field, String key, String code) {
+    return new JointRecommender.Field(
+        field,
+        key,
+        key,
+        Type.STRING,
+        "Approved field",
+        List.of(new JointRecommender.Mapping(source, key, code)));
+  }
 
   @Test
   void feedsRefinedFieldsIntoJointRecommendationAndStoresVerifiedRevisionSamples()
