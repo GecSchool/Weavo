@@ -2,7 +2,7 @@ import axios, {
   type AxiosInstance,
   type InternalAxiosRequestConfig,
 } from "axios";
-import { sessionChanged } from "../model/sessionFailure";
+import { sessionChanged } from "./sessionFailure";
 import type { SessionAccess, SessionTicket } from "../types/session";
 
 type AuthenticatedRequest = InternalAxiosRequestConfig & {

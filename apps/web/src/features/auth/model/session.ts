@@ -6,7 +6,7 @@ import {
   readSessionVersion,
   withSessionLock,
 } from "./sessionCoordination";
-import { sessionChanged } from "./sessionFailure";
+import { sessionChanged } from "../services/sessionFailure";
 import type {
   Credentials,
   SessionService,
