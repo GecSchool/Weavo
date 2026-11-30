@@ -17,7 +17,7 @@ dependencies {
     api 'software.amazon.awssdk:sqs'
     implementation platform('org.springframework.boot:spring-boot-dependencies:4.0.9')
     implementation 'org.springframework.boot:spring-boot'
-    implementation 'tools.jackson.core:jackson-databind:3.1.7'
+    api 'tools.jackson.core:jackson-databind:3.1.7'
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation 'org.assertj:assertj-core'
     testImplementation 'org.mockito:mockito-core'

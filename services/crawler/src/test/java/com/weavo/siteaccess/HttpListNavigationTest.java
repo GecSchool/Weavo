@@ -653,6 +653,173 @@ class HttpListNavigationTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"SCHEDULED", "MANUAL"})
+  void skipsNullRowsAndKeepsTwoOfThreeMatchesUntilTheExtraPage(String reason) throws Exception {
+    try (var site =
+        new TestSite(
+            Map.of(
+                "/list", page("금액42", "") + page("미기재", "") + page("금액43", NEXT),
+                "/list?page=2", page("금액90", "<a class=next href='?page=3'>다음</a>"),
+                "/list?page=3", page("금액91", "")))) {
+      var stored = new HashMap<String, byte[]>();
+      var job = jobWithNullableAmount(site.url("/list"), reason, false, 42, 43, 44);
+      var contract = new ContractJson();
+      var messages =
+          new CollectionJobProcessor(contract, CollectionJobHandlers.using(collector(site, stored)))
+              .execute(job, attempt());
+      var result =
+          contract.eventPayload(contract.readEvent(messages.body()), CollectionCompleted.class);
+      var project = result.projectResults().getFirst();
+
+      assertThat(site.requests).containsExactly("/list", "/list?page=2");
+      assertThat(result.stopReason()).isEqualTo("NO_CHANGE");
+      assertThat(project.status()).isEqualTo("SUCCEEDED");
+      assertThat(project.canIngest()).isTrue();
+      assertThat(project.normalExtractedRecordCount()).isEqualTo(3L);
+      assertThat(project.nullSkippedRecordCount()).isEqualTo(1L);
+      assertThat(messages.notices()).isEmpty();
+      var lists =
+          JsonMapper.shared()
+              .readTree(stored.get(result.snapshotRef().key()))
+              .path("list_snapshots");
+      assertThat(lists.at("/0/items/1/failed_project_source_ids/0").asString())
+          .isEqualTo(project.projectSourceId());
+      assertThat(lists.at("/1/items/0/source_urls/0/project_source_id").asString())
+          .isEqualTo(project.projectSourceId());
+    }
+  }
+
+  @Test
+  void skippingRowsWithOnlyKnownValuesNeedsNeitherASnapshotNorAZeroCountIssue() throws Exception {
+    try (var site = new TestSite(Map.of("/list", page("미기재", "") + page("금액42", NEXT)))) {
+      var stored = new HashMap<String, byte[]>();
+      var job = jobWithNullableAmount(site.url("/list"), "SCHEDULED", false, 42);
+      var contract = new ContractJson();
+      var messages =
+          new CollectionJobProcessor(contract, CollectionJobHandlers.using(collector(site, stored)))
+              .execute(job, attempt());
+      var result =
+          contract.eventPayload(contract.readEvent(messages.body()), CollectionCompleted.class);
+
+      assertThat(result.stopReason()).isEqualTo("NO_CHANGE");
+      assertThat(result.status()).isEqualTo("SUCCEEDED");
+      assertThat(result.projectResults().getFirst().normalExtractedRecordCount()).isEqualTo(1);
+      assertThat(result.projectResults().getFirst().nullSkippedRecordCount()).isEqualTo(1);
+      assertThat(result.projectResults().getFirst().canIngest()).isFalse();
+      assertThat(messages.notices()).isEmpty();
+      assertThat(stored).isEmpty();
+      assertThat(site.requests).containsExactly("/list");
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void reportsOneScopedEmptyExtractionWhenAllRowsHaveMissingRequiredValues(boolean shared)
+      throws Exception {
+    try (var site =
+        new TestSite(Map.of("/list", page("미기재", NEXT), "/list?page=2", page("미기재 2", "")))) {
+      var stored = new HashMap<String, byte[]>();
+      String url = site.url("/list");
+      var base = jobWithNullableAmount(url, "SCHEDULED", false);
+      var required = base.payload().projects().getFirst();
+      var optional = jobWithNullableAmount(url, "SCHEDULED", true).payload().projects().getFirst();
+      var job = shared ? withProjects(base, required, optional) : base;
+      var contract = new ContractJson();
+      var messages =
+          new CollectionJobProcessor(contract, CollectionJobHandlers.using(collector(site, stored)))
+              .execute(job, attempt());
+      var result =
+          contract.eventPayload(contract.readEvent(messages.body()), CollectionCompleted.class);
+      var project = result.projectResults().getFirst();
+
+      assertThat(site.requests).containsExactly("/list", "/list?page=2");
+      assertThat(result.stopReason()).isEqualTo("END_OF_LIST");
+      assertThat(result.status()).isEqualTo(shared ? "PARTIAL" : "FAILED");
+      assertThat(project.status()).isEqualTo("FAILED");
+      assertThat(project.canIngest()).isFalse();
+      assertThat(project.normalExtractedRecordCount()).isZero();
+      assertThat(project.nullSkippedRecordCount()).isEqualTo(2L);
+      assertThat(project.error().code()).isEqualTo("EMPTY_EXTRACTION");
+      assertThat(project.error().details()).containsEntry("reason", "NULL_NOT_ALLOWED");
+      assertThat(messages.notices())
+          .singleElement()
+          .satisfies(notice -> {
+            var issue = contract.eventPayload(contract.readEvent(notice), JobIssueDetected.class);
+            assertThat(issue.scope()).isEqualTo("PROJECT_SOURCE");
+            assertThat(issue.projectSourceId()).isEqualTo(required.projectSourceId());
+            assertThat(issue.error()).isEqualTo(project.error());
+          });
+      if (shared) {
+        assertThat(result.projectResults().get(1).normalExtractedRecordCount()).isEqualTo(2);
+        assertThat(result.projectResults().get(1).canIngest()).isTrue();
+        var lists =
+            JsonMapper.shared()
+                .readTree(stored.get(result.snapshotRef().key()))
+                .path("list_snapshots");
+        assertThat(lists.at("/1/items/0/failed_project_source_ids"))
+            .singleElement()
+            .satisfies(id -> assertThat(id.asString()).isEqualTo(required.projectSourceId()));
+      } else {
+        assertThat(result.snapshotRef()).isNull();
+        assertThat(stored).isEmpty();
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"INITIAL", "REVISION", "RECOVERY"})
+  void keepsTheExistingFailureForRequiredNullDuringApprovedCollection(String reason)
+      throws Exception {
+    try (var site =
+        new TestSite(Map.of("/list", page("미기재", NEXT), "/list?page=2", page("금액42", "")))) {
+      var result =
+          collector(site, new HashMap<>())
+              .execute(jobWithNullableAmount(site.url("/list"), reason, false), attempt());
+
+      assertThat(site.requests).containsExactly("/list");
+      assertThat(result.status()).isEqualTo("FAILED");
+      var project = result.projectResults().getFirst();
+      assertThat(project.canIngest()).isFalse();
+      assertThat(project.nullSkippedRecordCount()).isNull();
+      assertThat(project.error().code()).isEqualTo("TYPE_CONVERSION_FAILED");
+      assertThat(project.error().details()).containsEntry("reason", "NULL_NOT_ALLOWED");
+    }
+  }
+
+  private static Job<CollectionExecute> jobWithNullableAmount(
+      String url, String reason, boolean nullable, Integer... latest) {
+    var base = job(url, nextLink());
+    var original = base.payload().projects().getFirst();
+    var previous = original.fieldConnectors().getFirst();
+    var connector =
+        new FieldConnector(
+            previous.fieldId(),
+            previous.location(),
+            previous.selector(),
+            previous.extract(),
+            new FieldConnector.Parser(
+                "String value = rawValues.getFirst(); return value.startsWith(\"미기재\") ? null : value.substring(2);"),
+            null);
+    var schema =
+        new Schema(
+            List.of(
+                new SchemaField(FIELD_ID, "price", null, null, null, "number", nullable, null)));
+    var target =
+        new CollectionProject(
+            original.projectId(),
+            original.projectSourceId(),
+            1L,
+            1L,
+            latest.length == 0 ? "FULL" : "INCREMENTAL",
+            schema,
+            List.of(connector),
+            java.util.Arrays.stream(latest)
+                .map(value -> new LatestRecord(Map.of(FIELD_ID, value)))
+                .toList());
+    return withProjects(base, reason, target);
+  }
+
   private static CollectionProject failingNumberProject(Job<CollectionExecute> base) {
     var model = base.payload().projects().getFirst();
     return new CollectionProject(
