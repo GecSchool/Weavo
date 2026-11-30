@@ -1,3 +1,4 @@
+import { formatScalarValue } from "@/shared/model/formatScalarValue";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import type {
   AnalysisField,
@@ -6,14 +7,13 @@ import type {
   AnalysisSource,
   Candidate,
   CandidateChanges,
-  SampleField,
   SourceRule,
 } from "../types/analysis";
 import type {
   ConnectorSelection,
   EvidenceSelection,
 } from "../types/analysisEditor";
-import { connectorForField } from "./analysisRules";
+import { connectorForField } from "./fieldConnectorRules";
 
 export function sourceName(
   id: string,
@@ -38,12 +38,7 @@ export function firstSample(field: AnalysisField, snapshot: AnalysisSnapshot) {
         item.status === "SUCCESS" &&
         item.value !== null,
     );
-  return sample?.value === undefined ? "—" : sampleText(sample.value);
-}
-
-export function sampleText(value: SampleField["value"]) {
-  if (value === null) return "null";
-  return value === "" ? '""' : String(value);
+  return sample?.value === undefined ? "—" : formatScalarValue(sample.value);
 }
 
 export function includedRules(candidate: Candidate) {

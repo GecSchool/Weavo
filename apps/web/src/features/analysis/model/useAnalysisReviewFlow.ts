@@ -1,45 +1,27 @@
+import { useReviewNavigation } from "./useReviewNavigation";
 import { isTransientReadError } from "@/shared/model/apiFailure";
 import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
 import { dashboardHref } from "@/features/projects/model/projectLinks";
-import { useUnsavedChanges } from "@/shared/model/useUnsavedChanges";
-import { useState } from "react";
 import { sourceRemovalImpact } from "./sourceRemovalImpact";
-import { validationMatches } from "../model/analysisRules";
+import { analysisCanApprove } from "./analysisCanApprove";
+import { useReviewConfirmation } from "./useReviewConfirmation";
+import { useReviewEditor } from "./useReviewEditor";
 import { useAnalysisReview } from "../model/useAnalysisReview";
-import type {
-  AnalysisField,
-  CandidateChanges,
-  SourceChange,
-} from "../types/analysis";
-import { type EditorSelection } from "../types/analysisEditor";
+import type { SourceChange } from "../types/analysis";
 
 export type AnalysisReviewProps = {
   projectId: string;
   analysisId: string;
-  manageSources?: boolean;
   selectedSource?: string;
 };
 
 export function useAnalysisReviewFlow({
   projectId,
   analysisId,
-  manageSources = false,
   selectedSource,
 }: AnalysisReviewProps) {
   const viewer = useCurrentAccount();
   const review = useAnalysisReview(projectId, analysisId, viewer.data?.userId);
-  const [editor, setEditor] = useState<EditorSelection>();
-  const [confirmation, setConfirmation] = useState<{
-    action: "approve" | "cancel";
-    revision: number;
-  }>();
-  const [sourceUrl, setSourceUrl] = useState("");
-  const unsaved = useUnsavedChanges(!!sourceUrl);
-  function selectStep(step: number) {
-    if (step === review.step || !unsaved.confirmNavigation()) return;
-    setSourceUrl("");
-    review.setStep(step);
-  }
   const snapshot = review.analysis.data;
   const project = review.project.data;
   const projectUrl = dashboardHref(projectId);
@@ -54,6 +36,11 @@ export function useAnalysisReviewFlow({
   );
   const sources = project?.sources ?? [];
   const active = review.schema.data;
+  const settingsDraft = snapshot?.mode
+    ? snapshot.mode !== "initial"
+    : Boolean(active || snapshot?.source_removal_preview?.sources.length);
+
+  const navigation = useReviewNavigation(review, settingsDraft);
   const sampleCount = snapshot?.recommendation_sample_count;
   const pending =
     snapshot?.validation_status === "PENDING" || !review.draftCurrent;
@@ -63,76 +50,30 @@ export function useAnalysisReviewFlow({
     !review.draftCurrent ||
     !review.receiptReady ||
     !review.project.isSuccess;
-  const revisionChanged =
-    confirmation !== undefined &&
-    confirmation.revision !== snapshot?.candidate_revision;
-  const unclassifiedExclusions =
-    active || manageSources
-      ? (candidate?.excluded_project_source_ids ?? []).filter(
-          (id) => !review.addedSourceIds.includes(id),
-        )
-      : [];
+  const unclassifiedExclusions = settingsDraft
+    ? (candidate?.excluded_project_source_ids ?? []).filter(
+        (id) => !review.addedSourceIds.includes(id),
+      )
+    : [];
   const removalImpact = sourceRemovalImpact(
     snapshot,
     [...new Set([...review.requestedRemovals, ...unclassifiedExclusions])],
     review.analysis.isFetching,
   );
   const impactSourceIds = removalImpact.sources.map(({ sourceId }) => sourceId);
-  const canApprove =
-    review.receiptReady &&
-    review.schema.isSuccess &&
-    review.project.isSuccess &&
-    !refreshUnavailable &&
-    removalImpact.ready &&
-    !pending &&
-    !review.retryRunning &&
-    !snapshot?.approval_block &&
-    (!snapshot?.rule_changes ||
-      snapshot.rule_changes.revision === snapshot.candidate_revision) &&
-    !review.busy &&
-    !!snapshot &&
-    validationMatches(snapshot, removalImpact.removalOnly);
+  const canApprove = analysisCanApprove({
+    snapshot,
+    receiptReady: review.receiptReady,
+    currentMetadata: review.schema.isSuccess && review.project.isSuccess,
+    refreshUnavailable,
+    removalReady: removalImpact.ready,
+    removalOnly: removalImpact.removalOnly,
+    pending,
+    retryRunning: review.retryRunning,
+    busy: review.busy,
+  });
 
-  function save(
-    changes: CandidateChanges,
-    revision = snapshot?.candidate_revision ?? 0,
-  ) {
-    if (!editBlocked) {
-      review.setNotice("");
-      review.save.mutate(
-        { revision, changes },
-        { onSuccess: () => setEditor(undefined) },
-      );
-    }
-  }
-
-  function selectEditor(selection: EditorSelection) {
-    if (editBlocked) return;
-    review.save.reset();
-    review.setNotice("");
-    setEditor(selection);
-  }
-
-  function addField() {
-    selectEditor({
-      type: "field",
-      existing: false,
-      field: {
-        field_id: crypto.randomUUID(),
-        api_name: "",
-        display_name: "",
-        type: "string",
-        description: null,
-        nullable: true,
-        display_order:
-          Math.max(-1, ...fields.map(({ display_order }) => display_order)) + 1,
-      },
-    });
-  }
-
-  function editField(field: AnalysisField) {
-    selectEditor({ type: "field", existing: true, field });
-  }
+  const editor = useReviewEditor(review, snapshot, fields, editBlocked);
 
   const draftClosed = Boolean(
     review.receiptReady &&
@@ -153,23 +94,13 @@ export function useAnalysisReviewFlow({
   const showStatus =
     !!review.approval || review.canceled || draftClosed || notReady;
 
-  function beginConfirmation(action: "approve" | "cancel") {
-    if (snapshot)
-      setConfirmation({ action, revision: snapshot.candidate_revision });
-  }
-
-  const confirmationBlocked =
-    editBlocked ||
-    revisionChanged ||
-    (confirmation?.action === "approve" && !canApprove);
-
-  function commitConfirmation() {
-    if (!confirmation || confirmationBlocked) return;
-    if (confirmation.action === "approve")
-      review.approve.mutate(confirmation.revision);
-    else review.cancel.mutate(confirmation.revision);
-    setConfirmation(undefined);
-  }
+  const confirmation = useReviewConfirmation(
+    review,
+    snapshot,
+    canApprove,
+    editBlocked,
+    { active, removalOnly: removalImpact.removalOnly },
+  );
 
   function retrySource(sourceId: string) {
     if (snapshot)
@@ -187,16 +118,13 @@ export function useAnalysisReviewFlow({
 
   return {
     projectId,
-    manageSources,
+    settingsDraft,
     selectedSource,
     viewerName: viewer.data?.name,
     viewerFailed: viewer.isError,
     review: {
-      approval: review.approval,
-      canceled: review.canceled,
       busy: review.busy,
       reloadAnalysis: review.reloadAnalysis,
-      draftFailed: review.analysis.isError,
       draftRefreshing: review.analysis.isFetching,
       projectFailed: review.project.isError,
       projectRefreshing: review.project.isFetching,
@@ -206,6 +134,7 @@ export function useAnalysisReviewFlow({
       issues: review.issues,
       receiptReady: review.receiptReady,
       step: review.step,
+      furthestStep: review.furthestStep,
       retries: review.retries,
       pendingExclusions: review.save.isPending
         ? review.save.variables.changes.excluded_project_source_ids
@@ -225,20 +154,37 @@ export function useAnalysisReviewFlow({
         ? review.changeSource.variables.change
         : undefined,
     },
-    editor,
-    closeEditor: () => setEditor(undefined),
-    confirmation,
-    closeConfirmation: () => setConfirmation(undefined),
-    confirmationBlocked,
-    commitConfirmation,
-    beginConfirmation,
-    sourceUrl,
-    setSourceUrl,
-    unsaved,
-    selectStep,
+    ...editor,
+    confirmationOpen: confirmation.confirmationOpen,
+    beginConfirmation: confirmation.beginConfirmation,
+    confirmationDialog: {
+      open: confirmation.confirmationOpen,
+      decision: confirmation.confirmation,
+      busy: review.busy,
+      revisionChanged: confirmation.revisionChanged,
+      blocked: confirmation.confirmationBlocked,
+      onClose: confirmation.closeConfirmation,
+      onSubmit: confirmation.commitConfirmation,
+    },
+    status: {
+      projectId,
+      viewerName: viewer.data?.name,
+      name,
+      projectUrl,
+      currentDraft: project?.currentAnalysisId,
+      currentJob: project?.currentJobId,
+      sourceKeys: project?.sources.map(({ id }) => id),
+      status: snapshot?.status,
+      draftClosed: draftClosed && !!project,
+      notReady,
+      approval: review.approval,
+      canceled: review.canceled,
+      draftFailed: review.analysis.isError,
+      reloadAnalysis: review.reloadAnalysis,
+    },
+    ...navigation,
     snapshot,
     project,
-    projectUrl,
     name,
     candidate,
     refreshUnavailable,
@@ -248,17 +194,10 @@ export function useAnalysisReviewFlow({
     sampleCount,
     pending,
     editBlocked,
-    revisionChanged,
     impactSourceIds,
     removalImpact,
     canApprove,
-    draftClosed,
-    notReady,
     showStatus,
-    save,
-    selectEditor,
-    addField,
-    editField,
     retrySource,
     changeSource,
     canChangeSources:

@@ -1,9 +1,9 @@
+import { formatScalarValue } from "@/shared/model/formatScalarValue";
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import { LoadingTable } from "@/shared/components/LoadingTable";
 import { Button } from "@/shared/components/ui/Button";
 import { Table } from "@/shared/components/ui/Table";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
-import { sampleText } from "../model/analysisReviewData";
 import type { useAnalysisApproval } from "../model/useAnalysisApproval";
 import type { AnalysisSnapshot, Candidate } from "../types/analysis";
 import type { ConnectorSelection } from "../types/analysisEditor";
@@ -48,7 +48,7 @@ export function ResponseComparison({
       <div className="grid min-w-0 gap-6 md:grid-cols-2">
         <section className="grid min-w-0 content-start gap-3">
           <h3 className={heading}>Current response</h3>
-          <p className={muted}>Active API v{active.schema_version}</p>
+          <p className={muted}>Active API v{active.schemaVersion}</p>
           {published.isPending && (
             <LoadingTable
               label="Loading published records…"
@@ -73,12 +73,8 @@ export function ResponseComparison({
               <thead className="text-body-xs">
                 <tr>
                   {active.fields.map((field) => (
-                    <th
-                      scope="col"
-                      key={field.field_id}
-                      className="font-normal"
-                    >
-                      {field.api_name}
+                    <th scope="col" key={field.fieldId} className="font-normal">
+                      {field.apiName}
                     </th>
                   ))}
                 </tr>
@@ -87,16 +83,16 @@ export function ResponseComparison({
                 {published.data.map((row, index) => (
                   <tr key={index}>
                     {active.fields.map((field) => {
-                      const value = row[field.api_name];
+                      const value = row[field.apiName];
                       const display =
                         typeof value === "string" ||
                         typeof value === "number" ||
                         typeof value === "boolean" ||
                         value === null
-                          ? sampleText(value)
+                          ? formatScalarValue(value)
                           : "—";
                       return (
-                        <td className="break-words" key={field.field_id}>
+                        <td className="break-words" key={field.fieldId}>
                           {display}
                         </td>
                       );

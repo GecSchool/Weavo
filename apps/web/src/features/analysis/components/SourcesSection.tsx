@@ -1,3 +1,7 @@
+import { StatusDot } from "@/shared/components/ui/StatusDot";
+import { useDialogSelection } from "@/shared/model/useDialogSelection";
+import { AnalysisSourceDetails } from "./AnalysisSourceDetails";
+import { PendingSourceRetry } from "./PendingSourceRetry";
 import { analysisIssueText } from "../model/analysisFeedback";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { Button } from "@/shared/components/ui/Button";
@@ -44,6 +48,8 @@ export function SourcesSection({
     disabled,
     removalIds,
   );
+  const details = useDialogSelection<string>();
+  const selected = rows.find(({ id }) => id === details.value);
   return (
     <section className="grid gap-4">
       <h2 className={heading}>Sources</h2>
@@ -54,20 +60,7 @@ export function SourcesSection({
         <p className={muted}>Source results are unavailable.</p>
       )}
       {pendingRetries.map((retry) => (
-        <div key={retry.sourceId} className="grid justify-items-start gap-2">
-          <p className={muted} role="status">
-            {retry.error
-              ? "Source job status unavailable."
-              : retry.settled
-                ? "Checking the updated draft…"
-                : "Checking the source job before the draft can be approved."}
-          </p>
-          {retry.error && (
-            <Button size="sm" variant="outline" onClick={retry.refresh}>
-              Refresh source status
-            </Button>
-          )}
-        </div>
+        <PendingSourceRetry key={retry.sourceId} retry={retry} />
       ))}
       {rows.map(
         ({
@@ -90,17 +83,17 @@ export function SourcesSection({
             >
               <div className="grid min-w-0 gap-1">
                 <SourceName label={sourceName(id, sources, candidate)} />
-                <span
-                  className={`flex items-center gap-2 text-body-xs ${failed && !sourceExcluded ? "text-destructive" : "text-muted-foreground"}`}
+                <StatusDot
+                  className={
+                    failed && !sourceExcluded
+                      ? "text-destructive"
+                      : "text-muted-foreground"
+                  }
                 >
-                  <span
-                    className="size-1.5 rounded-full bg-current"
-                    aria-hidden="true"
-                  />
                   {sourceExcluded
                     ? "Excluded"
                     : (sourceStatus[source.status] ?? "Waiting for analysis")}
-                </span>
+                </StatusDot>
               </div>
               {source.error && (
                 <p className={`${muted} sm:col-start-1`}>
@@ -118,12 +111,14 @@ export function SourcesSection({
               )}
               <div className="flex flex-wrap items-start gap-2 sm:col-start-2 sm:row-start-1 sm:justify-end">
                 {source.status === "SUCCEEDED" && !sourceExcluded && (
-                  <details className="text-body-xs">
-                    <summary className="cursor-pointer px-3 py-2 text-label-xs">
-                      View details
-                    </summary>
-                    <p className={muted}>Analysis completed for this source.</p>
-                  </details>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-haspopup="dialog"
+                    onClick={() => details.show(id)}
+                  >
+                    View details
+                  </Button>
                 )}
                 {retry?.error && (
                   <Button variant="outline" onClick={retry.refresh}>
@@ -158,6 +153,18 @@ export function SourcesSection({
             </div>
           );
         },
+      )}
+      {selected && (
+        <AnalysisSourceDetails
+          source={selected.source}
+          label={sourceName(selected.id, sources, candidate)}
+          status={
+            sourceStatus[selected.source.status] ?? "Waiting for analysis"
+          }
+          open={details.open}
+          close={details.close}
+          onExitComplete={details.onExitComplete}
+        />
       )}
     </section>
   );

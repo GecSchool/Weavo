@@ -10,21 +10,24 @@ import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { Spinner } from "@/shared/components/ui/Spinner";
 import { heading, muted, titleClass, outlineLink } from "./reviewStyles";
 
-import { useAnalysisReviewContext } from "../model/analysisReviewContext";
+import type { useAnalysisReviewFlow } from "../model/useAnalysisReviewFlow";
 
-export function AnalysisReviewStatus() {
-  const {
-    review,
-    projectId,
-    viewerName,
-    name,
-    projectUrl,
-    project,
-    snapshot,
-    draftClosed,
-    notReady,
-  } = useAnalysisReviewContext();
-  if (review.approval || review.canceled) {
+export function AnalysisReviewStatus({
+  projectId,
+  viewerName,
+  name,
+  projectUrl,
+  currentDraft,
+  currentJob,
+  status,
+  draftClosed,
+  notReady,
+  approval,
+  canceled,
+  draftFailed,
+  reloadAnalysis,
+}: ReturnType<typeof useAnalysisReviewFlow>["status"]) {
+  if (approval || canceled) {
     return (
       <ProjectWorkspace
         projectId={projectId}
@@ -34,17 +37,17 @@ export function AnalysisReviewStatus() {
       >
         <div className="grid justify-items-start gap-4">
           <h1 className={titleClass}>
-            {review.approval ? "Approval received" : "Draft canceled"}
+            {approval ? "Approval received" : "Draft canceled"}
           </h1>
           <p className={muted} role="status">
-            {review.approval
+            {approval
               ? "Your approval was received. Follow the change in the project dashboard."
               : "The draft was canceled before approval."}
           </p>
           <Link
             href={
-              review.approval
-                ? `${projectUrl}?job=${encodeURIComponent(review.approval)}`
+              approval
+                ? `${projectUrl}?job=${encodeURIComponent(approval)}`
                 : projectUrl
             }
             className={buttonClasses({ className: "no-underline" })}
@@ -56,9 +59,7 @@ export function AnalysisReviewStatus() {
     );
   }
 
-  if (draftClosed && project) {
-    const currentDraft = project.currentAnalysisId;
-    const currentJob = project.currentJobId;
+  if (draftClosed) {
     return (
       <ProjectWorkspace
         projectId={projectId}
@@ -106,17 +107,17 @@ export function AnalysisReviewStatus() {
           >
             <Icon name="back" size="sm" /> All projects
           </Link>
-          {review.draftFailed ? (
+          {draftFailed ? (
             <div className="grid justify-items-start gap-3">
               <h1 className={titleClass}>Analysis unavailable</h1>
               <p className={muted} role="alert">
                 We couldn’t load the current analysis or its samples.
               </p>
-              <Button variant="outline" onClick={review.reloadAnalysis}>
+              <Button variant="outline" onClick={reloadAnalysis}>
                 Try again
               </Button>
             </div>
-          ) : snapshot?.status === "CANCELLED" ? (
+          ) : status === "CANCELLED" ? (
             <div className="grid gap-3">
               <h1 className={titleClass}>Draft canceled</h1>
               <Link href={projectUrl} className={outlineLink}>
@@ -126,9 +127,9 @@ export function AnalysisReviewStatus() {
           ) : (
             <div className="grid gap-4">
               <h1 className={titleClass}>
-                {snapshot ? "Analysis in progress" : "Loading analysis…"}
+                {status ? "Analysis in progress" : "Loading analysis…"}
               </h1>
-              {snapshot ? (
+              {status ? (
                 <>
                   <p className={muted}>
                     We’re checking your sources and suggesting common fields.

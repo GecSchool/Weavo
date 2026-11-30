@@ -1,92 +1,77 @@
 import { useState } from "react";
 import { Checkbox } from "@/shared/components/ui/Checkbox";
-import { compareFields } from "../model/schemaChanges";
 import { Button } from "@/shared/components/ui/Button";
 import { AlertDialog } from "@/shared/components/ui/Dialog";
 
-import { useAnalysisReviewContext } from "../model/analysisReviewContext";
+import type { useAnalysisReviewFlow } from "../model/useAnalysisReviewFlow";
 import type { ReactNode } from "react";
 
 export function AnalysisConfirmationDialog({
+  open,
+  decision,
+  busy,
+  revisionChanged,
+  blocked,
+  onClose,
+  onSubmit,
   refreshNotices,
-}: {
+}: ReturnType<typeof useAnalysisReviewFlow>["confirmationDialog"] & {
   refreshNotices: ReactNode;
 }) {
-  const {
-    confirmation,
-    active,
-    candidate,
-    closeConfirmation,
-    review,
-    revisionChanged,
-    confirmationBlocked,
-    removalImpact,
-    commitConfirmation,
-  } = useAnalysisReviewContext();
-  const [acknowledgedRevision, setAcknowledgedRevision] = useState<number>();
-  const approving = confirmation?.action === "approve";
-  const schemaChange = Boolean(
-    approving &&
-    active &&
-    candidate &&
-    compareFields(active, candidate).some(({ structural }) => structural),
-  );
-  const acknowledged = confirmation?.revision === acknowledgedRevision;
-  function close() {
-    setAcknowledgedRevision(undefined);
-    closeConfirmation();
-  }
+  const [acknowledgedDecision, setAcknowledgedDecision] =
+    useState<typeof decision>();
+  const schemaChange = decision?.schemaChange;
+  const acknowledged =
+    decision !== undefined && decision === acknowledgedDecision;
+
   return (
     <AlertDialog
-      open={!!confirmation}
+      open={open}
       title={
-        confirmation?.action === "approve"
+        decision?.action === "approve"
           ? schemaChange
             ? "Approve schema change?"
             : "Approve this draft?"
           : "Cancel this draft?"
       }
       description={
-        confirmation?.action === "approve"
+        decision?.action === "approve"
           ? schemaChange
-            ? `API v${active?.schema_version} and its data stay active while the replacement is prepared. After a successful switch, the previous API version ends.`
-            : removalImpact.removalOnly
-              ? `Validated revision ${confirmation.revision} will be submitted to apply the selected source removals.`
-              : `Validated revision ${confirmation.revision} will be submitted for collection and ingestion.`
+            ? `API v${decision.activeSchemaVersion} and its data stay active while the replacement is prepared. After a successful switch, the previous API version ends.`
+            : decision.removalOnly
+              ? `Validated revision ${decision.revision} will be submitted to apply the selected source removals.`
+              : `Validated revision ${decision.revision} will be submitted for collection and ingestion.`
           : "The draft will be discarded. Active collection settings, if any, remain available."
       }
       onOpenChange={(open) => {
-        if (!open && !review.busy) close();
+        if (!open && !busy) onClose();
       }}
       actions={
         <>
-          <Button variant="outline" onClick={close} disabled={review.busy}>
+          <Button variant="outline" onClick={onClose} disabled={!open || busy}>
             Keep reviewing
           </Button>
           <Button
-            variant={
-              confirmation?.action === "cancel" ? "destructive" : "default"
-            }
-            disabled={confirmationBlocked || (schemaChange && !acknowledged)}
+            variant={decision?.action === "cancel" ? "destructive" : "default"}
+            disabled={!open || blocked || (schemaChange && !acknowledged)}
             onClick={() => {
-              if (schemaChange && !acknowledged) return;
-              setAcknowledgedRevision(undefined);
-              commitConfirmation();
+              if (open && (!schemaChange || acknowledged)) onSubmit();
             }}
           >
-            {confirmation?.action === "approve" ? "Approve" : "Cancel draft"}
+            {decision?.action === "approve" ? "Approve" : "Cancel draft"}
           </Button>
         </>
       }
     >
-      {confirmation && refreshNotices}
-      {schemaChange && confirmation && (
+      {decision && refreshNotices}
+      {schemaChange && decision && (
         <label className="mt-4 flex items-start gap-2 text-body-sm">
           <Checkbox
             checked={acknowledged}
+            disabled={!open}
             onChange={(event) =>
-              setAcknowledgedRevision(
-                event.currentTarget.checked ? confirmation.revision : undefined,
+              setAcknowledgedDecision(
+                event.currentTarget.checked ? decision : undefined,
               )
             }
           />

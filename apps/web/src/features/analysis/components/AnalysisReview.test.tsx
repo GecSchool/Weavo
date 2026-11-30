@@ -1,8 +1,6 @@
+import { loadPublishedSamples } from "@/features/data/services/publishedSamples";
 import { createProjectService } from "@/features/projects/services/projectService";
-import {
-  createAnalysisService,
-  loadPublishedSamples,
-} from "@/features/analysis/services/analysisService";
+import { createAnalysisService } from "@/features/analysis/services/analysisService";
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import {
   act,
@@ -26,17 +24,21 @@ import type { AnalysisSnapshot } from "../types/analysis";
 import { QueryProvider } from "@/shared/providers/QueryProvider";
 import { createApiClient } from "@/shared/services/apiClients";
 import { AnalysisReview } from "./AnalysisReview";
-import { AnalysisReviewStatus } from "./AnalysisReviewStatus";
-import { AnalysisDraftReview } from "./AnalysisDraftReview";
 import type { AnalysisReviewProps } from "../model/useAnalysisReviewFlow";
 
-function AnalysisReviewFixture(props: AnalysisReviewProps) {
-  return (
-    <AnalysisReview {...props}>
-      <AnalysisReviewStatus />
-      <AnalysisDraftReview />
-    </AnalysisReview>
+async function advanceToReviewStep(stepNumber: number) {
+  const current = await screen.findByRole("button", { current: "step" });
+  const steps = within(
+    screen.getByRole("navigation", { name: "Review steps" }),
   );
+  const currentNumber = steps.getAllByRole("button").indexOf(current) + 1;
+  for (let number = currentNumber; number < stepNumber; number += 1) {
+    fireEvent.click(screen.getByRole("button", { name: /^Next · / }));
+  }
+}
+
+function AnalysisReviewFixture(props: AnalysisReviewProps) {
+  return <AnalysisReview {...props} />;
 }
 
 const { adapter } = vi.hoisted(() => ({ adapter: vi.fn() }));
@@ -171,6 +173,170 @@ describe("analysis review", () => {
 
   beforeEach(() => window.sessionStorage.clear());
 
+  it("adds a source from Collection rules using the Sources inline form and current revision", async () => {
+    const submitted = vi.fn();
+    const newUrl = "https://example.test/new-source";
+    const newSource = {
+      ...source,
+      project_source_id: "new-source",
+      list_url: newUrl,
+    };
+    let added = false;
+    let ruleReady = false;
+    const analysisFinished = Promise.withResolvers<void>();
+    const draft = successfulDraft(1);
+    const fields = [{ ...initialField, display_name: "Edited title" }];
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.method === "post" && config.url?.endsWith("/sources")) {
+        submitted(JSON.parse(String(config.data)));
+        added = true;
+        return response(config, 201, {
+          analysis_id: "draft",
+          project_source_id: "new-source",
+          candidate_revision: 2,
+          job_id: "new-source-job",
+        });
+      }
+      if (config.url?.includes("/jobs/")) {
+        await analysisFinished.promise;
+        ruleReady = true;
+        return response(config, 200, {
+          job_id: "new-source-job",
+          status: "SUCCEEDED",
+        });
+      }
+      if (config.url?.endsWith("/analyses/draft")) {
+        const processed = {
+          ...draft.sources[0],
+          validation_revision: added ? 2 : 1,
+        };
+        return response(config, 200, {
+          ...draft,
+          candidate_revision: added ? 2 : 1,
+          candidate: {
+            ...draft.candidate,
+            fields,
+            source_rules: ruleReady
+              ? [
+                  ...draft.candidate.source_rules,
+                  {
+                    ...draftRule,
+                    project_source_id: "new-source",
+                    navigation: { ...draftRule.navigation, list_url: newUrl },
+                  },
+                ]
+              : draft.candidate.source_rules,
+          },
+          sources: added
+            ? [processed, { ...processed, project_source_id: "new-source" }]
+            : [processed],
+        });
+      }
+      if (config.url?.endsWith("/schema")) {
+        throw new AxiosError(
+          "Schema unavailable",
+          undefined,
+          config,
+          undefined,
+          await response(config, 404, { code: "SCHEMA_NOT_FOUND" }),
+        );
+      }
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: added ? [source, newSource] : [source],
+      });
+    });
+
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+    const add = await screen.findByRole("button", { name: "+ Add source" });
+    await waitFor(() => expect(add).toBeEnabled());
+    const collectionRules = await screen.findByRole("button", {
+      name: "3 Collection rules",
+    });
+    const steps = within(
+      screen.getByRole("navigation", { name: "Review steps" }),
+    );
+    expect(collectionRules).toBeDisabled();
+    fireEvent.click(collectionRules);
+    expect(steps.getByRole("button", { current: "step" })).toHaveAccessibleName(
+      "1 Sources",
+    );
+    await advanceToReviewStep(3);
+    expect(steps.getByRole("button", { current: "step" })).toHaveAccessibleName(
+      "3 Collection rules",
+    );
+    const sourcesStep = steps.getByRole("button", { name: "1 Sources" });
+    expect(sourcesStep).toBeEnabled();
+    expect(screen.getByRole("button", { name: "+ Add source" })).toBeEnabled();
+    fireEvent.click(sourcesStep);
+    expect(steps.getByRole("button", { current: "step" })).toHaveAccessibleName(
+      "1 Sources",
+    );
+    expect(collectionRules).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Add source" }),
+    ).not.toBeInTheDocument();
+    let url = screen.getByLabelText("Public list page URL");
+    fireEvent.change(url, {
+      target: { value: "https://example.test/discarded" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cancel adding source" }),
+    );
+    expect(
+      screen.queryByRole("textbox", { name: "Public list page URL" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Add source" })).toHaveFocus();
+    expect(submitted).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
+    url = screen.getByLabelText("Public list page URL");
+    expect(url).toHaveValue("");
+    expect(url).toHaveFocus();
+    const submit = screen.getByRole("button", { name: "Add to draft" });
+    expect(submit).toBeDisabled();
+    fireEvent.change(url, { target: { value: source.list_url } });
+    fireEvent.click(submit);
+    expect(
+      screen.getByText("This URL is already in the project."),
+    ).toBeVisible();
+    expect(submitted).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cancel adding source" }),
+    );
+    await advanceToReviewStep(3);
+    fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
+    url = screen.getByLabelText("Public list page URL");
+    fireEvent.change(url, { target: { value: "example.test/new-source" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    await waitFor(() => expect(url).toHaveValue(""));
+    expect(submitted).toHaveBeenCalledExactlyOnceWith({
+      analysis_id: "draft",
+      expected_revision: 1,
+      list_url: newUrl,
+    });
+    expect(await screen.findByText("Analyzing new source…")).toBeVisible();
+    const rowButton = `Edit list navigation for ${newUrl}`;
+    expect(
+      screen.queryByRole("button", { name: rowButton }),
+    ).not.toBeInTheDocument();
+    analysisFinished.resolve();
+    expect(
+      await screen.findByRole("button", { name: rowButton }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Edited title" })).toBeVisible();
+  });
+
   it("keeps an invalid URL template in the editor before sending a valid draft update", async () => {
     const patchDraft = vi.fn();
     let revision = 1;
@@ -227,11 +393,11 @@ describe("analysis review", () => {
         <AnalysisReviewFixture projectId="project" analysisId="draft" />
       </QueryProvider>,
     );
+    await advanceToReviewStep(3);
     fireEvent.click(
-      await screen.findByRole("button", { name: "3 Collection rules" }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Edit list navigation" }),
+      screen.getByRole("button", {
+        name: `Edit list navigation for ${source.list_url}`,
+      }),
     );
     const editor = within(
       await screen.findByRole("dialog", { name: "Edit list navigation" }),
@@ -302,40 +468,36 @@ describe("analysis review", () => {
     });
     render(
       <QueryProvider>
-        <AnalysisReviewFixture
-          projectId="project"
-          analysisId="draft"
-          manageSources
-        />
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
       </QueryProvider>,
     );
 
     fireEvent.click(
       await screen.findByRole("button", { name: "+ Add source" }),
     );
-    const url = await screen.findByLabelText("Public list URL");
-    const review = screen.getByRole("button", { name: "5 Review & approve" });
+    const url = await screen.findByLabelText("Public list page URL");
+    const next = screen.getByRole("button", { name: "Next · Common fields" });
     const nextUrl = "https://example.test/notices";
     fireEvent.change(url, { target: { value: nextUrl } });
     const leave = vi.spyOn(window, "confirm");
     try {
       leave.mockReturnValueOnce(false).mockReturnValueOnce(true);
-      fireEvent.click(review);
+      fireEvent.click(next);
       expect(url).toHaveValue(nextUrl);
-      fireEvent.click(review);
+      fireEvent.click(next);
       expect(
-        screen.queryByLabelText("Public list URL"),
+        screen.queryByLabelText("Public list page URL"),
       ).not.toBeInTheDocument();
     } finally {
       leave.mockRestore();
     }
     fireEvent.click(screen.getByRole("button", { name: "1 Sources" }));
     fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
-    expect(screen.getByLabelText("Public list URL")).toHaveValue("");
+    expect(screen.getByLabelText("Public list page URL")).toHaveValue("");
 
-    fireEvent.click(screen.getByRole("button", { name: "2 Common fields" }));
+    await advanceToReviewStep(2);
     fireEvent.click(screen.getByRole("button", { name: "Edit Title" }));
-    const editor = await screen.findByRole("region", {
+    const editor = await screen.findByRole("dialog", {
       name: "Edit common field",
     });
     const name = within(editor).getByLabelText("Display name");
@@ -353,7 +515,7 @@ describe("analysis review", () => {
     );
     expect(name).toHaveValue("Notice title");
 
-    fireEvent.keyDown(editor, { key: "Escape" });
+    fireEvent(editor, new Event("cancel", { bubbles: true, cancelable: true }));
     fireEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Discard edits",
@@ -420,9 +582,7 @@ describe("analysis review", () => {
         <AnalysisReviewFixture projectId="project" analysisId="draft" />
       </QueryProvider>,
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "3 Collection rules" }),
-    );
+    await advanceToReviewStep(3);
     fireEvent.click(
       screen.getByRole("button", { name: /Edit Title rule for/ }),
     );
@@ -540,7 +700,7 @@ describe("analysis review", () => {
         <AnalysisReviewFixture projectId="project" analysisId="draft" />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "4 Samples" }));
+    await advanceToReviewStep(4);
     fireEvent.click(screen.getByText("Sample 2", { selector: "summary" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Review collection rules" }),
@@ -647,9 +807,7 @@ describe("analysis review", () => {
         <AnalysisReviewFixture projectId="project" analysisId="draft" />
       </QueryProvider>,
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "3 Collection rules" }),
-    );
+    await advanceToReviewStep(3);
     fireEvent.click(
       screen.getByRole("button", { name: /Edit Title rule for/ }),
     );
@@ -798,7 +956,7 @@ describe("analysis review", () => {
     await screen.findByRole("heading", { name: "Review analysis" });
     expect(screen.getByText("The field could not be extracted.")).toBeVisible();
     expect(screen.getByText("Small recommendation sample")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
+    await advanceToReviewStep(5);
     expect(
       screen.getByRole("button", { name: "Approve & start collection" }),
     ).toBeDisabled();
@@ -833,7 +991,7 @@ describe("analysis review", () => {
       },
     ]);
 
-    fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
+    await advanceToReviewStep(5);
     const approve = screen.getByRole("button", {
       name: "Approve & start collection",
     });
@@ -1045,7 +1203,6 @@ describe("analysis review", () => {
         <AnalysisReviewFixture
           projectId="project"
           analysisId="draft"
-          manageSources
           selectedSource="source"
         />
       </QueryProvider>,
@@ -1053,11 +1210,11 @@ describe("analysis review", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "+ Add source" }),
     );
-    const input = await screen.findByLabelText("Public list URL");
-    fireEvent.change(input, { target: { value: newUrl } });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Add source to draft" }),
-    );
+    const input = await screen.findByLabelText("Public list page URL");
+    fireEvent.change(input, {
+      target: { value: newUrl.slice("https://".length) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
     expect(
       await screen.findByText(
         /Review the latest revision and submit the source change/,
@@ -1065,14 +1222,12 @@ describe("analysis review", () => {
     ).toBeVisible();
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Add source to draft" }),
+        screen.getByRole("button", { name: "Add to draft" }),
       ).toBeEnabled(),
     );
     expect(input).toHaveValue(newUrl);
     expect(attachments).toHaveLength(1);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Add source to draft" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
     await waitFor(() => expect(input).toHaveValue(""));
     expect(attachments).toEqual([
       { analysis_id: "draft", expected_revision: 1, list_url: newUrl },
@@ -1093,7 +1248,7 @@ describe("analysis review", () => {
     );
     await screen.findByText(/Source removal added to the draft/);
     expect(removals).toEqual([{ analysis_id: "draft", expected_revision: 3 }]);
-    fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
+    await advanceToReviewStep(5);
     expect(
       screen.getByRole("region", { name: "Source removal impact" }),
     ).toHaveTextContent("Affected records: unavailable");
@@ -1168,9 +1323,7 @@ describe("analysis review", () => {
       await screen.findByRole("heading", {
         name: "Edit collection settings",
       });
-      fireEvent.click(
-        screen.getByRole("button", { name: "5 Review & approve" }),
-      );
+      await advanceToReviewStep(5);
       expect(
         screen.getByRole("button", { name: "Approve change" }),
       ).toBeDisabled();
@@ -1280,28 +1433,31 @@ describe("analysis review", () => {
         ],
       });
     });
-    function openReview(manageSources: boolean) {
+    function openReview() {
       return render(
         <QueryProvider>
-          <AnalysisReviewFixture
-            projectId="project"
-            analysisId="draft"
-            manageSources={manageSources}
-          />
+          <AnalysisReviewFixture projectId="project" analysisId="draft" />
         </QueryProvider>,
       );
     }
 
-    const initial = openReview(true);
+    const initial = openReview();
+    const details = await screen.findByRole("button", {
+      name: "View details for https://example.test/list",
+    });
+    fireEvent.click(details);
+    const detailDrawer = screen.getByRole("dialog", { name: "Source details" });
+    expect(within(detailDrawer).getByText("Complete")).toBeVisible();
+    fireEvent.click(
+      within(detailDrawer).getByRole("button", { name: "Close" }),
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: "+ Add source" }),
     );
-    fireEvent.change(await screen.findByLabelText("Public list URL"), {
+    fireEvent.change(await screen.findByLabelText("Public list page URL"), {
       target: { value: newUrl },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Add source to draft" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
     const exclude = await screen.findByRole("button", {
       name: "Exclude source",
     });
@@ -1314,10 +1470,8 @@ describe("analysis review", () => {
     });
     initial.unmount();
 
-    openReview(false);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "5 Review & approve" }),
-    );
+    openReview();
+    await advanceToReviewStep(5);
     const approveButton = screen.getByRole("button", {
       name: "Approve change",
     });
@@ -1333,6 +1487,47 @@ describe("analysis review", () => {
     );
     await screen.findByRole("heading", { name: "Approval received" });
     expect(approve).toHaveBeenCalledExactlyOnceWith({ candidate_revision: 3 });
+  });
+
+  it("opens all operating draft steps before the first API publication without allowing an unvalidated approval", async () => {
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url?.endsWith("/schema"))
+        return response(config, 200, { schema_version: null, fields: [] });
+      if (config.url?.endsWith("/analyses/draft"))
+        return response(config, 200, {
+          ...successfulDraft(1),
+          mode: "source_attachment",
+          validation_status: "PENDING",
+        });
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: [source],
+      });
+    });
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Edit collection settings" }),
+    ).toBeVisible();
+    const nav = within(
+      screen.getByRole("navigation", { name: "Review steps" }),
+    );
+    expect(nav.getByRole("button", { name: "4 Samples" })).toBeEnabled();
+    fireEvent.click(nav.getByRole("button", { name: "5 Review & approve" }));
+    expect(
+      screen.getByRole("button", { name: "Approve change" }),
+    ).toBeDisabled();
+    fireEvent.click(nav.getByRole("button", { name: "1 Sources" }));
+    expect(screen.getByRole("button", { name: "+ Add source" })).toBeVisible();
   });
 
   it("holds approval when an excluded source is missing from the project summary", async () => {
@@ -1372,7 +1567,11 @@ describe("analysis review", () => {
       </QueryProvider>,
     );
     await screen.findByRole("heading", { name: "Edit collection settings" });
-    fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
+    const approveStep = screen.getByRole("button", {
+      name: "5 Review & approve",
+    });
+    expect(approveStep).toBeEnabled();
+    fireEvent.click(approveStep);
     const impact = screen.getByRole("region", {
       name: "Source removal impact",
     });
@@ -1452,7 +1651,7 @@ describe("analysis review", () => {
     status = "unavailable";
     const resumed = open();
     expect(await screen.findByText("Retry status unavailable")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
+    await advanceToReviewStep(5);
     expect(
       screen.getByRole("button", { name: "Approve change" }),
     ).toBeDisabled();
@@ -1463,7 +1662,7 @@ describe("analysis review", () => {
       screen.getByRole("button", { name: "Refresh source status" }),
     );
     await screen.findByText(/Draft · Revision 2/);
-    fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
+    await advanceToReviewStep(5);
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Approve change" }),
@@ -1471,9 +1670,7 @@ describe("analysis review", () => {
     );
     resumed.unmount();
     open();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "5 Review & approve" }),
-    );
+    await advanceToReviewStep(5);
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Approve change" }),
@@ -1553,9 +1750,7 @@ describe("analysis review", () => {
       fireEvent.click(
         await screen.findByRole("button", { name: "Retry source" }),
       );
-      fireEvent.click(
-        screen.getByRole("button", { name: "5 Review & approve" }),
-      );
+      await advanceToReviewStep(5);
       const buttonName = "Approve change";
       if (outcome === "SUCCEEDED") {
         await waitFor(() =>
@@ -1620,9 +1815,7 @@ describe("analysis review", () => {
         </QueryProvider>,
       );
     const view = open();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "5 Review & approve" }),
-    );
+    await advanceToReviewStep(5);
     const approve = screen.getByRole("button", { name: "Approve change" });
     await waitFor(() => expect(approve).toBeEnabled());
     fireEvent.click(approve);
@@ -1689,9 +1882,7 @@ describe("analysis review", () => {
           <AnalysisReviewFixture projectId="project" analysisId="draft" />
         </QueryProvider>,
       );
-      fireEvent.click(
-        await screen.findByRole("button", { name: "5 Review & approve" }),
-      );
+      await advanceToReviewStep(5);
       return view;
     }
     const view = await openReview();
@@ -1797,11 +1988,9 @@ describe("analysis review", () => {
         );
       const reloadLabel =
         resource === "draft" ? "Reload draft" : "Reload project";
-      fireEvent.click(
-        await screen.findByRole("button", { name: "2 Common fields" }),
-      );
+      await advanceToReviewStep(2);
       fireEvent.click(screen.getByRole("button", { name: "Edit Title" }));
-      const editor = await screen.findByRole("region", {
+      const editor = await screen.findByRole("dialog", {
         name: "Edit common field",
       });
       const displayName = within(editor).getByLabelText("Display name");
@@ -1812,7 +2001,7 @@ describe("analysis review", () => {
       const reloadEditorDraft = await within(editor).findByRole("button", {
         name: reloadLabel,
       });
-      expect(screen.getByRole("region", { name: "Edit common field" })).toBe(
+      expect(screen.getByRole("dialog", { name: "Edit common field" })).toBe(
         editor,
       );
       expect(displayName).toHaveValue("Notice title");
@@ -1831,9 +2020,7 @@ describe("analysis review", () => {
         fields: [{ field_id: "title", display_name: "Notice title" }],
       });
 
-      fireEvent.click(
-        screen.getByRole("button", { name: "5 Review & approve" }),
-      );
+      await advanceToReviewStep(5);
       fireEvent.click(screen.getByRole("button", { name: "Approve change" }));
       const dialog = await screen.findByRole("alertdialog");
       unavailable = true;
@@ -1887,9 +2074,7 @@ describe("analysis review", () => {
         <AnalysisReviewFixture projectId="project" analysisId="draft" />
       </QueryClientProvider>,
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "5 Review & approve" }),
-    );
+    await advanceToReviewStep(5);
     const approve = screen.getByRole("button", { name: "Approve change" });
     await waitFor(() => expect(approve).toBeEnabled());
     fireEvent.click(approve);
@@ -1924,6 +2109,11 @@ describe("analysis review", () => {
         name: "Keep reviewing",
       }),
     );
+    expect(previouslyConfirmed).not.toHaveAttribute("open");
+    expect(previouslyConfirmed.querySelector("h2")).toHaveTextContent(
+      "Approve this draft?",
+    );
+    expect(previouslyConfirmed).toHaveTextContent(/Validated revision 1/);
     fireEvent.click(approve);
     const current = await screen.findByRole("alertdialog");
     expect(within(current).getByText(/Validated revision 2/)).toBeVisible();
@@ -1985,9 +2175,7 @@ describe("analysis review", () => {
         <AnalysisReviewFixture projectId="project" analysisId="draft" />
       </QueryProvider>,
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "5 Review & approve" }),
-    );
+    await advanceToReviewStep(5);
     const summary = await screen.findByRole("region", {
       name: "Collection rule changes",
     });
@@ -2007,7 +2195,7 @@ describe("analysis review", () => {
     );
     expect(screen.getByText(fieldSelector)).toBeVisible();
     held = false;
-    fireEvent.click(screen.getByRole("button", { name: "5 Review & approve" }));
+    await advanceToReviewStep(5);
     await waitFor(
       () =>
         expect(
@@ -2016,4 +2204,85 @@ describe("analysis review", () => {
       { timeout: 4000 },
     );
   });
+  it.each([
+    { revision: 2, sourceVerified: true, canApprove: true },
+    { revision: 2, sourceVerified: false, canApprove: false },
+  ])(
+    "uses current source validation to reconcile a missing retry (verified=$sourceVerified)",
+    async ({ revision, sourceVerified, canApprove }) => {
+      const project = {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: [source],
+      };
+      let accepted = false;
+      let jobReads = 0;
+      adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+        if (config.url?.endsWith("/schema"))
+          return response(config, 200, {
+            schema_version: 1,
+            fields: [initialField],
+          });
+        if (config.url?.endsWith("/sources/failed-source/retry")) {
+          accepted = true;
+          return response(config, 202, { job_id: "missing-retry" });
+        }
+        if (config.url?.endsWith("/jobs/missing-retry")) {
+          jobReads++;
+          throw new AxiosError(
+            "Not found",
+            "ERR_BAD_REQUEST",
+            config,
+            null,
+            response(config, 404, {}),
+          );
+        }
+        if (config.url?.endsWith("/analyses/draft")) {
+          const draft = successfulDraft(accepted ? revision : 1);
+          if (accepted && sourceVerified) {
+            draft.sources = draft.sources.map((entry) =>
+              entry.project_source_id === "failed-source"
+                ? {
+                    ...entry,
+                    status: "SUCCEEDED",
+                    validation_revision: revision,
+                    sample_revision: revision,
+                    error: null,
+                  }
+                : entry,
+            );
+          }
+          return response(config, 200, draft);
+        }
+        return response(config, 200, project);
+      });
+      const open = () =>
+        render(
+          <QueryProvider>
+            <AnalysisReviewFixture projectId="project" analysisId="draft" />
+          </QueryProvider>,
+        );
+      const first = open();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Retry source" }),
+      );
+      await screen.findByText(/Draft · Revision 2/);
+      await waitFor(() => expect(jobReads).toBeGreaterThan(0));
+      first.unmount();
+      open();
+      await screen.findByText(/Draft · Revision 2/);
+      await advanceToReviewStep(5);
+      const approve = screen.getByRole("button", { name: "Approve change" });
+      if (canApprove) await waitFor(() => expect(approve).toBeEnabled());
+      else expect(approve).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Cancel draft" }),
+      ).toBeEnabled();
+    },
+  );
 });

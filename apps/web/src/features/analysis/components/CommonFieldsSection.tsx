@@ -74,8 +74,8 @@ export function CommonFieldsSection({
                 <>
                   <td>
                     {active?.fields.find(
-                      ({ field_id }) => field_id === field.field_id,
-                    )?.api_name ?? "—"}
+                      ({ fieldId }) => fieldId === field.field_id,
+                    )?.apiName ?? "—"}
                   </td>
                   <td>{field.api_name}</td>
                 </>

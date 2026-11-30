@@ -111,7 +111,13 @@ export function createCollectionService(
       return list(object(data).jobs, job);
     },
     async getJob(projectId, jobId, signal) {
-      const data = await readProjectJob(client, projectId, jobId, signal);
+      const data = await readProjectJob(
+        client,
+        projectId,
+        jobId,
+        invalid,
+        signal,
+      );
       const result = job(data);
       if (result.id !== jobId) throw invalid();
       return result;

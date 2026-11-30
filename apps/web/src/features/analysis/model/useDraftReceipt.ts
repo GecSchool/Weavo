@@ -1,10 +1,11 @@
 "use client";
 
 import {
-  readSessionValue,
-  storeSessionValue,
-} from "@/shared/model/sessionStorage";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+  readSessionSnapshot,
+  useSessionSnapshot,
+  writeSessionSnapshot,
+} from "@/shared/model/useSessionSnapshot";
+import { useCallback, useMemo } from "react";
 
 type SourceJobReceipt = {
   sourceId: string;
@@ -26,13 +27,6 @@ const empty: DraftReceipt = {
   addedSourceIds: [],
   removals: [],
 };
-const events = new EventTarget();
-const fallback = new Map<string, string>();
-
-function read(key: string) {
-  return fallback.get(key) ?? readSessionValue(key);
-}
-
 function decode(value: string): DraftReceipt {
   try {
     const receipt = JSON.parse(value) as DraftReceipt | null;
@@ -66,8 +60,6 @@ function decode(value: string): DraftReceipt {
   return empty;
 }
 
-const emptySnapshot = () => "";
-
 export function useDraftReceipt(
   userId: string | undefined,
   projectId: string,
@@ -76,24 +68,13 @@ export function useDraftReceipt(
   const key = userId
     ? `weavo.draft-receipt.${JSON.stringify([userId, projectId, analysisId])}`
     : "";
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      if (!key) return () => {};
-      events.addEventListener(key, listener);
-      return () => events.removeEventListener(key, listener);
-    },
-    [key],
-  );
-  const snapshot = useCallback(() => read(key), [key]);
-  const value = useSyncExternalStore(subscribe, snapshot, emptySnapshot);
+  const value = useSessionSnapshot(key);
   const receipt = useMemo(() => decode(value), [value]);
   const update = useCallback(
     (apply: (previous: DraftReceipt) => DraftReceipt) => {
       if (!key) return;
-      const next = JSON.stringify(apply(decode(read(key))));
-      if (storeSessionValue(key, next)) fallback.delete(key);
-      else fallback.set(key, next);
-      events.dispatchEvent(new Event(key));
+      const next = JSON.stringify(apply(decode(readSessionSnapshot(key))));
+      writeSessionSnapshot(key, next);
     },
     [key],
   );

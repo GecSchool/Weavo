@@ -3,7 +3,10 @@ import { type ListNavigation, type Pagination } from "../types/analysis";
 import { RuleInput } from "./RuleInput";
 import { RuleSelect } from "./RuleSelect";
 
-import { allowedPagination, changePagination } from "../model/analysisRules";
+import {
+  allowedPagination,
+  changePagination,
+} from "../model/listNavigationRules";
 
 export function NavigationInputs({
   value,

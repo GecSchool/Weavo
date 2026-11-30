@@ -1,7 +1,5 @@
-import { useContext, useId } from "react";
-import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
-import { RuleIssueIds } from "./RuleIssueContext";
+import { RuleField } from "./RuleField";
 type TextProps = {
   label: string;
   compactLabel?: boolean;
@@ -19,24 +17,16 @@ export function RuleInput({
   onChange,
   type = "text",
 }: TextProps) {
-  const id = useId();
-  const issue = useContext(RuleIssueIds).get(path);
   return (
-    <FormField
-      id={id}
-      label={label}
-      labelClassName={compactLabel ? "text-rule-label" : undefined}
-    >
+    <RuleField label={label} compactLabel={compactLabel} path={path}>
       {(field) => (
         <Input
           {...field}
-          aria-invalid={issue ? true : undefined}
-          aria-describedby={issue}
           type={type}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
-    </FormField>
+    </RuleField>
   );
 }

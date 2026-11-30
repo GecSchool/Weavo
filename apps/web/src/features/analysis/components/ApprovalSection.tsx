@@ -1,3 +1,5 @@
+import { InitialApprovalSummary } from "./InitialApprovalSummary";
+import { ApprovalChangeSummary } from "./ApprovalChangeSummary";
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import { previousChangePending } from "../model/analysisFeedback";
 import { RuleChangesSection } from "./RuleChangesSection";
@@ -6,7 +8,6 @@ import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { RemovalImpactSection } from "./RemovalImpactSection";
 import type { sourceRemovalImpact } from "../model/sourceRemovalImpact";
 import { Button } from "@/shared/components/ui/Button";
-import { Table } from "@/shared/components/ui/Table";
 import { useState } from "react";
 import { sourceName } from "../model/analysisReviewData";
 import { useAnalysisApproval } from "../model/useAnalysisApproval";
@@ -16,6 +17,7 @@ import { heading, muted, quiet } from "./reviewStyles";
 
 type ApprovalProps = {
   projectId: string;
+  settingsDraft: boolean;
   active: ActiveSchema | null | undefined;
   canApprove: boolean;
   saving: boolean;
@@ -33,6 +35,7 @@ type ApprovalProps = {
 
 export function ApprovalSection({
   projectId,
+  settingsDraft,
   active,
   canApprove,
   saving,
@@ -85,68 +88,25 @@ export function ApprovalSection({
       </p>
       {active && (
         <p className={muted}>
-          Active API v{active.schema_version} stays available while changes are
+          Active API v{active.schemaVersion} stays available while changes are
           prepared.
         </p>
       )}
       {active === null && (
-        <dl className="m-0 grid text-body-sm">
-          {[
-            ["Sources included", included.length],
-            ["Common fields", candidate.fields.length],
-            [
-              "Validation",
-              snapshot.validation_status === "PASSED"
-                ? "Passed"
-                : (snapshot.validation_status ?? "Unavailable"),
-            ],
-            [
-              "After approval",
-              removalOnly
-                ? "Source removal begins"
-                : "Initial collection begins",
-            ],
-          ].map(([label, value]) => (
-            <div
-              key={label}
-              className="flex flex-wrap justify-between gap-2 border-0 border-t border-solid border-border py-4"
-            >
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="m-0 font-medium">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <InitialApprovalSummary
+          includedCount={included.length}
+          fieldCount={candidate.fields.length}
+          validationStatus={snapshot.validation_status}
+          removalOnly={removalOnly}
+        />
       )}
       {active && (
-        <Table variant="lined">
-          <thead className="text-body-xs">
-            <tr>
-              <th className="font-normal">Change</th>
-              <th className="font-normal">Currently active</th>
-              <th className="font-normal">Draft</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row" className="text-left font-normal">
-                API schema
-              </th>
-              <td>v{active.schema_version}</td>
-              <td>
-                {replacesVersion
-                  ? `v${draftVersion} after successful switch`
-                  : `v${draftVersion} retained`}
-              </td>
-            </tr>
-            {changes.map((change, index) => (
-              <tr key={index}>
-                <td>{change.label}</td>
-                <td>{change.before}</td>
-                <td>{change.after}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <ApprovalChangeSummary
+          activeVersion={active.schemaVersion}
+          draftVersion={draftVersion}
+          replacesVersion={replacesVersion}
+          changes={changes}
+        />
       )}
       <RuleChangesSection
         snapshot={snapshot}
@@ -159,7 +119,7 @@ export function ApprovalSection({
         <div className="grid gap-2">
           <h3 className={heading}>Before you approve</h3>
           <p className={muted}>
-            Existing data and API v{active.schema_version} stay available while
+            Existing data and API v{active.schemaVersion} stay available while
             all required sources are collected. If a source fails or returns
             zero records, the switch is held.
           </p>
@@ -238,7 +198,7 @@ export function ApprovalSection({
       >
         {saving
           ? "Submitting…"
-          : active === null && !removalOnly
+          : active === null && !removalOnly && !settingsDraft
             ? "Approve & start collection"
             : "Approve change"}
       </Button>

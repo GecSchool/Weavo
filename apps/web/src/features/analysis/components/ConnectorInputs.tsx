@@ -1,21 +1,16 @@
+import { fieldLocations } from "../model/fieldLocations";
 import { RadioGroup } from "@/shared/components/ui/RadioGroup";
 import { useContext } from "react";
 import {
   changeExtractionKind,
   changeFieldLocation,
   createEmptyDetail,
-} from "../model/analysisRules";
+} from "../model/fieldConnectorRules";
 import { type FieldConnector } from "../types/analysis";
 import { DetailInputs } from "./DetailInputs";
 import { RuleInput } from "./RuleInput";
 import { RuleIssueIds } from "./RuleIssueContext";
 import { RuleSelect } from "./RuleSelect";
-
-const fieldLocations = [
-  { value: "LIST", label: "List page" },
-  { value: "DETAIL", label: "Detail page" },
-  { value: "ABSENT", label: "Not present" },
-] as const;
 
 export function ConnectorInputs({
   rule,

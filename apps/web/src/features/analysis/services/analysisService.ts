@@ -1,34 +1,13 @@
 import { readProjectJob } from "@/features/projects/services/projectJobRequest";
 import type { AxiosInstance } from "axios";
-import {
-  array,
-  integer,
-  invalid,
-  object,
-  parseAnalysis,
-  string,
-} from "./analysisResponse";
+import { integer, invalid, object, string } from "./analysisResponseValues";
+import { parseAnalysis } from "./analysisResponse";
 import type {
   AnalysisDraftService,
   CandidateChanges,
   SourceChange,
   SourceChangeReceipt,
 } from "../types/analysis";
-
-export async function loadPublishedSamples(
-  client: AxiosInstance,
-  projectId: string,
-  version: number,
-  signal?: AbortSignal,
-) {
-  const { data } = await client.get<unknown>(
-    `/api/projects/${encodeURIComponent(projectId)}/v${version}/records`,
-    { signal, params: { limit: 3 } },
-  );
-  const response = object(data);
-  if (object(response.meta).schema_version !== version) throw invalid();
-  return array(response.data, object);
-}
 
 export function createAnalysisService(
   client: AxiosInstance,
@@ -121,9 +100,13 @@ export function createAnalysisService(
       if (response.status !== 204) throw invalid();
     },
     async jobStatus(jobId: string, signal?: AbortSignal) {
-      const data = await readProjectJob(client, projectId, jobId, signal);
-      const body = object(data);
-      if (body.job_id !== jobId) throw invalid();
+      const body = await readProjectJob(
+        client,
+        projectId,
+        jobId,
+        invalid,
+        signal,
+      );
       return string(body.status);
     },
   };

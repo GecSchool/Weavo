@@ -1,14 +1,9 @@
+import { fieldLocations } from "../model/fieldLocations";
 import {
   type AnalysisField,
   type FieldConnector,
   type ListNavigation,
 } from "../types/analysis";
-
-const fieldLocations = [
-  { value: "LIST", label: "List page" },
-  { value: "DETAIL", label: "Detail page" },
-  { value: "ABSENT", label: "Not present" },
-] as const;
 
 export function LatestSavedValues({
   field,

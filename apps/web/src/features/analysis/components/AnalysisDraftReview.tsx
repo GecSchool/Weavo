@@ -7,11 +7,12 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@/shared/components/ui/Alert";
-import { Spinner } from "@/shared/components/ui/Spinner";
 import { Button } from "@/shared/components/ui/Button";
 import { reviewSteps } from "../model/useAnalysisReview";
+import { AnalysisReviewSteps } from "./AnalysisReviewSteps";
 import { AnalysisEditor } from "./AnalysisEditor";
 import { ApprovalSection } from "./ApprovalSection";
+import { CollectionRuleSourceAddition } from "./CollectionRuleSourceAddition";
 import { CollectionRulesSection } from "./CollectionRulesSection";
 import { CommonFieldsSection } from "./CommonFieldsSection";
 import { SamplesSection } from "./SamplesSection";
@@ -19,23 +20,34 @@ import { SourcesSection } from "./SourcesSection";
 import { CandidateIssueList } from "./CandidateIssueList";
 import { SourceDraftChanges } from "./SourceDraftChanges";
 import { muted } from "./reviewStyles";
-import { workspaceTitle } from "@/shared/components/workspaceStyles";
+import { AnalysisDraftHeader } from "./AnalysisDraftHeader";
+import { AnalysisSourcesStep } from "./AnalysisSourcesStep";
 
-import { useEffect, useRef, type ReactNode } from "react";
-import { useAnalysisReviewContext } from "../model/analysisReviewContext";
+import type { ReactNode } from "react";
+import type { useAnalysisReviewFlow } from "../model/useAnalysisReviewFlow";
 import { AnalysisConfirmationDialog } from "./AnalysisConfirmationDialog";
 
-export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
+export function AnalysisDraftReview({
+  children,
+  draft,
+}: {
+  children?: ReactNode;
+  draft: Omit<
+    ReturnType<typeof useAnalysisReviewFlow>,
+    "showStatus" | "status"
+  >;
+}) {
   const {
     projectId,
-    manageSources,
+    settingsDraft,
     selectedSource,
     viewerName,
     viewerFailed,
     review,
     editor,
     closeEditor,
-    confirmation,
+    confirmationOpen,
+    confirmationDialog,
     sourceUrl,
     setSourceUrl,
     unsaved,
@@ -54,7 +66,6 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
     impactSourceIds,
     removalImpact,
     canApprove,
-    showStatus,
     save,
     selectEditor,
     addField,
@@ -66,35 +77,23 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
     retryProject,
     retrySchema,
     beginConfirmation,
-  } = useAnalysisReviewContext();
+  } = draft;
 
-  const steps = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const strip = steps.current;
-    const selected = strip?.querySelector('[aria-current="step"]');
-    if (!strip || !selected) return;
-
-    const keepSelectedVisible = () => {
-      const bounds = strip.getBoundingClientRect();
-      const current = selected.getBoundingClientRect();
-      if (current.left < bounds.left) {
-        strip.scrollLeft += Math.floor(current.left - bounds.left);
-      } else if (current.right > bounds.right) {
-        strip.scrollLeft += Math.ceil(current.right - bounds.right);
-      }
-    };
-
-    keepSelectedVisible();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(keepSelectedVisible);
-    observer.observe(strip);
-    observer.observe(selected);
-    return () => observer.disconnect();
-  }, [review.step, candidate, showStatus]);
-
-  if (showStatus || !snapshot) return null;
+  if (!snapshot) return null;
   const announceValidation = pending && review.step !== 3;
-  const settingsDraft = !!active || manageSources || removalImpact.removalOnly;
+  const sourceAddition =
+    candidate && project
+      ? {
+          sources,
+          input: sourceUrl,
+          setInput: setSourceUrl,
+          disabled: !canChangeSources,
+          pending: review.pendingChange?.kind === "add",
+          onChange: changeSource,
+        }
+      : undefined;
+  const initialSourceAddition =
+    active === null && !settingsDraft ? sourceAddition : undefined;
   const title =
     snapshot.status === "FAILED"
       ? "Analysis needs review"
@@ -127,12 +126,12 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       </div>
     ) : null;
 
-  const inlineEditor = Boolean(settingsDraft && editor?.type === "field");
+  const fieldDrawer = editor?.type === "field";
   const editorPanel =
     editor && candidate ? (
       <AnalysisEditor
         selected={editor}
-        inline={inlineEditor}
+        fieldDrawer={fieldDrawer}
         candidate={candidate}
         sources={snapshot.sources}
         revision={snapshot.candidate_revision}
@@ -154,44 +153,19 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
       onNavigate={unsaved.onNavigate}
     >
       <div className="grid min-w-0 max-w-workspace-content gap-8">
-        {!editor && !confirmation && refreshNotices}
-        <div className="grid gap-2">
-          <p className="m-0 text-body-xs-relaxed text-muted-foreground">
-            {settingsDraft
-              ? "COLLECTION SETTINGS / CHANGE DRAFT"
-              : "ANALYSIS / DRAFT"}
-          </p>
-          <h1 className={workspaceTitle}>{title}</h1>
+        {!editor && !confirmationOpen && refreshNotices}
+        <AnalysisDraftHeader
+          title={title}
+          settingsDraft={settingsDraft}
+          initialSources={false}
+          snapshot={snapshot}
+          pending={pending}
+          needsSourceReview={false}
+          announceValidation={announceValidation}
+          active={active}
+        >
           {children}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 min-h-16 rounded-lg bg-secondary px-5 py-4 text-label-sm">
-          <span
-            className="inline-flex flex-wrap items-center gap-2"
-            role={announceValidation ? "status" : undefined}
-          >
-            <span>
-              Draft · Revision {snapshot.candidate_revision} ·{" "}
-              {pending
-                ? "Checking"
-                : (snapshot.validation_status ?? snapshot.status)}
-            </span>
-            {announceValidation && (
-              <>
-                <Spinner decorative size="sm" />
-                <span className="sr-only">
-                  {snapshot.validation_status === "PENDING"
-                    ? "Validating your draft…"
-                    : "Loading the latest draft…"}
-                </span>
-              </>
-            )}
-          </span>
-          {active && (
-            <span className="text-body-xs-relaxed font-normal text-muted-foreground">
-              Active API v{active.schema_version}
-            </span>
-          )}
-        </div>
+        </AnalysisDraftHeader>
         {review.notice && (
           <p className={muted} role={review.hasError ? "alert" : "status"}>
             {review.notice}
@@ -224,28 +198,12 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
           </div>
         )}
         {candidate && (
-          <nav aria-label="Review steps" className="grid min-w-0 gap-2">
-            <p className="m-0 text-body-xs-relaxed text-muted-foreground">
-              REVIEW STEPS · You can move between steps before approval.
-            </p>
-            <div
-              ref={steps}
-              className="flex min-w-0 gap-2 overflow-x-auto p-1 -m-1 lg:grid lg:grid-cols-5"
-            >
-              {reviewSteps.map((label, index) => (
-                <Button
-                  key={label}
-                  aria-current={index === review.step ? "step" : undefined}
-                  variant={index === review.step ? "default" : "secondary"}
-                  className="h-10 shrink-0 px-3 font-normal lg:w-full lg:whitespace-normal lg:px-2"
-                  onClick={() => selectStep(index)}
-                  disabled={inlineEditor}
-                >
-                  {index + 1} {label}
-                </Button>
-              ))}
-            </div>
-          </nav>
+          <AnalysisReviewSteps
+            step={review.step}
+            furthestStep={review.furthestStep}
+            freeNavigation={settingsDraft}
+            onSelect={selectStep}
+          />
         )}
         {candidate && sampleCount != null && sampleCount < 10 && (
           <Alert role="status">
@@ -256,43 +214,53 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             </AlertDescription>
           </Alert>
         )}
-        {(!candidate || (review.step === 0 && !(settingsDraft && project))) && (
-          <SourcesSection
-            snapshot={snapshot}
-            sources={sources}
-            retries={review.retries}
-            pendingExclusions={review.pendingExclusions}
-            disabled={editBlocked}
-            removalIds={impactSourceIds}
-            onRetry={retrySource}
-            onSave={save}
-          />
-        )}
-        {settingsDraft && review.step === 0 && project && candidate && (
-          <SourceDraftChanges
-            snapshot={snapshot}
-            addedSourceIds={review.addedSourceIds}
-            onSave={save}
-            retries={review.retries}
-            retryDisabled={editBlocked}
-            onRetry={retrySource}
-            sources={sources}
-            selectedSource={selectedSource}
-            input={sourceUrl}
-            setInput={setSourceUrl}
-            excluded={candidate.excluded_project_source_ids}
-            removed={review.requestedRemovals}
-            revision={snapshot.candidate_revision}
-            requestError={review.changeError}
-            requestPending={review.changingSource}
-            pendingChange={review.pendingChange}
-            disabled={!canChangeSources}
-            allowSourceChanges={manageSources}
-            onChange={changeSource}
-          />
-        )}
-        {inlineEditor && editorPanel}
-        {candidate && review.step === 1 && !inlineEditor && (
+        <AnalysisSourcesStep
+          step={review.step}
+          sourcesSection={
+            !candidate || (review.step === 0 && !(settingsDraft && project)) ? (
+              <SourcesSection
+                snapshot={snapshot}
+                sources={sources}
+                retries={review.retries}
+                pendingExclusions={review.pendingExclusions}
+                disabled={editBlocked}
+                removalIds={impactSourceIds}
+                onRetry={retrySource}
+                onSave={save}
+              />
+            ) : undefined
+          }
+          initialSourceAddition={initialSourceAddition}
+          sourceChanges={
+            settingsDraft && project && candidate ? (
+              <SourceDraftChanges
+                snapshot={snapshot}
+                addedSourceIds={review.addedSourceIds}
+                onSave={save}
+                retries={review.retries}
+                retryDisabled={editBlocked}
+                onRetry={retrySource}
+                sources={sources}
+                selectedSource={selectedSource}
+                input={sourceUrl}
+                setInput={setSourceUrl}
+                excluded={candidate.excluded_project_source_ids}
+                removed={
+                  snapshot.source_removal_preview?.sources.map(
+                    ({ project_source_id }) => project_source_id,
+                  ) ?? review.requestedRemovals
+                }
+                revision={snapshot.candidate_revision}
+                requestError={review.changeError}
+                requestPending={review.changingSource}
+                pendingChange={review.pendingChange}
+                disabled={!canChangeSources}
+                onChange={changeSource}
+              />
+            ) : undefined
+          }
+        />
+        {candidate && review.step === 1 && (
           <CommonFieldsSection
             snapshot={snapshot}
             fields={fields}
@@ -311,6 +279,18 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             disabled={editBlocked}
             onAdd={addField}
             onEdit={selectEditor}
+            sourceAddition={
+              sourceAddition && (
+                <CollectionRuleSourceAddition
+                  form={sourceAddition}
+                  candidate={candidate}
+                  analysisSources={snapshot.sources}
+                  addedIds={review.addedSourceIds}
+                  retries={review.retries}
+                  onReviewSources={() => selectStep(0)}
+                />
+              )
+            }
           />
         )}
         {candidate && review.step === 3 && (
@@ -326,6 +306,7 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
         {candidate && review.step === 4 && (
           <ApprovalSection
             projectId={projectId}
+            settingsDraft={settingsDraft}
             active={active}
             snapshot={snapshot}
             candidate={candidate}
@@ -341,35 +322,36 @@ export function AnalysisDraftReview({ children }: { children?: ReactNode }) {
             onApprove={() => beginConfirmation("approve")}
           />
         )}
-        {!inlineEditor && (
-          <footer className="flex flex-wrap justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
-              {review.step > 0 && (
-                <Button
-                  variant="outline"
-                  onClick={() => selectStep(review.step - 1)}
-                >
-                  Back · {reviewSteps[review.step - 1]}
-                </Button>
-              )}
+        <footer className="flex flex-wrap justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {review.step > 0 && (
               <Button
-                variant="link"
-                disabled={editBlocked || snapshot.candidate_revision < 1}
-                onClick={() => beginConfirmation("cancel")}
+                variant="outline"
+                onClick={() => selectStep(review.step - 1)}
               >
-                Cancel draft
-              </Button>
-            </div>
-            {candidate && review.step < 4 && (
-              <Button onClick={() => selectStep(review.step + 1)}>
-                Next · {reviewSteps[review.step + 1]}
+                Back · {reviewSteps[review.step - 1]}
               </Button>
             )}
-          </footer>
-        )}
+            <Button
+              variant="link"
+              disabled={editBlocked || snapshot.candidate_revision < 1}
+              onClick={() => beginConfirmation("cancel")}
+            >
+              Cancel draft
+            </Button>
+          </div>
+          {candidate && review.step < 4 && (
+            <Button onClick={() => selectStep(review.step + 1)}>
+              Next · {reviewSteps[review.step + 1]}
+            </Button>
+          )}
+        </footer>
       </div>
-      {!inlineEditor && editorPanel}
-      <AnalysisConfirmationDialog refreshNotices={refreshNotices} />
+      {editorPanel}
+      <AnalysisConfirmationDialog
+        {...confirmationDialog}
+        refreshNotices={refreshNotices}
+      />
     </ProjectWorkspace>
   );
 }

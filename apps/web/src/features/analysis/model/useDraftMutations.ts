@@ -1,7 +1,7 @@
 import { isHttpStatus } from "@/shared/model/apiFailure";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  projectScopeKey,
+  projectDetailKey,
   projectsKey,
 } from "@/features/projects/model/projectQueries";
 import { ApiError } from "@/shared/types/ApiError";
@@ -55,7 +55,8 @@ export function useDraftMutations({
   function refreshProject() {
     void queryClient.invalidateQueries({ queryKey: projectsKey, exact: true });
     void queryClient.invalidateQueries({
-      queryKey: projectScopeKey(projectId),
+      queryKey: projectDetailKey(projectId),
+      exact: true,
     });
   }
 
@@ -111,6 +112,7 @@ export function useDraftMutations({
           "Source removal added to the draft. Published data is unchanged.",
         );
       }
+      reloadAnalysis();
       refreshProject();
     },
     onError: (error, { revision }) => {
@@ -123,6 +125,7 @@ export function useDraftMutations({
         setNotice(
           "The source change could not be confirmed. Check the draft before trying again.",
         );
+        reloadAnalysis();
       }
       refreshProject();
     },
