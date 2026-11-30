@@ -76,6 +76,13 @@
   --spacing-workspace-inset: 64px;
   /* Figma: Dashboard application content (125:3195). */
   --spacing-workspace-content: 1000px;
+  /* Figma: Review sources, including the space around each row (125:2872). */
+  --spacing-analysis-source-row: 92px;
+  --spacing-analysis-review-heading: 110px;
+  --spacing-analysis-review-steps: 82px;
+  /* Figma: Change review and comparison (125:4567, 125:4663). */
+  --spacing-analysis-change-review: 531px;
+  --spacing-analysis-response-comparison: 420px;
   /* Figma: Data record details (125:3348). */
   --spacing-record-drawer: 400px;
   /* Figma: Collection rule settings drawer (140:2150). */
@@ -472,5 +479,48 @@ a:not([class]) {
     .project-creation-dialog[open]::backdrop {
       opacity: 0;
     }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(analysis-review-step) {
+    view-transition-name: none;
+  }
+
+  :root:active-view-transition-type(analysis-review-step)
+    .analysis-review-step-content {
+    view-transition-name: analysis-review-panel;
+  }
+
+  :root:active-view-transition-type(analysis-review-step)::view-transition {
+    pointer-events: none;
+  }
+
+  ::view-transition-group(analysis-review-panel) {
+    animation-duration: var(--duration-ui-fast);
+  }
+
+  ::view-transition-old(analysis-review-panel) {
+    animation: analysis-review-out var(--duration-ui-fast) ease-out both;
+    mix-blend-mode: normal;
+  }
+
+  ::view-transition-new(analysis-review-panel) {
+    animation: analysis-review-in var(--duration-ui-fast) ease-out both;
+    mix-blend-mode: normal;
+  }
+}
+
+@keyframes analysis-review-out {
+  to {
+    opacity: 0;
+    translate: calc(-1 * var(--spacing-8)) 0;
+  }
+}
+
+@keyframes analysis-review-in {
+  from {
+    opacity: 0;
+    translate: var(--spacing-8) 0;
   }
 }
