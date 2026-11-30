@@ -2,8 +2,8 @@ import axios, {
   type AxiosInstance,
   type InternalAxiosRequestConfig,
 } from "axios";
-import { sessionChanged, type AuthSession } from "../model/session";
-import type { SessionTicket } from "../types/session";
+import { sessionChanged } from "./sessionFailure";
+import type { SessionAccess, SessionTicket } from "../types/session";
 
 type AuthenticatedRequest = InternalAxiosRequestConfig & {
   weavoSession?: SessionTicket & { replayed?: boolean };
@@ -11,7 +11,7 @@ type AuthenticatedRequest = InternalAxiosRequestConfig & {
 
 export function authorizeClient(
   client: AxiosInstance,
-  getSession: () => AuthSession,
+  getSession: () => SessionAccess,
   protectedPath: (url: string | undefined) => boolean,
 ) {
   function readRequestSession(config?: AuthenticatedRequest) {

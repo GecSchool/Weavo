@@ -1,7 +1,16 @@
+import Link from "next/link";
+import { VerificationFlow } from "@/features/auth/components/VerificationFlow";
+
 export default function ResetPasswordPage() {
   return (
-    <main>
-      <h1>비밀번호 초기화</h1>
-    </main>
+    <VerificationFlow purpose="reset">
+      Remember your password?{" "}
+      <Link
+        className="text-muted-foreground no-underline hover:underline"
+        href="/login"
+      >
+        Sign in
+      </Link>
+    </VerificationFlow>
   );
 }
