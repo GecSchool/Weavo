@@ -35,6 +35,10 @@ function ProjectApiAccessFixture({ projectId }: { projectId: string }) {
 }
 
 const { adapter } = vi.hoisted(() => ({ adapter: vi.fn() }));
+vi.mock("@/features/projects/components/ProjectSwitcher", () => ({
+  ProjectSwitcher: () => null,
+}));
+
 vi.mock("@/features/projects/model/projectServices", () => ({
   useProjectService: () => createProjectService(createApiClient({ adapter })),
 }));
@@ -152,6 +156,34 @@ describe("project API access", () => {
     Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
   });
   beforeEach(() => vi.clearAllMocks());
+
+  it("shows authentication guidance with disabled copy controls while loading the endpoint", async () => {
+    const pending = Promise.withResolvers<void>();
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url === projectPath) return response(config, 200, project);
+      if (config.url === `${projectPath}/schema`) {
+        await pending.promise;
+        return response(config, 200, schema);
+      }
+      return response(config, 200, { keys: [] });
+    });
+    show();
+    expect(
+      screen.getByRole("heading", { name: "Authenticate your request" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Copy endpoint path" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Copy curl example" }),
+    ).toBeDisabled();
+    pending.resolve();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Copy endpoint path" }),
+      ).toBeEnabled(),
+    );
+  });
 
   it("labels a cached endpoint as last confirmed until the active version can be checked", async () => {
     let status = 200;

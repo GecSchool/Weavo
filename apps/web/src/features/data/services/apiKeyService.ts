@@ -1,3 +1,4 @@
+import { isResponseObject } from "@/shared/services/responseReaders";
 import type { AxiosInstance } from "axios";
 import { ApiError } from "@/shared/types/ApiError";
 import type { ProjectApiKey, ProjectKeyService } from "../types/apiKeys";
@@ -11,8 +12,7 @@ function invalid() {
   });
 }
 function object(value: unknown): Record<string, unknown> {
-  if (value && typeof value === "object" && !Array.isArray(value))
-    return value as Record<string, unknown>;
+  if (isResponseObject(value)) return value;
   throw invalid();
 }
 function text(value: unknown) {

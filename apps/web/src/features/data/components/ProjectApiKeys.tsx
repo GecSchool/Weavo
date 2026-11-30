@@ -1,15 +1,9 @@
 "use client";
 
-import {
-  divider,
-  muted,
-  sectionTitle,
-} from "@/shared/components/workspaceStyles";
-import { readableDate } from "@/shared/model/readableDate";
-import { LoadingTable } from "@/shared/components/LoadingTable";
+import { muted } from "@/shared/components/workspaceStyles";
 import { RetryNotice } from "@/shared/components/RetryNotice";
-import { Table } from "@/shared/components/ui/Table";
-import { Button } from "@/shared/components/ui/Button";
+import { ApiKeysSectionFrame } from "./ApiKeysSectionFrame";
+import { ApiKeysTable } from "./ApiKeysTable";
 import {
   useProjectApiKeyManagement,
   type useProjectApiKeyAccess,
@@ -35,84 +29,27 @@ export function ProjectApiKeys({
   return (
     <>
       {visible && (
-        <section className="grid gap-3" aria-label="API keys">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className={sectionTitle}>API keys</h2>
-            <Button
-              variant="outline"
-              disabled={blocked || !keys.ready}
-              onClick={openCreate}
-            >
-              Create key
-            </Button>
-          </div>
-          <p className="m-0 text-body-xs text-muted-foreground">
-            Read-only keys. Each key is limited to 60 requests per minute.
-          </p>
+        <ApiKeysSectionFrame
+          onCreate={!blocked && keys.ready ? openCreate : undefined}
+        >
           {keys.failed ? (
             <RetryNotice
               text="We couldn’t load the API keys."
               retry={management.retryKeys}
             />
           ) : keys.loading ? (
-            <LoadingTable
-              label="Loading API keys…"
-              columns={["Key name", "Last used", ""]}
-            />
+            <ApiKeysTable loading />
           ) : !keys.data?.length ? (
             <p className={muted}>No API keys have been created.</p>
           ) : (
-            <Table variant="plain">
-              <thead className="text-body-xs text-muted-foreground">
-                <tr>
-                  <th className="py-3 font-normal" scope="col">
-                    Key name
-                  </th>
-                  <th className="py-3 font-normal" scope="col">
-                    Last used
-                  </th>
-                  <th scope="col">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {keys.data.map((key) => (
-                  <tr key={key.id} className={divider}>
-                    <th className="break-all py-4 pr-3 font-medium" scope="row">
-                      {key.name}
-                    </th>
-                    <td className="py-4 text-muted-foreground">
-                      {key.lastUsedAt
-                        ? readableDate(key.lastUsedAt)
-                        : "Unknown"}
-                    </td>
-                    <td className="text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Revoke ${key.name}`}
-                        onClick={() => openRevoke(key)}
-                      >
-                        Revoke
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+            <ApiKeysTable items={keys.data} onRevoke={openRevoke} />
           )}
           {keyNotice && (
             <p role="status" className={muted}>
               {keyNotice}
             </p>
           )}
-          <p className="m-0 text-body-xs text-muted-foreground">
-            A key secret is shown only when the key is created. To rotate a key,
-            create the replacement, update your integration, then revoke the old
-            key.
-          </p>
-        </section>
+        </ApiKeysSectionFrame>
       )}
       {!blocked &&
         creating &&
