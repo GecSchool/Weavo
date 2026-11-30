@@ -20,6 +20,7 @@ import { CandidateIssueList } from "./CandidateIssueList";
 import { muted } from "./reviewStyles";
 import { AnalysisDraftHeader } from "./AnalysisDraftHeader";
 import { AnalysisSourcesStep } from "./AnalysisSourcesStep";
+import { DraftSourceAddition } from "./DraftSourceAddition";
 
 import type { ReactNode } from "react";
 import type { useAnalysisReviewFlow } from "../model/useAnalysisReviewFlow";
@@ -38,45 +39,52 @@ export function AnalysisDraftReview({
   const {
     projectId,
     settingsDraft,
-    step,
-    initialSources,
-    needsSourceReview,
-    showSources,
-    cancelDisabled,
-    draftSamplesState,
-    viewerName,
-    viewerFailed,
-    review,
-    editor,
-    closeEditor,
-    confirmationOpen,
-    confirmationDialog,
-    selectStep,
     snapshot,
     name,
     candidate,
-    refreshUnavailable,
     fields,
-    sources,
     active,
     smallSampleCount,
     pending,
-    editBlocked,
+  } = draft.document;
+  const { step, unsaved, selectStep, awaitingDraftKind } = draft.navigation;
+  const {
+    initialSources,
+    needsSourceReview,
+    showSources,
+    initialSourceAddition,
+    sources,
     impactSourceIds,
+    retrySource,
+  } = draft.sourceReview;
+  const {
+    cancelDisabled,
+    draftSamplesState,
+    confirmationOpen,
     canApprove,
-    awaitingDraftKind,
+    beginConfirmation,
+    requestApproval,
+    initialApproval,
+  } = draft.approval;
+  const {
+    viewerName,
+    viewerFailed,
+    review,
+    confirmationDialog,
+    refreshUnavailable,
+    retryAccount,
+    retryProject,
+    retrySchema,
+  } = draft;
+  const {
+    editor,
+    closeEditor,
+    blocked: editBlocked,
     save,
     selectEditor,
     addField,
     editField,
-    retrySource,
-    retryAccount,
-    retryProject,
-    retrySchema,
-    beginConfirmation,
-    requestApproval,
-    initialApproval,
-  } = draft;
+  } = draft.editing;
 
   if (!snapshot) return null;
   const smallSampleMessage =
@@ -144,6 +152,7 @@ export function AnalysisDraftReview({
       name={name}
       section="Collection settings"
       viewer={viewerName}
+      onNavigate={unsaved.onNavigate}
     >
       <div
         className={`grid min-w-0 max-w-workspace-content ${initialSources ? "gap-6" : "gap-8"}`}
@@ -214,8 +223,8 @@ export function AnalysisDraftReview({
                 <SourcesSection
                   snapshot={snapshot}
                   sources={sources}
-                  retries={review.retries}
-                  pendingExclusions={review.pendingExclusions}
+                  retries={draft.sourceReview.retries}
+                  pendingExclusions={draft.sourceReview.pendingExclusions}
                   disabled={editBlocked}
                   removalIds={impactSourceIds}
                   onRetry={retrySource}
@@ -224,6 +233,9 @@ export function AnalysisDraftReview({
               ) : undefined
             }
           />
+          {step === 0 && initialSourceAddition && (
+            <DraftSourceAddition {...initialSourceAddition} />
+          )}
           {candidate &&
             step !== 3 &&
             smallSampleMessage &&
@@ -276,13 +288,13 @@ export function AnalysisDraftReview({
               snapshot={snapshot}
               candidate={candidate}
               sources={sources}
-              addedSourceIds={review.addedSourceIds}
+              addedSourceIds={draft.sourceReview.addedSourceIds}
               initialApproval={initialApproval}
               draftSamplesState={draftSamplesState}
               impactSourceIds={impactSourceIds}
               canApprove={canApprove}
-              saving={review.approving}
-              checkingJobs={review.retryRunning}
+              saving={draft.approval.approving}
+              checkingJobs={draft.approval.retryRunning}
               onViewRules={() => selectStep(2)}
               onApprove={requestApproval}
               onBack={() => selectStep(3)}

@@ -93,7 +93,7 @@ export function useAnalysisReview(
     revisionIsCurrent,
   } = useDraftJobs(service, projectId, analysis, draftReceipt);
 
-  const { save, retry, approve, cancel } = useDraftMutations({
+  const { save, changeSource, retry, approve, cancel } = useDraftMutations({
     service,
     projectId,
     analysisId,
@@ -121,6 +121,7 @@ export function useAnalysisReview(
     canceled,
     retries,
     save,
+    changeSource,
     issues: candidateIssues(save.error),
     addedSourceIds,
     requestedRemovals,
@@ -129,12 +130,17 @@ export function useAnalysisReview(
     cancel,
     busy:
       save.isPending ||
+      changeSource.isPending ||
       retry.isPending ||
       approve.isPending ||
       cancel.isPending,
     retryRunning: sourceJobs.length > 0,
     draftCurrent: revisionIsCurrent,
     hasError:
-      save.isError || retry.isError || approve.isError || cancel.isError,
+      save.isError ||
+      changeSource.isError ||
+      retry.isError ||
+      approve.isError ||
+      cancel.isError,
   };
 }

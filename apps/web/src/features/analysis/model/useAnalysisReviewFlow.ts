@@ -2,7 +2,8 @@ import { isTransientReadError } from "@/shared/model/apiFailure";
 import { useCurrentAccount } from "@/features/auth/model/useCurrentAccount";
 import { dashboardHref } from "@/features/projects/model/projectLinks";
 import { useRememberLastProject } from "@/features/projects/model/lastProject";
-import { transitionReviewStep } from "./transitionReviewStep";
+import { useReviewNavigation } from "./useReviewNavigation";
+import type { SourceChange } from "../types/analysis";
 import { analysisCanApprove } from "./analysisCanApprove";
 import { useReviewConfirmation } from "./useReviewConfirmation";
 import { useReviewEditor } from "./useReviewEditor";
@@ -41,10 +42,7 @@ export function useAnalysisReviewFlow({
     ? snapshot.mode !== "initial"
     : Boolean(active);
 
-  function selectStep(step: number) {
-    if (step === review.step) return;
-    transitionReviewStep(() => review.setStep(step, settingsDraft));
-  }
+  const navigation = useReviewNavigation(review, settingsDraft);
   const readyCandidate = snapshot?.status === "READY" && !!candidate;
   const awaitingDraftKind =
     readyCandidate &&
@@ -134,20 +132,78 @@ export function useAnalysisReviewFlow({
   const draftSamplesState: "unavailable" | "loading" | "ready" =
     refreshUnavailable ? "unavailable" : pending ? "loading" : "ready";
   const showSources = !candidate || step === 0;
+  function changeSource(change: SourceChange, afterSave: () => void) {
+    if (!snapshot) return;
+    review.changeSource.mutate(
+      { change, revision: snapshot.candidate_revision },
+      { onSuccess: afterSave },
+    );
+  }
+  const initialSourceAddition =
+    !settingsDraft &&
+    active === null &&
+    candidate &&
+    project &&
+    !awaitingDraftKind
+      ? {
+          sources,
+          input: navigation.sourceUrl,
+          setInput: navigation.setSourceUrl,
+          disabled:
+            editBlocked ||
+            review.retryRunning ||
+            pending ||
+            snapshot.status !== "READY",
+          pending: review.changeSource.isPending,
+          onChange: changeSource,
+        }
+      : undefined;
 
   return {
-    projectId,
-    step,
-    initialSources,
-    needsSourceReview,
-    showSources,
-    cancelDisabled,
-    draftSamplesState,
-    settingsDraft,
+    navigation: {
+      ...navigation,
+      step,
+      awaitingDraftKind,
+    },
+    sourceReview: {
+      initialSources,
+      needsSourceReview,
+      showSources,
+      sources,
+      impactSourceIds,
+      retrySource,
+      initialSourceAddition,
+      retries: review.retries,
+      pendingExclusions: review.save.isPending
+        ? review.save.variables.changes.excluded_project_source_ids
+        : undefined,
+      addedSourceIds: review.addedSourceIds,
+    },
+    approval: {
+      cancelDisabled,
+      draftSamplesState,
+      initialApproval,
+      canApprove,
+      confirmationOpen: confirmation.confirmationOpen,
+      beginConfirmation: confirmation.beginConfirmation,
+      requestApproval: confirmation.requestApproval,
+      approving: review.approve.isPending,
+      retryRunning: review.retryRunning,
+    },
+    document: {
+      projectId,
+      settingsDraft,
+      snapshot,
+      name,
+      candidate,
+      fields,
+      active,
+      smallSampleCount,
+      pending,
+    },
     viewerName: viewer.data?.name,
     viewerFailed: viewer.isError,
     review: {
-      busy: review.busy,
       reloadAnalysis: review.reloadAnalysis,
       draftRefreshing: review.analysis.isFetching,
       projectFailed: review.project.isError,
@@ -157,25 +213,13 @@ export function useAnalysisReviewFlow({
       hasError: review.hasError,
       issues: review.issues,
       receiptReady: review.receiptReady,
-      step: review.step,
       furthestStep: review.furthestStep,
-      retries: review.retries,
-      pendingExclusions: review.save.isPending
-        ? review.save.variables.changes.excluded_project_source_ids
-        : undefined,
       saving: review.save.isPending,
       saveError:
         review.save.isError && review.issues.length === 0
           ? review.notice
           : undefined,
-      approving: review.approve.isPending,
-      addedSourceIds: review.addedSourceIds,
-      retryRunning: review.retryRunning,
     },
-    ...editor,
-    confirmationOpen: confirmation.confirmationOpen,
-    beginConfirmation: confirmation.beginConfirmation,
-    requestApproval: confirmation.requestApproval,
     confirmationDialog: {
       open: confirmation.confirmationOpen,
       decision: confirmation.confirmation,
@@ -202,26 +246,11 @@ export function useAnalysisReviewFlow({
       analysisFetched: review.analysis.isFetchedAfterMount,
       reloadAnalysis: review.reloadAnalysis,
     },
-    initialApproval,
-    selectStep,
-    snapshot,
-    project,
-    name,
-    candidate,
     refreshUnavailable,
-    fields,
-    sources,
-    active,
-    smallSampleCount,
-    pending,
-    editBlocked,
-    impactSourceIds,
-    canApprove,
-    awaitingDraftKind,
     showStatus,
-    retrySource,
     retryAccount: () => void viewer.refetch(),
     retryProject: () => void review.project.refetch(),
     retrySchema: () => void review.schema.refetch(),
+    editing: { ...editor, blocked: editBlocked },
   };
 }
