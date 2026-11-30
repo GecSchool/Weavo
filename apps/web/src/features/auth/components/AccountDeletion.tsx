@@ -3,25 +3,14 @@
 import { Button } from "@/shared/components/ui/Button";
 import { AlertDialog } from "@/shared/components/ui/Dialog";
 import { useAccountWithdrawalSettings } from "../model/accountSettingsContext";
-import { sectionTitle } from "@/shared/components/workspaceStyles";
-const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
+import { AccountDangerSection } from "./AccountDangerSection";
 
 export function AccountDeletion() {
   const account = useAccountWithdrawalSettings();
 
   return (
     <>
-      <section
-        aria-labelledby="danger-heading"
-        className="grid justify-items-start gap-2"
-      >
-        <h2 id="danger-heading" className={sectionTitle}>
-          Danger zone
-        </h2>
-        <p className={muted}>Delete your account and all projects you own.</p>
-        <p className="m-0 text-body-xs text-muted-foreground">
-          You will review the impact before sending your request.
-        </p>
+      <AccountDangerSection>
         <Button
           variant="destructive"
           onClick={() => account.openConfirm(true)}
@@ -29,7 +18,7 @@ export function AccountDeletion() {
         >
           Delete account
         </Button>
-      </section>
+      </AccountDangerSection>
       <AlertDialog
         open={account.confirmOpen}
         onOpenChange={account.openConfirm}

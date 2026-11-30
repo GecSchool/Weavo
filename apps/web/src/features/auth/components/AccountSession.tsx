@@ -2,21 +2,13 @@
 
 import { Button } from "@/shared/components/ui/Button";
 import { useAccountSessionSettings } from "../model/accountSettingsContext";
-import { sectionTitle } from "@/shared/components/workspaceStyles";
-const muted = "m-0 text-body-sm leading-body-sm text-muted-foreground";
+import { AccountSessionSection } from "./AccountSessionSection";
 
 export function AccountSession() {
   const account = useAccountSessionSettings();
 
   return (
-    <section
-      aria-labelledby="session-heading"
-      className="grid justify-items-start gap-2"
-    >
-      <h2 id="session-heading" className={sectionTitle}>
-        Session
-      </h2>
-      <p className={muted}>Sign out of your current session.</p>
+    <AccountSessionSection>
       <Button
         variant="outline"
         onClick={account.signOut}
@@ -29,6 +21,6 @@ export function AccountSession() {
           We couldn’t confirm that you signed out. Try again.
         </p>
       )}
-    </section>
+    </AccountSessionSection>
   );
 }

@@ -1,7 +1,6 @@
 "use client";
 
-import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
-import { Skeleton } from "@/shared/components/ui/Skeleton";
+import { AccountProfilePending } from "./AccountProfilePending";
 import { Button } from "@/shared/components/ui/Button";
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
@@ -14,15 +13,7 @@ export function AccountProfile() {
 
   return (
     <>
-      {account.loading && (
-        <LoadingPlaceholder label="Loading profile…">
-          <div className="grid w-full max-w-profile-name gap-4">
-            <Skeleton className="h-4 w-1/4" />
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-9 w-full" />
-          </div>
-        </LoadingPlaceholder>
-      )}
+      {account.loading && <AccountProfilePending />}
       {account.failed && (
         <div className="grid justify-items-start gap-2">
           <p role="alert" className={muted}>
