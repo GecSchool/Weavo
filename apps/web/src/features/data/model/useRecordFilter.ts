@@ -1,3 +1,4 @@
+import { completeHttpUrl } from "@/shared/model/completeHttpUrl";
 import { useState } from "react";
 import type {
   RecordField,
@@ -20,7 +21,7 @@ export function useRecordFilter(
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const operators = operatorsForField(field);
-  const bySource = field.api_name === "source_id";
+  const bySource = field.apiName === "source_id";
   function submit() {
     const parsed = filterValue(field, operator, value);
     if (parsed === undefined)
@@ -29,7 +30,7 @@ export function useRecordFilter(
           ? "Enter a valid Source ID."
           : "Enter a value that matches the selected field and operator.",
       );
-    const filter = { field: field.api_name, operator, value: parsed };
+    const filter = { field: field.apiName, operator, value: parsed };
     if (duplicateFilter(filters, filter))
       return setError(
         "Remove the existing condition for the same field and operator first.",
@@ -37,7 +38,7 @@ export function useRecordFilter(
     onAdd(filter);
   }
   function changeField(name: string) {
-    const next = fields.find(({ api_name }) => api_name === name);
+    const next = fields.find(({ apiName }) => apiName === name);
     if (!next) return;
     setField(next);
     changeOperator("eq");
@@ -54,6 +55,12 @@ export function useRecordFilter(
     setError("");
   }
 
+  function completeUrlInput() {
+    if (field.type !== "url" || operator !== "eq") return;
+    const completed = completeHttpUrl(value);
+    if (completed !== value) changeValue(completed);
+  }
+
   return {
     field,
     operator,
@@ -65,5 +72,6 @@ export function useRecordFilter(
     changeField,
     changeOperator,
     changeValue,
+    completeUrlInput,
   };
 }

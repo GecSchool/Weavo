@@ -1,8 +1,8 @@
+import { completeHttpUrl } from "@/shared/model/completeHttpUrl";
 import type {
   FilterOperator,
   RecordField,
   RecordsFilter,
-  RecordValue,
 } from "../types/records";
 
 const fieldOperators: Record<RecordField["type"], FilterOperator[]> = {
@@ -25,24 +25,24 @@ export const operatorLabels: Record<FilterOperator, string> = {
 };
 
 export const recordIdField: RecordField = {
-  field_id: "record_id",
-  api_name: "record_id",
-  display_name: "Record ID",
+  fieldId: "record_id",
+  apiName: "record_id",
+  displayName: "Record ID",
   type: "number",
 };
 
 const systemFields: RecordField[] = [
   recordIdField,
   {
-    field_id: "collected_at",
-    api_name: "collected_at",
-    display_name: "Collected at",
+    fieldId: "collected_at",
+    apiName: "collected_at",
+    displayName: "Collected at",
     type: "datetime",
   },
   {
-    field_id: "source_id",
-    api_name: "source_id",
-    display_name: "Source ID",
+    fieldId: "source_id",
+    apiName: "source_id",
+    displayName: "Source ID",
     type: "string",
   },
 ];
@@ -57,7 +57,7 @@ export function recordControlsFields(fields: RecordField[]) {
 }
 
 export function operatorsForField(field: RecordField): FilterOperator[] {
-  return field.api_name === "source_id" ? ["eq"] : fieldOperators[field.type];
+  return field.apiName === "source_id" ? ["eq"] : fieldOperators[field.type];
 }
 
 export function sourceIdFilter(value: string): RecordsFilter | undefined {
@@ -80,7 +80,7 @@ export function filterValue(
   value: string,
 ): string | undefined {
   if (!operatorsForField(field).includes(operator)) return;
-  if (field.api_name === "source_id") return sourceIdFilter(value)?.value;
+  if (field.apiName === "source_id") return sourceIdFilter(value)?.value;
   if (operator === "is_null" || field.type === "boolean")
     return /^(true|false)$/.test(value) ? value : undefined;
   if (field.type === "string") return value;
@@ -102,8 +102,9 @@ export function filterValue(
     return date.toISOString();
   }
   try {
-    const url = new URL(value);
-    if (url.protocol === "http:" || url.protocol === "https:") return value;
+    const completed = completeHttpUrl(value);
+    const url = new URL(completed);
+    if (url.protocol === "http:" || url.protocol === "https:") return completed;
   } catch {
     return;
   }
@@ -118,10 +119,11 @@ export function duplicateFilter(
   );
 }
 
-export function displayRecordValue(value: RecordValue | undefined) {
-  if (value === undefined) return "—";
-  if (value === "") return '""';
-  return String(value);
+export function recordFieldOptions(fields: RecordField[]) {
+  return fields.map(({ apiName, displayName }) => ({
+    value: apiName,
+    label: displayName,
+  }));
 }
 
 export function selectedRecordFields(

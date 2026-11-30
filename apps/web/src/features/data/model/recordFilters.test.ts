@@ -1,6 +1,6 @@
+import { formatScalarValue } from "@/shared/model/formatScalarValue";
 import { describe, expect, it } from "vitest";
 import {
-  displayRecordValue,
   filterValue,
   operatorsForField,
   recordControlsFields,
@@ -9,14 +9,14 @@ import {
 import type { RecordField } from "../types/records";
 
 function field(type: RecordField["type"]): RecordField {
-  return { api_name: "value", field_id: "field", display_name: "Value", type };
+  return { apiName: "value", fieldId: "field", displayName: "Value", type };
 }
 
 describe("record field filters", () => {
   it("exposes source equality and normalizes only valid shared UUID values", () => {
     const sourceId = "1c226765-48b1-4518-ad16-057e8998eb84";
     const source = recordControlsFields([]).find(
-      ({ api_name }) => api_name === "source_id",
+      ({ apiName }) => apiName === "source_id",
     );
     expect(source).toBeDefined();
     if (!source) return;
@@ -38,8 +38,8 @@ describe("record field filters", () => {
     expect(filterValue(field("string"), "is_null", "true")).toBe("true");
     expect(filterValue(field("number"), "contains", "5")).toBeUndefined();
     expect(filterValue(field("boolean"), "eq", "0")).toBeUndefined();
-    expect(displayRecordValue(null)).toBe("null");
-    expect(displayRecordValue("")).toBe('""');
+    expect(formatScalarValue(null)).toBe("null");
+    expect(formatScalarValue("")).toBe('""');
   });
 
   it("rejects invalid dates and normalizes a date-time with its supplied offset", () => {
