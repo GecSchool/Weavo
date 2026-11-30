@@ -2,7 +2,7 @@ import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 
 export type RecordField = Pick<
   ActiveSchema["fields"][number],
-  "field_id" | "api_name" | "display_name" | "type" | "display_order"
+  "fieldId" | "apiName" | "displayName" | "type" | "displayOrder"
 >;
 export type FilterOperator =
   "eq" | "contains" | "gt" | "gte" | "lt" | "lte" | "is_null";
@@ -40,6 +40,3 @@ export type RecordService = {
   ) => Promise<RecordsPage>;
   get: (recordId: number, signal?: AbortSignal) => Promise<ProjectRecord>;
 };
-export function recordsPath(projectId: string, version: number) {
-  return `/api/projects/${encodeURIComponent(projectId)}/v${version}/records`;
-}

@@ -1,4 +1,7 @@
-import { recordsPath, type RecordService } from "../types/records";
+import { isResponseObject } from "@/shared/services/responseReaders";
+import type { RecordService } from "../types/records";
+import { recordsPath } from "./recordsPath";
+import { readVersionedRecords } from "./recordsResponse";
 import type { AxiosInstance } from "axios";
 import { ApiError } from "@/shared/types/ApiError";
 import type {
@@ -18,8 +21,7 @@ function invalid() {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  if (value && typeof value === "object" && !Array.isArray(value))
-    return value as Record<string, unknown>;
+  if (isResponseObject(value)) return value;
   throw invalid();
 }
 
@@ -88,13 +90,10 @@ export function createRecordService(
         params: criteriaParams(criteria),
         signal,
       });
-      const body = object(data);
-      const meta = object(body.meta);
+      const { records, meta } = readVersionedRecords(data, version, invalid);
       if (
-        !Array.isArray(body.data) ||
-        meta.schema_version !== version ||
         typeof meta.has_more !== "boolean" ||
-        meta.returned_count !== body.data.length ||
+        meta.returned_count !== records.length ||
         !Object.hasOwn(meta, "next_cursor")
       )
         throw invalid();
@@ -102,7 +101,7 @@ export function createRecordService(
       if (meta.has_more && (!nextCursor || nextCursor === criteria.cursor))
         throw invalid();
       return {
-        records: body.data.map(parseRecord),
+        records: records.map(parseRecord),
         revision: integer(meta.dataset_revision),
         nextCursor: meta.has_more ? nextCursor : null,
       };

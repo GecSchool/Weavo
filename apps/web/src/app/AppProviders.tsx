@@ -1,6 +1,8 @@
 "use client";
 
 import { loadPublishedSamples } from "@/features/data/services/publishedSamples";
+import { createRecordService } from "@/features/data/services/recordService";
+import type { DataServices } from "@/features/data/types/dataServices";
 import { createCollectionService } from "@/features/projects/services/collectionService";
 import { createAnalysisService } from "@/features/analysis/services/analysisService";
 import type { AnalysisServices } from "@/features/analysis/types/analysis";
@@ -33,6 +35,10 @@ function AppServices({ children }: { children: ReactNode }) {
     );
     return {
       services: {
+        data: {
+          records: (projectId, version) =>
+            createRecordService(client, projectId, version),
+        } satisfies DataServices,
         collection: createCollectionService(client),
         analysis: {
           draft: (projectId, analysisId) =>
