@@ -1,3 +1,5 @@
+import { analysisKeys } from "../model/analysisQueries";
+import { createQueryClient } from "@/shared/model/createQueryClient";
 import { loadPublishedSamples } from "@/features/data/services/publishedSamples";
 import { createProjectService } from "@/features/projects/services/projectService";
 import { createAnalysisService } from "@/features/analysis/services/analysisService";
@@ -21,9 +23,7 @@ import {
 } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AnalysisSnapshot } from "../types/analysis";
-import { analysisKeys } from "../model/analysisQueries";
 import { QueryProvider } from "@/shared/providers/QueryProvider";
-import { createQueryClient } from "@/shared/model/createQueryClient";
 import { createApiClient } from "@/shared/services/apiClients";
 import { AnalysisReview } from "./AnalysisReview";
 import type { AnalysisReviewProps } from "../model/useAnalysisReviewFlow";
@@ -44,10 +44,6 @@ function AnalysisReviewFixture(props: AnalysisReviewProps) {
 }
 
 const { adapter } = vi.hoisted(() => ({ adapter: vi.fn() }));
-vi.mock("@/features/projects/components/ProjectSwitcher", () => ({
-  ProjectSwitcher: () => null,
-}));
-
 vi.mock("@/features/projects/model/projectServices", () => ({
   useProjectService: () => createProjectService(createApiClient({ adapter })),
 }));
@@ -179,85 +175,6 @@ describe("analysis review", () => {
 
   beforeEach(() => window.sessionStorage.clear());
 
-  it("posts an initial review source with the current revision and refreshes the list", async () => {
-    const submit = vi.fn();
-    let added = false;
-    const newUrl = "https://example.test/funding";
-    const extra = { ...source, project_source_id: "funding", list_url: newUrl };
-    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
-      const path = config.url ?? "";
-      if (config.method === "post" && path.endsWith("/sources")) {
-        submit(JSON.parse(String(config.data)));
-        added = true;
-        return response(config, 201, {
-          analysis_id: "draft",
-          project_source_id: "funding",
-          candidate_revision: 2,
-          job_id: "funding-retry",
-        });
-      }
-      if (path.endsWith("/jobs/funding-retry"))
-        return response(config, 200, {
-          job_id: "funding-retry",
-          status: "SUCCEEDED",
-        });
-      if (path.endsWith("/schema"))
-        throw new AxiosError(
-          "Schema unavailable",
-          undefined,
-          config,
-          undefined,
-          await response(config, 404, { code: "SCHEMA_NOT_FOUND" }),
-        );
-      if (path.endsWith("/analyses/draft")) {
-        const draft = successfulDraft(added ? 2 : 1);
-        if (added) {
-          draft.sources.push({
-            ...draft.sources[0],
-            project_source_id: "funding",
-          });
-          draft.candidate.source_rules.push({
-            ...draftRule,
-            project_source_id: "funding",
-            navigation: { ...draftRule.navigation, list_url: newUrl },
-          });
-        }
-        return response(config, 200, { ...draft, mode: "initial" });
-      }
-      return response(config, 200, {
-        project_id: "project",
-        name: "Notices",
-        purpose: "Collect notices",
-        status: "AWAITING_APPROVAL",
-        email_enabled: false,
-        current_analysis_id: "draft",
-        current_job_id: null,
-        sources: added ? [source, extra] : [source],
-      });
-    });
-
-    render(
-      <QueryProvider>
-        <AnalysisReviewFixture projectId="project" analysisId="draft" />
-      </QueryProvider>,
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "+ Add source" }),
-    );
-    const field = screen.getByRole("textbox", { name: "Public list page URL" });
-    await waitFor(() => expect(field).toHaveFocus());
-    fireEvent.change(field, { target: { value: "example.test/funding" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
-    await waitFor(() =>
-      expect(submit).toHaveBeenCalledExactlyOnceWith({
-        analysis_id: "draft",
-        expected_revision: 1,
-        list_url: newUrl,
-      }),
-    );
-    expect(await screen.findByRole("link", { name: newUrl })).toBeVisible();
-  });
-
   it("confirms unsaved changes before dismissing the common field drawer", async () => {
     adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
       if (config.url?.endsWith("/analyses/draft")) {
@@ -385,6 +302,249 @@ describe("analysis review", () => {
     expect(
       screen.getByRole("dialog", { name: "Add common field" }),
     ).toHaveAttribute("data-placement", "drawer");
+  });
+
+  it("posts an initial review source with the current revision and refreshes the list", async () => {
+    const submit = vi.fn();
+    let added = false;
+    const newUrl = "https://example.test/funding";
+    const extra = { ...source, project_source_id: "funding", list_url: newUrl };
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      const path = config.url ?? "";
+      if (config.method === "post" && path.endsWith("/sources")) {
+        submit(JSON.parse(String(config.data)));
+        added = true;
+        return response(config, 201, {
+          analysis_id: "draft",
+          project_source_id: "funding",
+          candidate_revision: 2,
+          job_id: "funding-retry",
+        });
+      }
+      if (path.endsWith("/jobs/funding-retry"))
+        return response(config, 200, {
+          job_id: "funding-retry",
+          status: "SUCCEEDED",
+        });
+      if (path.endsWith("/schema"))
+        throw new AxiosError(
+          "Schema unavailable",
+          undefined,
+          config,
+          undefined,
+          await response(config, 404, { code: "SCHEMA_NOT_FOUND" }),
+        );
+      if (path.endsWith("/analyses/draft")) {
+        const draft = successfulDraft(added ? 2 : 1);
+        if (added) {
+          draft.sources.push({
+            ...draft.sources[0],
+            project_source_id: "funding",
+          });
+          draft.candidate.source_rules.push({
+            ...draftRule,
+            project_source_id: "funding",
+            navigation: { ...draftRule.navigation, list_url: newUrl },
+          });
+        }
+        return response(config, 200, { ...draft, mode: "initial" });
+      }
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: added ? [source, extra] : [source],
+      });
+    });
+
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Add source" }),
+    );
+    const field = screen.getByRole("textbox", { name: "Public list page URL" });
+    await waitFor(() => expect(field).toHaveFocus());
+    fireEvent.change(field, { target: { value: "example.test/funding" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledExactlyOnceWith({
+        analysis_id: "draft",
+        expected_revision: 1,
+        list_url: newUrl,
+      }),
+    );
+    expect(await screen.findByRole("link", { name: newUrl })).toBeVisible();
+  });
+
+  it("adds a source from Collection rules using the Sources inline form and current revision", async () => {
+    const submitted = vi.fn();
+    const newUrl = "https://example.test/new-source";
+    const newSource = {
+      ...source,
+      project_source_id: "new-source",
+      list_url: newUrl,
+    };
+    let added = false;
+    let ruleReady = false;
+    const analysisFinished = Promise.withResolvers<void>();
+    const draft = successfulDraft(1);
+    const fields = [{ ...initialField, display_name: "Edited title" }];
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.method === "post" && config.url?.endsWith("/sources")) {
+        submitted(JSON.parse(String(config.data)));
+        added = true;
+        return response(config, 201, {
+          analysis_id: "draft",
+          project_source_id: "new-source",
+          candidate_revision: 2,
+          job_id: "new-source-job",
+        });
+      }
+      if (config.url?.includes("/jobs/")) {
+        await analysisFinished.promise;
+        ruleReady = true;
+        return response(config, 200, {
+          job_id: "new-source-job",
+          status: "SUCCEEDED",
+        });
+      }
+      if (config.url?.endsWith("/analyses/draft")) {
+        const processed = {
+          ...draft.sources[0],
+          validation_revision: added ? 2 : 1,
+        };
+        return response(config, 200, {
+          ...draft,
+          candidate_revision: added ? 2 : 1,
+          candidate: {
+            ...draft.candidate,
+            fields,
+            source_rules: ruleReady
+              ? [
+                  ...draft.candidate.source_rules,
+                  {
+                    ...draftRule,
+                    project_source_id: "new-source",
+                    navigation: { ...draftRule.navigation, list_url: newUrl },
+                  },
+                ]
+              : draft.candidate.source_rules,
+          },
+          sources: added
+            ? [processed, { ...processed, project_source_id: "new-source" }]
+            : [processed],
+        });
+      }
+      if (config.url?.endsWith("/schema")) {
+        throw new AxiosError(
+          "Schema unavailable",
+          undefined,
+          config,
+          undefined,
+          await response(config, 404, { code: "SCHEMA_NOT_FOUND" }),
+        );
+      }
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: added ? [source, newSource] : [source],
+      });
+    });
+
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+    const add = await screen.findByRole("button", { name: "+ Add source" });
+    await waitFor(() => expect(add).toBeEnabled());
+    const collectionRules = await screen.findByRole("button", {
+      name: "3 Collection rules",
+    });
+    const steps = within(
+      screen.getByRole("navigation", { name: "Review steps" }),
+    );
+    expect(collectionRules).toBeDisabled();
+    fireEvent.click(collectionRules);
+    expect(steps.getByRole("button", { current: "step" })).toHaveAccessibleName(
+      "1 Sources",
+    );
+    await advanceToReviewStep(3);
+    expect(steps.getByRole("button", { current: "step" })).toHaveAccessibleName(
+      "3 Collection rules",
+    );
+    const sourcesStep = steps.getByRole("button", { name: "1 Sources" });
+    expect(sourcesStep).toBeEnabled();
+    expect(screen.getByRole("button", { name: "+ Add source" })).toBeEnabled();
+    fireEvent.click(sourcesStep);
+    expect(steps.getByRole("button", { current: "step" })).toHaveAccessibleName(
+      "1 Sources",
+    );
+    expect(collectionRules).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Add source" }),
+    ).not.toBeInTheDocument();
+    let url = screen.getByLabelText("Public list page URL");
+    fireEvent.change(url, {
+      target: { value: "https://example.test/discarded" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cancel adding source" }),
+    );
+    expect(
+      screen.queryByRole("textbox", { name: "Public list page URL" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Add source" })).toHaveFocus();
+    expect(submitted).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
+    url = screen.getByLabelText("Public list page URL");
+    expect(url).toHaveValue("");
+    expect(url).toHaveFocus();
+    const submit = screen.getByRole("button", { name: "Add to draft" });
+    expect(submit).toBeDisabled();
+    fireEvent.change(url, { target: { value: source.list_url } });
+    fireEvent.click(submit);
+    expect(
+      screen.getByText("This URL is already in the project."),
+    ).toBeVisible();
+    expect(submitted).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cancel adding source" }),
+    );
+    await advanceToReviewStep(3);
+    fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
+    url = screen.getByLabelText("Public list page URL");
+    fireEvent.change(url, { target: { value: "example.test/new-source" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    await waitFor(() => expect(url).toHaveValue(""));
+    expect(submitted).toHaveBeenCalledExactlyOnceWith({
+      analysis_id: "draft",
+      expected_revision: 1,
+      list_url: newUrl,
+    });
+    expect(await screen.findByText("Analyzing new source…")).toBeVisible();
+    const rowButton = `Edit list navigation for ${newUrl}`;
+    expect(
+      screen.queryByRole("button", { name: rowButton }),
+    ).not.toBeInTheDocument();
+    analysisFinished.resolve();
+    expect(
+      await screen.findByRole("button", { name: rowButton }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Edited title" })).toBeVisible();
   });
 
   it("shows the running analysis and goes straight to Sources when the poll returns a draft", async () => {
@@ -688,6 +848,90 @@ describe("analysis review", () => {
         ],
       }),
     );
+  });
+
+  it("keeps unsaved field and source edits until the user confirms discarding them", async () => {
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url?.endsWith("/schema"))
+        return response(config, 200, {
+          schema_version: 1,
+          fields: [initialField],
+        });
+      if (config.url?.endsWith("/analyses/draft"))
+        return response(config, 200, successfulDraft(1));
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: [source],
+      });
+    });
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Add source" }),
+    );
+    const url = await screen.findByLabelText("Public list page URL");
+    const next = screen.getByRole("button", { name: "Next · Common fields" });
+    const nextUrl = "https://example.test/notices";
+    fireEvent.change(url, { target: { value: nextUrl } });
+    const leave = vi.spyOn(window, "confirm");
+    try {
+      leave.mockReturnValueOnce(false).mockReturnValueOnce(true);
+      fireEvent.click(next);
+      expect(url).toHaveValue(nextUrl);
+      fireEvent.click(next);
+      expect(
+        screen.queryByLabelText("Public list page URL"),
+      ).not.toBeInTheDocument();
+    } finally {
+      leave.mockRestore();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "1 Sources" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add source" }));
+    expect(screen.getByLabelText("Public list page URL")).toHaveValue("");
+
+    await advanceToReviewStep(2);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Title" }));
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit common field",
+    });
+    const name = within(editor).getByLabelText("Display name");
+    fireEvent.change(name, { target: { value: "Notice title" } });
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+    const discard = await screen.findByRole("alertdialog", {
+      name: "Discard unsaved edits?",
+    });
+    fireEvent.click(
+      within(discard).getByRole("button", { name: "Keep editing" }),
+    );
+    expect(name).toHaveValue("Notice title");
+
+    fireEvent(editor, new Event("cancel", { bubbles: true, cancelable: true }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Discard edits",
+      }),
+    );
+    expect(editor).not.toBeInTheDocument();
+    const cleanUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+    expect(
+      adapter.mock.calls.every(([request]) => request.method === "get"),
+    ).toBe(true);
   });
 
   it("shows the selected rule and its server sample while editing a connector", async () => {
@@ -1356,7 +1600,12 @@ describe("analysis review", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel draft" })).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Title" }));
+    const editTitle = within(fieldsTable).getByRole("button", {
+      name: "Edit Title",
+    });
+    fireEvent.click(editTitle);
+    expect(editTitle).toHaveAttribute("aria-current", "true");
+    expect(editTitle.closest("tr")).toHaveClass("bg-secondary");
     const dialog = await screen.findByRole("dialog", {
       name: "Edit common field",
     });
@@ -1495,6 +1744,441 @@ describe("analysis review", () => {
       screen.queryByRole("button", { name: "Retry source" }),
     ).not.toBeInTheDocument();
   });
+  it("rebases source attachment explicitly and leaves removal as an unapproved draft", async () => {
+    let revision = 1;
+    let attached = false;
+    let removed = false;
+    const attachments: unknown[] = [];
+    const removals: unknown[] = [];
+    const newUrl = "https://example.test/other?type=open";
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url?.endsWith("/schema"))
+        return response(config, 200, {
+          schema_version: 1,
+          fields: [initialField],
+        });
+      if (config.url?.endsWith("/sources") && config.method === "post") {
+        attachments.push(JSON.parse(String(config.data)));
+        if (attachments.length === 1) {
+          revision = 2;
+          throw new AxiosError(
+            "Conflict",
+            "ERR_BAD_REQUEST",
+            config,
+            null,
+            response(config, 409, {
+              error: {
+                code: "REVISION_CONFLICT",
+                details: { current_revision: 2 },
+                message: "Changed",
+                retryable: false,
+              },
+            }),
+          );
+        }
+        attached = true;
+        revision = 3;
+        return response(config, 201, {
+          analysis_id: "draft",
+          project_source_id: "new-source",
+          candidate_revision: revision,
+          job_id: "attach-job",
+        });
+      }
+      if (config.url?.endsWith("/attach-job")) {
+        expect(config.params).toEqual({ project_id: "project" });
+        return response(config, 200, {
+          job_id: "attach-job",
+          status: "SUCCEEDED",
+        });
+      }
+      if (
+        config.url?.endsWith("/sources/source") &&
+        config.method === "delete"
+      ) {
+        removals.push(config.params);
+        removed = true;
+        revision = 4;
+        return response(config, 200, {
+          analysis_id: "draft",
+          candidate_revision: revision,
+        });
+      }
+      if (config.url?.endsWith("/analyses/draft")) {
+        const makeResult = (id: string) => ({
+          project_source_id: id,
+          status: "SUCCEEDED",
+          validation_revision: revision,
+          sample_revision: revision,
+          samples: [],
+          error: null,
+        });
+        return response(config, 200, {
+          analysis_id: "draft",
+          status: "READY",
+          candidate_revision: revision,
+          validation_status: "PASSED",
+          candidate: {
+            fields: [initialField],
+            source_rules: attached
+              ? [draftRule, { ...draftRule, project_source_id: "new-source" }]
+              : [draftRule],
+            excluded_project_source_ids: removed ? ["source"] : [],
+          },
+          sources: attached
+            ? [makeResult("source"), makeResult("new-source")]
+            : [makeResult("source")],
+        });
+      }
+      expect(config.url).toBe("/control/v1/projects/project");
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: attached
+          ? [
+              source,
+              { ...source, project_source_id: "new-source", list_url: newUrl },
+            ]
+          : [source],
+      });
+    });
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture
+          projectId="project"
+          analysisId="draft"
+          selectedSource="source"
+        />
+      </QueryProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Add source" }),
+    );
+    const input = await screen.findByLabelText("Public list page URL");
+    fireEvent.change(input, {
+      target: { value: newUrl.slice("https://".length) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    expect(
+      await screen.findByText(
+        /Review the latest revision and submit the source change/,
+      ),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Add to draft" }),
+      ).toBeEnabled(),
+    );
+    expect(input).toHaveValue(newUrl);
+    expect(attachments).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(attachments).toEqual([
+      { analysis_id: "draft", expected_revision: 1, list_url: newUrl },
+      { analysis_id: "draft", expected_revision: 2, list_url: newUrl },
+    ]);
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "Review removal" })[0],
+      ).toBeEnabled(),
+    );
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Review removal" })[0],
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(removals).toHaveLength(0);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove in draft" }),
+    );
+    await screen.findByText(/Source removal added to the draft/);
+    expect(removals).toEqual([{ analysis_id: "draft", expected_revision: 3 }]);
+    await advanceToReviewStep(5);
+    expect(
+      screen.getByRole("region", { name: "Source removal impact" }),
+    ).toHaveTextContent("Affected records: unavailable");
+    expect(
+      screen.getByRole("button", { name: "Approve change" }),
+    ).toBeDisabled();
+  });
+  it.each([true, false])(
+    "retries the current preview and approves removal of the last source (published: %s)",
+    async (published) => {
+      let impact = "unavailable";
+      const approve = vi.fn();
+      adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+        if (config.url?.endsWith("/schema")) {
+          if (published)
+            return response(config, 200, {
+              schema_version: 1,
+              fields: [initialField],
+            });
+          throw new AxiosError(
+            "Not published",
+            undefined,
+            config,
+            undefined,
+            response(config, 404, {}),
+          );
+        }
+        if (config.url?.endsWith("/analyses/draft")) {
+          const draft = successfulDraft(2);
+          return response(config, 200, {
+            ...draft,
+            candidate: {
+              ...draft.candidate,
+              source_rules: [],
+              excluded_project_source_ids: ["source"],
+            },
+            sources: [],
+            source_removal_preview: {
+              revision: impact === "stale" ? 1 : 2,
+              removal_only: true,
+              sources: [
+                {
+                  project_source_id: "source",
+                  status: impact === "unavailable" ? "UNAVAILABLE" : "READY",
+                  record_count: impact === "unavailable" ? null : 0,
+                },
+              ],
+            },
+          });
+        }
+        if (config.url?.endsWith("/approve")) {
+          approve(JSON.parse(String(config.data)));
+          return response(config, 202, { job_id: "remove-last-source" });
+        }
+        expect(config.url).toBe("/control/v1/projects/project");
+        return response(config, 200, {
+          project_id: "project",
+          name: "Notices",
+          purpose: "Collect notices",
+          status: "AWAITING_APPROVAL",
+          email_enabled: false,
+          current_analysis_id: "draft",
+          current_job_id: null,
+          sources: [source],
+        });
+      });
+      render(
+        <QueryProvider>
+          <AnalysisReviewFixture projectId="project" analysisId="draft" />
+        </QueryProvider>,
+      );
+      await screen.findByRole("heading", {
+        name: "Edit collection settings",
+      });
+      await advanceToReviewStep(5);
+      expect(
+        screen.getByRole("button", { name: "Approve change" }),
+      ).toBeDisabled();
+
+      impact = "stale";
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry impact check" }),
+      );
+      await screen.findByText("Affected records: unavailable");
+      expect(approve).not.toHaveBeenCalled();
+
+      impact = "ready";
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry impact check" }),
+      );
+      await screen.findByText("Affected records: 0");
+      const approveButton = screen.getByRole("button", {
+        name: "Approve change",
+      });
+      expect(approveButton).toBeEnabled();
+      fireEvent.click(approveButton);
+      const dialog = screen.getByRole("alertdialog", {
+        name: "Approve this draft?",
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+      await screen.findByRole("heading", { name: "Approval received" });
+      expect(approve).toHaveBeenCalledExactlyOnceWith({
+        candidate_revision: 2,
+      });
+    },
+  );
+
+  it("lets the reviewer exclude a confirmed draft-only addition and approve after reopening", async () => {
+    const newUrl = "https://example.test/new";
+    let revision = 1;
+    const approve = vi.fn();
+    const patch = vi.fn();
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      const { url, method } = config;
+      if (url?.endsWith("/sources") && method === "post") {
+        revision = 2;
+        return response(config, 201, {
+          analysis_id: "draft",
+          project_source_id: "failed-source",
+          candidate_revision: 2,
+          job_id: "addition-job",
+        });
+      }
+      if (url?.endsWith("/addition-job")) {
+        return response(config, 200, {
+          job_id: "addition-job",
+          status: "FAILED",
+        });
+      }
+      if (url?.endsWith("/candidate") && method === "patch") {
+        patch(JSON.parse(String(config.data)));
+        revision = 3;
+        return response(config, 200, {
+          analysis_id: "draft",
+          candidate_revision: 3,
+          validation_status: "PASSED",
+        });
+      }
+      if (url?.endsWith("/approve")) {
+        approve(JSON.parse(String(config.data)));
+        return response(config, 202, { job_id: "approved-change" });
+      }
+      if (url?.endsWith("/schema")) {
+        return response(config, 200, {
+          schema_version: 1,
+          fields: [initialField],
+        });
+      }
+      if (url?.endsWith("/analyses/draft")) {
+        const draft = successfulDraft(revision);
+        return response(config, 200, {
+          ...draft,
+          sources: revision === 1 ? draft.sources.slice(0, 1) : draft.sources,
+          candidate: {
+            ...draft.candidate,
+            excluded_project_source_ids:
+              revision === 3 ? ["failed-source"] : [],
+          },
+        });
+      }
+      expect(url).toBe("/control/v1/projects/project");
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: [
+          source,
+          ...(revision > 1
+            ? [
+                {
+                  ...source,
+                  project_source_id: "failed-source",
+                  list_url: newUrl,
+                  status: "FAILED",
+                },
+              ]
+            : []),
+        ],
+      });
+    });
+    function openReview() {
+      return render(
+        <QueryProvider>
+          <AnalysisReviewFixture projectId="project" analysisId="draft" />
+        </QueryProvider>,
+      );
+    }
+
+    const initial = openReview();
+    const details = await screen.findByRole("button", {
+      name: "View details for https://example.test/list",
+    });
+    fireEvent.click(details);
+    const detailDrawer = screen.getByRole("dialog", { name: "Source details" });
+    expect(within(detailDrawer).getByText("Complete")).toBeVisible();
+    fireEvent.click(
+      within(detailDrawer).getByRole("button", { name: "Close" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Add source" }),
+    );
+    fireEvent.change(await screen.findByLabelText("Public list page URL"), {
+      target: { value: newUrl },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    const exclude = await screen.findByRole("button", {
+      name: "Exclude source",
+    });
+    await waitFor(() => expect(exclude).toBeEnabled());
+    fireEvent.click(exclude);
+    await screen.findByText("Draft saved.");
+    expect(patch).toHaveBeenCalledExactlyOnceWith({
+      expected_revision: 2,
+      excluded_project_source_ids: ["failed-source"],
+    });
+    initial.unmount();
+
+    openReview();
+    await advanceToReviewStep(5);
+    const approveButton = screen.getByRole("button", {
+      name: "Approve change",
+    });
+    await waitFor(() => expect(approveButton).toBeEnabled());
+    expect(
+      screen.queryByRole("region", { name: "Source removal impact" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(approveButton);
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Approve",
+      }),
+    );
+    await screen.findByRole("heading", { name: "Approval received" });
+    expect(approve).toHaveBeenCalledExactlyOnceWith({ candidate_revision: 3 });
+  });
+
+  it("opens all operating draft steps before the first API publication without allowing an unvalidated approval", async () => {
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url?.endsWith("/schema"))
+        return response(config, 200, { schema_version: null, fields: [] });
+      if (config.url?.endsWith("/analyses/draft"))
+        return response(config, 200, {
+          ...successfulDraft(1),
+          mode: "source_attachment",
+          validation_status: "PENDING",
+        });
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: [source],
+      });
+    });
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Edit collection settings" }),
+    ).toBeVisible();
+    const nav = within(
+      screen.getByRole("navigation", { name: "Review steps" }),
+    );
+    expect(nav.getByRole("button", { name: "4 Samples" })).toBeEnabled();
+    fireEvent.click(nav.getByRole("button", { name: "5 Review & approve" }));
+    expect(
+      screen.getByRole("button", { name: "Approve change" }),
+    ).toBeDisabled();
+    fireEvent.click(nav.getByRole("button", { name: "1 Sources" }));
+    expect(screen.getByRole("button", { name: "+ Add source" })).toBeVisible();
+  });
+
   it("holds approval when an excluded source is missing from the project summary", async () => {
     const approval = vi.fn();
     adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
@@ -1532,6 +2216,14 @@ describe("analysis review", () => {
       </QueryProvider>,
     );
     await screen.findByRole("heading", { name: "Edit collection settings" });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "View details for https://example.test/list",
+      }),
+    );
+    const details = screen.getByRole("dialog", { name: "Source details" });
+    expect(within(details).getByText("Complete")).toBeVisible();
+    fireEvent.click(within(details).getByRole("button", { name: "Close" }));
     const approveStep = screen.getByRole("button", {
       name: "5 Review & approve",
     });
@@ -1804,25 +2496,9 @@ describe("analysis review", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("distinguishes same-version presentation changes from a new API schema", async () => {
+  it("retains the API version for display edits and advances when a field becomes required", async () => {
     let structureChanges = false;
-    const addedRule = {
-      ...draftRule,
-      project_source_id: "added-source",
-      navigation: {
-        ...draftRule.navigation,
-        list_url: "https://example.test/added",
-      },
-    };
     adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
-      if (config.url?.endsWith("/v1/records"))
-        return response(config, 200, {
-          data: [
-            { title: "Published title" },
-            { title: "Second published title" },
-          ],
-          meta: { schema_version: 1 },
-        });
       if (config.url?.endsWith("/schema"))
         return response(config, 200, {
           schema_version: 1,
@@ -1834,13 +2510,9 @@ describe("analysis review", () => {
           ...draft,
           candidate: {
             ...draft.candidate,
-            source_rules: structureChanges
-              ? [draftRule, addedRule]
-              : [draftRule],
             fields: [
               {
                 ...initialField,
-                api_name: structureChanges ? "notice_title" : "title",
                 display_name: "Notice title",
                 description: "Title of the notice",
                 display_order: 1,
@@ -1848,39 +2520,6 @@ describe("analysis review", () => {
               },
             ],
           },
-          sources: [
-            ...draft.sources.map((item) => ({
-              ...item,
-              samples: [
-                {
-                  sample_index: 0,
-                  source_url: null,
-                  fields: [
-                    {
-                      field_id: initialField.field_id,
-                      status: "SUCCESS",
-                      value:
-                        item.project_source_id === source.project_source_id
-                          ? "Candidate title"
-                          : "Excluded title",
-                      raw_values: [],
-                      match_count: 1,
-                      error: null,
-                      failure_expires_at: null,
-                    },
-                  ],
-                },
-              ],
-            })),
-            ...(structureChanges
-              ? [
-                  {
-                    ...draft.sources[0],
-                    project_source_id: addedRule.project_source_id,
-                  },
-                ]
-              : []),
-          ],
         });
       }
       return response(config, 200, {
@@ -1905,10 +2544,6 @@ describe("analysis review", () => {
     }
     const view = await openReview();
     expect(await screen.findByText("v1 retained")).toBeVisible();
-    const sources = screen.getByRole("row", {
-      name: "Sources 1 connected 1 included",
-    });
-    expect(sources).toBeVisible();
     expect(screen.getByText("Title · Display name")).toBeVisible();
     expect(screen.getByText("Title · Description")).toBeVisible();
     expect(screen.getByText("Title · Order")).toBeVisible();
@@ -1920,60 +2555,8 @@ describe("analysis review", () => {
     structureChanges = true;
     await openReview();
     expect(await screen.findByText("v2 after successful switch")).toBeVisible();
-    expect(
-      screen.getByRole("row", {
-        name: "Sources 1 connected 2 included · 1 added",
-      }),
-    ).toBeVisible();
-    expect(screen.getByText("notice_title · string · Required")).toBeVisible();
+    expect(screen.getByText("title · string · Required")).toBeVisible();
     expect(screen.getByText(/previous API version ends/)).toBeVisible();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Compare sample responses" }),
-    );
-    const current = await screen.findByRole("group", {
-      name: "Current response samples",
-    });
-    const draft = screen.getByRole("group", { name: "Draft response samples" });
-    expect(within(current).getByText("title", { exact: true })).toBeVisible();
-    expect(await within(current).findByText("Published title")).toBeVisible();
-    expect(
-      within(draft).getByText("notice_title", { exact: true }),
-    ).toBeVisible();
-    expect(within(draft).getByText("Candidate title")).toBeVisible();
-    expect(screen.queryByText("Excluded title")).not.toBeInTheDocument();
-    expect(screen.getByText("Automatic matching unavailable")).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Compare sample responses" }),
-    ).toHaveFocus();
-    fireEvent.click(
-      within(current).getByRole("button", {
-        name: "Next sample · Current response",
-      }),
-    );
-    expect(within(current).getByText("Second published title")).toBeVisible();
-    expect(within(draft).getByText("Candidate title")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Cancel draft" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /^Review changes$/ }));
-    expect(
-      screen.getByRole("button", { name: "Compare sample responses" }),
-    ).toHaveFocus();
-    const approve = screen.getByRole("button", { name: "Approve change" });
-    expect(approve).toBeEnabled();
-    fireEvent.click(approve);
-    const confirmation = await screen.findByRole("alertdialog", {
-      name: "Approve schema change?",
-    });
-    expect(
-      within(confirmation).getByRole("button", { name: "Approve" }),
-    ).toBeDisabled();
-    fireEvent.click(
-      within(confirmation).getByRole("checkbox", {
-        name: "I understand the data and API impact.",
-      }),
-    );
-    expect(
-      within(confirmation).getByRole("button", { name: "Approve" }),
-    ).toBeEnabled();
   });
 
   it.each([
@@ -2359,6 +2942,178 @@ describe("analysis review", () => {
       ).toBeEnabled();
     },
   );
+  it("compares live and draft sample keys when sources and the public schema change", async () => {
+    let structureChanges = false;
+    const addedRule = {
+      ...draftRule,
+      project_source_id: "added-source",
+      navigation: {
+        ...draftRule.navigation,
+        list_url: "https://example.test/added",
+      },
+    };
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url?.endsWith("/v1/records"))
+        return response(config, 200, {
+          data: [
+            { title: "Published title" },
+            { title: "Second published title" },
+          ],
+          meta: { schema_version: 1 },
+        });
+      if (config.url?.endsWith("/schema"))
+        return response(config, 200, {
+          schema_version: 1,
+          fields: [initialField],
+        });
+      if (config.url?.endsWith("/analyses/draft")) {
+        const draft = successfulDraft(1);
+        return response(config, 200, {
+          ...draft,
+          candidate: {
+            ...draft.candidate,
+            source_rules: structureChanges
+              ? [draftRule, addedRule]
+              : [draftRule],
+            fields: [
+              {
+                ...initialField,
+                api_name: structureChanges ? "notice_title" : "title",
+                display_name: "Notice title",
+                description: "Title of the notice",
+                display_order: 1,
+                nullable: !structureChanges,
+              },
+            ],
+          },
+          sources: [
+            ...draft.sources.map((item) => ({
+              ...item,
+              samples: [
+                {
+                  sample_index: 0,
+                  source_url: null,
+                  fields: [
+                    {
+                      field_id: initialField.field_id,
+                      status: "SUCCESS",
+                      value:
+                        item.project_source_id === source.project_source_id
+                          ? "Candidate title"
+                          : "Excluded title",
+                      raw_values: [],
+                      match_count: 1,
+                      error: null,
+                      failure_expires_at: null,
+                    },
+                  ],
+                },
+              ],
+            })),
+            ...(structureChanges
+              ? [
+                  {
+                    ...draft.sources[0],
+                    project_source_id: addedRule.project_source_id,
+                  },
+                ]
+              : []),
+          ],
+        });
+      }
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: [source],
+      });
+    });
+    async function openReview() {
+      const view = render(
+        <QueryProvider>
+          <AnalysisReviewFixture projectId="project" analysisId="draft" />
+        </QueryProvider>,
+      );
+      await advanceToReviewStep(5);
+      return view;
+    }
+    const view = await openReview();
+    expect(await screen.findByText("v1 retained")).toBeVisible();
+    const sources = screen.getByRole("row", {
+      name: "Sources 1 connected 1 included",
+    });
+    expect(sources).toBeVisible();
+    expect(screen.getByText("Title · Display name")).toBeVisible();
+    expect(screen.getByText("Title · Description")).toBeVisible();
+    expect(screen.getByText("Title · Order")).toBeVisible();
+    expect(
+      screen.queryByText(/previous API version ends/),
+    ).not.toBeInTheDocument();
+    view.unmount();
+
+    structureChanges = true;
+    await openReview();
+    expect(await screen.findByText("v2 after successful switch")).toBeVisible();
+    expect(
+      screen.getByRole("row", {
+        name: "Sources 1 connected 2 included · 1 added",
+      }),
+    ).toBeVisible();
+    expect(screen.getByText("notice_title · string · Required")).toBeVisible();
+    expect(screen.getByText(/previous API version ends/)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Compare sample responses" }),
+    );
+    const current = await screen.findByRole("group", {
+      name: "Current response samples",
+    });
+    const draft = screen.getByRole("group", { name: "Draft response samples" });
+    expect(within(current).getByText("title", { exact: true })).toBeVisible();
+    expect(await within(current).findByText("Published title")).toBeVisible();
+    expect(
+      within(draft).getByText("notice_title", { exact: true }),
+    ).toBeVisible();
+    expect(within(draft).getByText("Candidate title")).toBeVisible();
+    expect(screen.queryByText("Excluded title")).not.toBeInTheDocument();
+    expect(screen.getByText("Automatic matching unavailable")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Compare sample responses" }),
+    ).toHaveFocus();
+    fireEvent.click(
+      within(current).getByRole("button", {
+        name: "Next sample · Current response",
+      }),
+    );
+    expect(within(current).getByText("Second published title")).toBeVisible();
+    expect(within(draft).getByText("Candidate title")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cancel draft" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^Review changes$/ }));
+    expect(
+      screen.getByRole("button", { name: "Compare sample responses" }),
+    ).toHaveFocus();
+    const approve = screen.getByRole("button", { name: "Approve change" });
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "Approve schema change?",
+    });
+    expect(
+      within(confirmation).getByRole("button", { name: "Approve" }),
+    ).toBeDisabled();
+    fireEvent.click(
+      within(confirmation).getByRole("checkbox", {
+        name: "I understand the data and API impact.",
+      }),
+    );
+    expect(
+      within(confirmation).getByRole("button", { name: "Approve" }),
+    ).toBeEnabled();
+  });
+
   it("allows initial approval after a failed retry source has been excluded at a newer valid revision", async () => {
     let excluded = false;
     const approvals: unknown[] = [];
