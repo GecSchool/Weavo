@@ -1530,4 +1530,93 @@ describe("analysis review", () => {
       { timeout: 4000 },
     );
   });
+  it("allows initial approval after a failed retry source has been excluded at a newer valid revision", async () => {
+    let excluded = false;
+    const approvals: unknown[] = [];
+    const project = {
+      project_id: "project",
+      name: "Notices",
+      purpose: "Collect notices",
+      status: "AWAITING_APPROVAL",
+      email_enabled: false,
+      current_analysis_id: "draft",
+      current_job_id: null,
+      sources: [source],
+    };
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      const path = config.url ?? "";
+      if (
+        path.endsWith("/schema") ||
+        path.endsWith("/jobs/missing-after-exclusion")
+      ) {
+        throw new AxiosError(
+          "Not found",
+          "ERR_BAD_REQUEST",
+          config,
+          null,
+          response(config, 404, {}),
+        );
+      }
+      if (path.endsWith("/sources/failed-source/retry")) {
+        return response(config, 202, { job_id: "missing-after-exclusion" });
+      }
+      if (path.endsWith("/analyses/draft/candidate")) {
+        expect(JSON.parse(config.data).excluded_project_source_ids).toEqual([
+          "failed-source",
+        ]);
+        excluded = true;
+        return response(config, 200, {
+          analysis_id: "draft",
+          candidate_revision: 2,
+          validation_status: "PASSED",
+        });
+      }
+      if (path.endsWith("/analyses/draft/approve")) {
+        approvals.push(JSON.parse(config.data));
+        return response(config, 202, { job_id: "approved-collection" });
+      }
+      if (path.endsWith("/analyses/draft")) {
+        const draft = successfulDraft(excluded ? 2 : 1);
+        draft.candidate.source_rules.push({
+          ...draftRule,
+          project_source_id: "failed-source",
+        });
+        return response(config, 200, {
+          ...draft,
+          mode: "initial",
+          candidate: {
+            ...draft.candidate,
+            excluded_project_source_ids: excluded ? ["failed-source"] : [],
+          },
+        });
+      }
+      return response(config, 200, project);
+    });
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry source" }),
+    );
+    await screen.findByText("Retry status unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Exclude source" }));
+    await screen.findByText(/Draft · Revision 2/);
+    for (let step = 1; step < 5; step++) {
+      fireEvent.click(screen.getByRole("button", { name: /^Next · / }));
+    }
+    const approve = screen.getByRole("button", {
+      name: "Approve & start collection",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    fireEvent.click(approve);
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Approve",
+      }),
+    );
+    await screen.findByRole("heading", { name: "Approval received" });
+    expect(approvals).toEqual([{ candidate_revision: 2 }]);
+  });
 });
