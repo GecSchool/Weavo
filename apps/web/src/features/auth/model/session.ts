@@ -1,7 +1,12 @@
 import { createStore } from "zustand/vanilla";
 import { isHttpStatus } from "@/shared/model/apiFailure";
 import { ApiError } from "@/shared/types/ApiError";
-import { sessionChanged } from "./sessionFailure";
+import {
+  markSessionChange,
+  readSessionVersion,
+  withSessionLock,
+} from "./sessionCoordination";
+import { sessionChanged } from "../services/sessionFailure";
 import type {
   Credentials,
   SessionService,
@@ -32,6 +37,7 @@ export function createSession(
     state: "checking",
   }));
   let tokens: SessionTokens | undefined;
+  let sessionVersion: ReturnType<typeof readSessionVersion>;
   let generation = 0;
   let refreshInFlight: Promise<void> | undefined;
   let sessionChangeInFlight: Promise<void> | undefined;
@@ -52,8 +58,21 @@ export function createSession(
 
   function ticket(): SessionTicket | undefined {
     if (tokens) {
+      if (sessionVersion !== readSessionVersion()) {
+        replaceSession(undefined, "sessionLost");
+        return;
+      }
       return { generation, accessToken: tokens.accessToken };
     }
+  }
+
+  async function readCurrentCsrf(
+    version: ReturnType<typeof readSessionVersion>,
+  ) {
+    // Without shared storage, don't use another account's cookie to renew a tab.
+    return version === undefined && tokens
+      ? tokens.csrfToken
+      : service.readCsrf();
   }
 
   function refresh() {
@@ -63,14 +82,25 @@ export function createSession(
       let refreshRequested = false;
       refreshInFlight = (async () => {
         try {
-          const csrf = tokens?.csrfToken ?? (await service.readCsrf());
-          refreshRequested = true;
-          const refreshed = await service.refresh(csrf);
-          if (requestGeneration !== generation) {
-            throw sessionChanged();
-          }
-          tokens = refreshed;
-          publish("signedIn");
+          await withSessionLock(async () => {
+            ticket();
+            if (requestGeneration !== generation) {
+              throw sessionChanged();
+            }
+            const version = readSessionVersion();
+            const csrf = await readCurrentCsrf(version);
+            refreshRequested = true;
+            const refreshed = await service.refresh(csrf);
+            if (
+              requestGeneration !== generation ||
+              version !== readSessionVersion()
+            ) {
+              throw sessionChanged();
+            }
+            sessionVersion = version;
+            tokens = refreshed;
+            publish("signedIn");
+          });
         } catch (error) {
           if (requestGeneration !== generation) {
             throw error;
@@ -103,7 +133,7 @@ export function createSession(
 
     sessionChangeInFlight = (async () => {
       await refreshInFlight?.catch(() => undefined);
-      await operation();
+      await withSessionLock(operation);
     })().finally(() => {
       sessionChangeInFlight = undefined;
     });
@@ -154,14 +184,20 @@ export function createSession(
       return current;
     },
     login(credentials: Credentials) {
-      return changeSession(async () =>
-        replaceSession(await service.login(credentials), "signedIn"),
-      );
+      return changeSession(async () => {
+        const next = await service.login(credentials);
+        sessionVersion = markSessionChange();
+        replaceSession(next, "signedIn");
+      });
     },
     logout() {
       return changeSession(async () => {
-        const csrf = tokens?.csrfToken ?? (await service.readCsrf());
+        if (tokens && !ticket()) {
+          throw sessionChanged();
+        }
+        const csrf = await readCurrentCsrf(readSessionVersion());
         await service.logout(csrf);
+        markSessionChange();
         replaceSession(undefined, "signedOut");
       });
     },

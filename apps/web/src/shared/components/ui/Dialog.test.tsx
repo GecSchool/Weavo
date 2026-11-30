@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AlertDialog, Dialog } from "./index";
@@ -98,5 +104,35 @@ describe("Dialog", () => {
     dialog.removeAttribute("open");
     fireEvent(dialog, new Event("close"));
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+  it("retains the selected drawer content until its exit motion has finished", async () => {
+    const onExitComplete = vi.fn();
+    const exit = Promise.withResolvers<void>();
+    const element = (open: boolean) => (
+      <Dialog
+        open={open}
+        placement="drawer"
+        title="Source removal"
+        description="https://example.test/source"
+        onOpenChange={vi.fn()}
+        onExitComplete={onExitComplete}
+      />
+    );
+    const view = render(element(true));
+    const dialog = screen.getByRole("dialog");
+    Object.defineProperty(dialog, "getAnimations", {
+      value: () => [{ finished: exit.promise }],
+    });
+
+    view.rerender(element(false));
+
+    expect(dialog).not.toHaveAttribute("open");
+    expect(dialog).toHaveTextContent("https://example.test/source");
+    expect(onExitComplete).not.toHaveBeenCalled();
+
+    await act(async () => {
+      exit.resolve();
+    });
+    expect(onExitComplete).toHaveBeenCalledOnce();
   });
 });

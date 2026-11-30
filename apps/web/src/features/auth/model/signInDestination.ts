@@ -1,5 +1,7 @@
+import { workspaceHomeHref } from "@/shared/model/workspaceLinks";
+
 export function signInDestination(next: string | string[] | undefined) {
-  const fallback = "/projects";
+  const fallback = workspaceHomeHref;
 
   if (
     typeof next !== "string" ||
@@ -13,7 +15,7 @@ export function signInDestination(next: string | string[] | undefined) {
     const origin = "https://weavo.invalid";
     const url = new URL(next, origin);
     const allowed =
-      url.pathname === "/projects" ||
+      url.pathname === workspaceHomeHref ||
       url.pathname.startsWith("/projects/") ||
       url.pathname === "/account/settings";
     return url.origin === origin && allowed

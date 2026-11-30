@@ -3,7 +3,10 @@ import { Skeleton } from "@/shared/components/ui/Skeleton";
 
 export default function Loading() {
   return (
-    <main className="mx-auto w-full max-w-workspace-content px-6 py-8">
+    <main
+      data-page-loading
+      className="mx-auto w-full max-w-workspace-content px-6 py-8"
+    >
       <LoadingPlaceholder label="Loading project page…">
         <div className="grid gap-4">
           <Skeleton className="h-8 w-1/3" />
