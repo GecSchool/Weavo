@@ -44,101 +44,140 @@
           "type": "string"
         },
         "pagination": {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "enum": [
-                "NONE",
-                "NEXT_LINK",
-                "URL_TEMPLATE",
-                "CLICK_NEXT",
-                "LOAD_MORE",
-                "SCROLL"
-              ]
-            },
-            "selector": {
-              "anyOf": [
-                {
-                  "type": "string"
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "SCROLL"
+                  ]
                 },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "url_attribute": {
-              "anyOf": [
-                {
-                  "type": "string"
+                "selector": {
+                  "$ref": "#/$defs/optionalPaginationText"
                 },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "wait_selector": {
-              "anyOf": [
-                {
-                  "type": "string"
+                "url_attribute": {
+                  "$ref": "#/$defs/optionalPaginationText"
                 },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "url_template": {
-              "anyOf": [
-                {
-                  "type": "string"
+                "wait_selector": {
+                  "$ref": "#/$defs/paginationWaitOrControl"
                 },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "start": {
-              "anyOf": [
-                {
-                  "type": "integer"
+                "url_template": {
+                  "$ref": "#/$defs/optionalPaginationText"
                 },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "step": {
-              "anyOf": [
-                {
-                  "type": "integer"
+                "start": {
+                  "$ref": "#/$defs/optionalPaginationNumber"
                 },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "scroll_container_selector": {
-              "anyOf": [
-                {
-                  "type": "string"
+                "step": {
+                  "$ref": "#/$defs/optionalPaginationNumber"
                 },
-                {
-                  "type": "null"
+                "scroll_container_selector": {
+                  "$ref": "#/$defs/optionalPaginationText"
                 }
-              ]
+              },
+              "required": [
+                "type",
+                "selector",
+                "url_attribute",
+                "wait_selector",
+                "url_template",
+                "start",
+                "step",
+                "scroll_container_selector"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "CLICK_NEXT",
+                    "LOAD_MORE"
+                  ]
+                },
+                "selector": {
+                  "$ref": "#/$defs/paginationWaitOrControl"
+                },
+                "url_attribute": {
+                  "$ref": "#/$defs/optionalPaginationText"
+                },
+                "wait_selector": {
+                  "$ref": "#/$defs/paginationWaitOrControl"
+                },
+                "url_template": {
+                  "$ref": "#/$defs/optionalPaginationText"
+                },
+                "start": {
+                  "$ref": "#/$defs/optionalPaginationNumber"
+                },
+                "step": {
+                  "$ref": "#/$defs/optionalPaginationNumber"
+                },
+                "scroll_container_selector": {
+                  "$ref": "#/$defs/optionalPaginationText"
+                }
+              },
+              "required": [
+                "type",
+                "selector",
+                "url_attribute",
+                "wait_selector",
+                "url_template",
+                "start",
+                "step",
+                "scroll_container_selector"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "NONE",
+                    "NEXT_LINK",
+                    "URL_TEMPLATE"
+                  ]
+                },
+                "selector": {
+                  "$ref": "#/$defs/optionalPaginationText"
+                },
+                "url_attribute": {
+                  "$ref": "#/$defs/optionalPaginationText"
+                },
+                "wait_selector": {
+                  "$ref": "#/$defs/optionalPaginationText"
+                },
+                "url_template": {
+                  "$ref": "#/$defs/optionalPaginationText"
+                },
+                "start": {
+                  "$ref": "#/$defs/optionalPaginationNumber"
+                },
+                "step": {
+                  "$ref": "#/$defs/optionalPaginationNumber"
+                },
+                "scroll_container_selector": {
+                  "$ref": "#/$defs/optionalPaginationText"
+                }
+              },
+              "required": [
+                "type",
+                "selector",
+                "url_attribute",
+                "wait_selector",
+                "url_template",
+                "start",
+                "step",
+                "scroll_container_selector"
+              ],
+              "additionalProperties": false
             }
-          },
-          "required": [
-            "type",
-            "selector",
-            "url_attribute",
-            "wait_selector",
-            "url_template",
-            "start",
-            "step",
-            "scroll_container_selector"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       "required": [
@@ -154,6 +193,9 @@
       "items": {
         "type": "object",
         "properties": {
+          "existing_field_id": {
+            "type": ["string", "null"]
+          },
           "name": {
             "type": "string"
           },
@@ -347,6 +389,7 @@
           }
         },
         "required": [
+          "existing_field_id",
           "name",
           "type",
           "nullable",
@@ -365,5 +408,31 @@
     "navigation",
     "fields"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "paginationWaitOrControl": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "optionalPaginationText": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "optionalPaginationNumber": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
 }

@@ -95,6 +95,8 @@ def main():
         "project-data.deleted": ("16.4", 1),
     }
     variants = {
+        "collection-completed-null-skips": ("7.3", 1, "collection.completed"),
+        "collection-empty-extraction-null-skips": ("16.3", 2, "job.issue.detected"),
         "scheduler-template": ("7.1", 0, "scheduler-template"),
         "analysis-failed": ("16.2", 0, "analysis.completed"),
         "ingestion-failed": ("16.2", 1, "ingestion.completed"),
@@ -140,6 +142,11 @@ def main():
             raise AssertionError(f"Original source example changed: {name}")
         validate_instance(SCHEMAS / "messages" / f"{schema_name}.schema.json", example, name)
 
+    completion = SCHEMAS / "messages/collection.completed.schema.json"
+    skipped = read(ROOT / "examples/messages/collection-completed-null-skips.json")
+    skipped["project_results"][0]["null_skipped_record_count"] = 0
+    expect_rejected(completion, skipped, "omitted-only zero null skip count")
+
     analysis = SCHEMAS / "messages/analysis.execute.schema.json"
     source_analysis = read(ROOT / "examples/messages/analysis.execute.json")
     case = copy.deepcopy(source_analysis)
@@ -180,11 +187,35 @@ def main():
     case["projects"][0]["collection_mode"] = "FULL"
     expect_rejected(collect, case, "FULL with baseline")
     case["projects"][0]["latest_records"] = []
-    case["max_duration_seconds"] = 300
-    validate_instance(collect, case, "FULL 300-second budget")
+    for reason in ("SCHEDULED", "MANUAL", "REVISION", "RECOVERY"):
+        case["execution_reason"] = reason
+        case["max_duration_seconds"] = 300
+        validate_instance(collect, case, f"{reason} FULL 300-second budget")
+        case["max_duration_seconds"] = 301
+        expect_rejected(collect, case, f"{reason} FULL exceeds 300 seconds")
+    case["execution_reason"] = "INITIAL"
+    case["max_duration_seconds"] = 600
+    validate_instance(collect, case, "INITIAL FULL 600-second budget")
+    case["max_duration_seconds"] = 601
+    expect_rejected(collect, case, "INITIAL FULL exceeds 600 seconds")
     case = copy.deepcopy(source_collect)
-    case["max_duration_seconds"] = 61
-    expect_rejected(collect, case, "INCREMENTAL exceeds 60 seconds")
+    case["max_duration_seconds"] = 300
+    validate_instance(collect, case, "SCHEDULED INCREMENTAL 300-second budget")
+    case["max_duration_seconds"] = 301
+    expect_rejected(collect, case, "SCHEDULED INCREMENTAL exceeds 300 seconds")
+    case["max_duration_seconds"] = 60
+    validate_instance(collect, case, "SCHEDULED INCREMENTAL accepts previous 60-second budget")
+    case = copy.deepcopy(source_collect)
+    case["execution_reason"] = "REVISION"
+    case["max_duration_seconds"] = 60
+    expect_rejected(collect, case, "REVISION cannot be incremental")
+    for reason in ("INITIAL", "MANUAL", "RECOVERY"):
+        case = copy.deepcopy(source_collect)
+        case["execution_reason"] = reason
+        case["max_duration_seconds"] = 60
+        validate_instance(collect, case, f"{reason} INCREMENTAL 60-second budget")
+        case["max_duration_seconds"] = 61
+        expect_rejected(collect, case, f"{reason} INCREMENTAL exceeds 60 seconds")
     case = copy.deepcopy(source_collect)
     case["projects"][0]["field_connectors"][0]["selector"] = 123
     expect_rejected(collect, case, "selector must be a string")

@@ -18,12 +18,14 @@ import com.weavo.siteaccess.rule.FieldConnector.OpenType;
 import com.weavo.siteaccess.rule.FieldConnector.Target;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /** Supplies the scopes for fixed collection and validates values using the shared extractor. */
 final class FixedCollectionFields {
@@ -59,6 +61,15 @@ final class FixedCollectionFields {
 
   List<Field> listFields() {
     return listFields;
+  }
+
+  List<FieldConnector> listConnectorsFor(List<Field> detailFields) {
+    var projects = detailFields.stream().map(Field::projectSourceId).collect(Collectors.toSet());
+    return listFields.stream()
+        .filter(field -> projects.contains(field.projectSourceId()))
+        .map(Field::connector)
+        .filter(connector -> connector.location() == FieldConnector.Location.LIST)
+        .toList();
   }
 
   boolean hasDetails(Predicate<String> participates) {
@@ -114,8 +125,11 @@ final class FixedCollectionFields {
       List<Field> fields,
       HtmlScope scope,
       WorkBudget budget,
-      Map<String, Map<String, Object>> values) {
+      Map<String, Map<String, Object>> values,
+      Set<String> nullSkipped,
+      boolean skipRequiredNulls) {
     var failures = new ArrayList<FieldFailure>();
+    var skipped = new HashSet<String>();
     for (Field field : fields) {
       var target = values.get(field.projectSourceId());
       if (target == null) {
@@ -137,6 +151,15 @@ final class FixedCollectionFields {
       var result = processor.process(extraction, parserCode, field.type(), field.nullable());
       budget.check();
       if (result.failure() != null) {
+        if (skipRequiredNulls
+            && parserCode != null
+            && extraction.status() == FieldExtractor.Status.SUCCESS
+            && result.failure().stage() == FieldValueProcessor.Stage.TYPE_CONVERSION
+            && "NULL_NOT_ALLOWED".equals(result.failure().reason())) {
+          // Continue examining this scope so the required null cannot mask a rule failure.
+          skipped.add(field.projectSourceId());
+          continue;
+        }
         var code =
             switch (result.failure().stage()) {
               case EXTRACTION -> "FIELD_EXTRACTION_FAILED";
@@ -159,6 +182,11 @@ final class FixedCollectionFields {
         continue;
       }
       target.put(connector.fieldId(), result.value());
+    }
+    for (String id : skipped) {
+      if (values.remove(id) != null) {
+        nullSkipped.add(id);
+      }
     }
     return failures;
   }

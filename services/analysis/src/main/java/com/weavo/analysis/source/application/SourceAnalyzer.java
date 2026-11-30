@@ -1,9 +1,20 @@
 package com.weavo.analysis.source.application;
 
+import static com.weavo.analysis.source.application.SourceValidation.accessFailure;
+import static com.weavo.analysis.source.application.SourceValidation.invalid;
+
 import com.weavo.analysis.source.application.SourceCandidateGenerator.DetailField;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.DetailInput;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.DetailSample;
 import com.weavo.analysis.source.application.SourceCandidateGenerator.DetailTarget;
+import com.weavo.analysis.source.application.SourceValidation.Failure;
+import com.weavo.analysis.source.application.SourceValidation.FieldObservation;
+import com.weavo.analysis.source.application.SourceValidation.InvalidCandidate;
+import com.weavo.analysis.source.application.SourceValidation.RecoveryMatch;
+import com.weavo.analysis.source.application.SourceValidation.RepairCheck;
+import com.weavo.analysis.source.application.SourceValidation.Result;
+import com.weavo.analysis.source.application.SourceValidation.Sample;
+import com.weavo.analysis.source.application.SourceValidation.Verification;
 import com.weavo.extraction.FieldExtractor;
 import com.weavo.extraction.FieldValueProcessor;
 import com.weavo.extraction.HtmlScope;
@@ -15,22 +26,33 @@ import com.weavo.siteaccess.ListNavigation;
 import com.weavo.siteaccess.SiteAccess;
 import com.weavo.siteaccess.SiteAccess.PageSnapshot;
 import com.weavo.siteaccess.SiteAccessException;
+import com.weavo.siteaccess.SiteSession;
 import com.weavo.siteaccess.WorkBudget;
 import com.weavo.siteaccess.rule.FieldConnector;
 import com.weavo.siteaccess.rule.FieldConnector.DetailNavigation;
+import com.weavo.siteaccess.rule.FieldConnector.DetailOpen;
+import com.weavo.siteaccess.rule.FieldConnector.DetailReturn;
 import com.weavo.siteaccess.rule.FieldConnector.ExtractType;
 import com.weavo.siteaccess.rule.FieldConnector.Location;
+import com.weavo.siteaccess.rule.FieldConnector.OpenType;
 import com.weavo.siteaccess.rule.FieldConnector.Parser;
+import com.weavo.siteaccess.rule.FieldConnector.ReturnType;
+import com.weavo.siteaccess.rule.FieldConnector.Target;
 import com.weavo.siteaccess.rule.Navigation;
 import com.weavo.siteaccess.rule.Navigation.AccessMethod;
 import com.weavo.siteaccess.rule.Navigation.PaginationType;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.function.Function;
 import org.jsoup.Jsoup;
 import org.jsoup.select.Selector.SelectorParseException;
 
@@ -72,11 +94,14 @@ public final class SourceAnalyzer {
                 failure == null ? new Failure("CANDIDATE", null, "NO_PROPOSAL") : failure);
           }
           var candidate = browserCandidate(previous, url);
-          return validate(browser, tab, candidate, budget, observedScreens, new Capture(), purpose);
+          return validateDiscoveredCandidate(
+              browser, tab, candidate, budget, observedScreens, purpose);
         } catch (SourceCandidateGenerator.Unavailable error) {
           return new Result(null, List.of(), new Failure("LLM_CALL", null, error.getMessage()));
         } catch (FieldValueProcessor.ParserUnavailable error) {
           return new Result(null, List.of(), new Failure("PARSER_CALL", null, error.getMessage()));
+        } catch (SourceCandidateGenerator.InvalidPagination error) {
+          failure = new Failure("LIST_NAVIGATION", null, error.getMessage());
         } catch (InvalidCandidate error) {
           failure = error.failure();
         } catch (CancellationException error) {
@@ -85,7 +110,7 @@ public final class SourceAnalyzer {
           failure = new Failure("CANDIDATE", null, "INVALID_CANDIDATE");
         } catch (SiteAccessException error) {
           if (!canCorrect(error.kind())) {
-            return failed(error);
+            return new Result(null, List.of(), accessFailure(error));
           }
           failure = new Failure("NAVIGATION", null, error.kind().name());
         }
@@ -95,20 +120,80 @@ public final class SourceAnalyzer {
         return new Result(
             null, List.of(), new Failure("TIME_LIMIT", failure.candidateKey(), failure.reason()));
       }
-      return failed(error);
+      return new Result(null, List.of(), accessFailure(error));
+    }
+  }
+
+  /** Proposes exactly one repair from the current browser and the previous failed proposal. */
+  public SourceCandidate proposeRepair(
+      SourceCandidate approved,
+      SourceCandidate previous,
+      Failure failure,
+      String purpose,
+      boolean sharedNavigation,
+      WorkBudget budget)
+      throws InterruptedException {
+    var rule = approved.navigation();
+    try (var browser = sites.open(budget).openBrowser();
+        var tab = browser.newTab()) {
+      var first = sharedNavigation ? tab.navigate(rule.listUrl()) : openList(tab, rule);
+      return generator.propose(
+          new SourceCandidateGenerator.Input(
+              rule.listUrl(),
+              purpose,
+              first.html(),
+              previous,
+              failure,
+              Map.of(),
+              sharedNavigation ? "NAVIGATION" : "CONNECTOR"),
+          budget);
     }
   }
 
   /** Replays mapped rules, records field evidence and then probes the optional HTTP list path. */
   public Verification verify(SourceCandidate configured, WorkBudget budget) {
+    return inspect(configured, budget, null, null, null).verification();
+  }
+
+  public Verification verifyNavigationRepair(
+      SourceCandidate configured, Function<Sample, RecoveryMatch> comparison, WorkBudget budget) {
+    return inspect(configured, budget, null, null, comparison).verification();
+  }
+
+  public RepairCheck verifyRepair(
+      SourceCandidate configured,
+      WorkBudget budget,
+      String purpose,
+      Set<String> repairedFields,
+      Function<Sample, RecoveryMatch> comparison) {
+    return inspect(configured, budget, purpose, Set.copyOf(repairedFields), comparison);
+  }
+
+  private RepairCheck inspect(
+      SourceCandidate configured,
+      WorkBudget budget,
+      String purpose,
+      Set<String> repairedFields,
+      Function<Sample, RecoveryMatch> comparison) {
     var candidate = browserCandidate(configured, configured.navigation().listUrl());
-    var capture = new Capture();
+    var capture = new Capture(true);
+    capture.repairFields = repairedFields;
+    capture.comparison = comparison;
     var session = sites.open(budget);
     try (var browser = session.openBrowser();
         var tab = browser.newTab()) {
-      validate(browser, tab, candidate, budget, new LinkedHashMap<>(), capture, null);
+      candidate =
+          validateWithRecapture(
+                  browser,
+                  tab,
+                  candidate,
+                  budget,
+                  new LinkedHashMap<>(),
+                  capture,
+                  purpose == null ? null : new Discovery(purpose))
+              .candidate();
       var rule = candidate.navigation();
-      if (httpEquivalent(session, candidate, capture, budget)) {
+      if (httpEquivalent(session, rule, capture, budget)) {
         rule =
             new Navigation(
                 rule.listUrl(),
@@ -117,75 +202,109 @@ public final class SourceAnalyzer {
                 rule.itemSelector(),
                 rule.pagination());
       }
-      return new Verification(rule, List.copyOf(capture.samples), null);
+      return new RepairCheck(candidate, new Verification(rule, List.copyOf(capture.samples), null));
     } catch (InvalidCandidate error) {
-      return new Verification(null, List.copyOf(capture.samples), error.failure());
+      return new RepairCheck(
+          null, new Verification(null, List.copyOf(capture.samples), error.failure()));
     } catch (FieldValueProcessor.ParserUnavailable error) {
-      return new Verification(
-          null, List.copyOf(capture.samples), new Failure("PARSER_CALL", null, error.getMessage()));
+      return new RepairCheck(
+          null,
+          new Verification(
+              null,
+              List.copyOf(capture.samples),
+              new Failure("PARSER_CALL", null, error.getMessage())));
     } catch (SiteAccessException error) {
-      var failure = failed(error).failure();
-      return new Verification(null, List.copyOf(capture.samples), failure);
+      var failure = accessFailure(error);
+      return new RepairCheck(null, new Verification(null, List.copyOf(capture.samples), failure));
     } catch (IllegalArgumentException | IllegalStateException error) {
-      return new Verification(
-          null, List.copyOf(capture.samples), new Failure("CANDIDATE", null, "INVALID_CANDIDATE"));
+      return new RepairCheck(
+          null,
+          new Verification(
+              null,
+              List.copyOf(capture.samples),
+              new Failure("CANDIDATE", null, "INVALID_CANDIDATE")));
     }
   }
 
   private boolean httpEquivalent(
-      com.weavo.siteaccess.SiteSession session,
-      SourceCandidate candidate,
-      Capture capture,
-      WorkBudget budget) {
-    var rule = candidate.navigation();
-    if (!rule.initialActions().isEmpty()
-        || !List.of(PaginationType.NONE, PaginationType.NEXT_LINK, PaginationType.URL_TEMPLATE)
-            .contains(rule.pagination().type())) {
+      SiteSession session, Navigation rule, Capture capture, WorkBudget budget) {
+    var probe = capture.httpProbe;
+    if (probe == null) {
       return false;
     }
     try {
-      var http = session.fetchHtml(rule.listUrl());
-      if (!sameList(candidate, capture.first, http, budget)) {
-        return false;
-      }
       var movement = new ListNavigation(rule.pagination());
-      String next = movement.nextUrl(HtmlScope.parse(http.html(), http.url().toString()));
-      if (capture.next == null) {
-        return next == null;
+      Map<ListFieldInput, FieldValueProcessor.Result> parsed = new HashMap<>();
+      String url = rule.listUrl();
+      int pageCount = capture.httpPages.size();
+      for (int index = 0; index < pageCount; index++) {
+        if (url == null) {
+          return false;
+        }
+        var page = session.fetchHtml(url);
+        var document = HtmlScope.parse(page.html(), page.url().toString());
+        var actual = listEvidence(page.url(), document.select(rule.itemSelector()), probe);
+        if (!sameList(capture.httpPages.get(index), actual, probe.fields(), parsed, budget)) {
+          return false;
+        }
+        if (index + 1 < pageCount || pageCount == 1) {
+          url = movement.nextUrl(document);
+        }
       }
-      return next != null && sameList(candidate, capture.next, session.fetchHtml(next), budget);
+      return pageCount > 1 || url == null;
     } catch (SiteAccessException error) {
       if (error.kind() == SiteAccessException.Kind.CANCELLED) {
         throw new CancellationException("Final verification was cancelled");
       }
+      if (error.kind() == SiteAccessException.Kind.ACCESS_BLOCKED
+          || error.kind() == SiteAccessException.Kind.ROBOTS_DENIED
+          || error.kind() == SiteAccessException.Kind.INVALID_URL) {
+        throw error;
+      }
       return false;
-    } catch (InvalidCandidate
-        | FieldValueProcessor.ParserUnavailable
-        | IllegalArgumentException failure) {
+    } catch (InvalidCandidate | IllegalArgumentException failure) {
       return false;
     }
   }
 
   private boolean sameList(
-      SourceCandidate candidate, PageSnapshot browser, PageSnapshot http, WorkBudget budget) {
-    if (!browser.url().equals(http.url())) {
+      ListEvidence expected,
+      ListEvidence actual,
+      List<SourceCandidate.Field> listFields,
+      Map<ListFieldInput, FieldValueProcessor.Result> parsed,
+      WorkBudget budget) {
+    if (!expected.url().equals(actual.url()) || expected.items().size() != actual.items().size()) {
       return false;
     }
-    String selector = candidate.navigation().itemSelector();
-    var before = HtmlScope.parse(browser.html(), browser.url().toString()).select(selector);
-    var after = HtmlScope.parse(http.html(), http.url().toString()).select(selector);
-    if (before.size() != after.size()) {
-      return false;
-    }
-    for (int i = 0; i < before.size(); i++) {
+    for (int index = 0; index < expected.items().size(); index++) {
       budget.check();
-      if (!before.get(i).markupFingerprint().equals(after.get(i).markupFingerprint())
-          || !listValues(candidate, before.get(i), new ArrayList<>())
-              .equals(listValues(candidate, after.get(i), new ArrayList<>()))) {
+      var browser = expected.items().get(index);
+      var http = actual.items().get(index);
+      if (!browser.detailLinks().equals(http.detailLinks())
+          || browser.detailLinks().stream().anyMatch(Objects::isNull)) {
         return false;
+      }
+      for (int fieldIndex = 0; fieldIndex < listFields.size(); fieldIndex++) {
+        var field = listFields.get(fieldIndex);
+        var before = probeValue(field, browser.extractions().get(fieldIndex), parsed);
+        var after = probeValue(field, http.extractions().get(fieldIndex), parsed);
+        if (before.failure() != null
+            || after.failure() != null
+            || !Objects.equals(before.value(), after.value())) {
+          return false;
+        }
       }
     }
     return true;
+  }
+
+  private FieldValueProcessor.Result probeValue(
+      SourceCandidate.Field field,
+      FieldExtractor.Result extraction,
+      Map<ListFieldInput, FieldValueProcessor.Result> parsed) {
+    // Both paths use the same deterministic parser for identical inputs during this probe.
+    return parsed.computeIfAbsent(
+        new ListFieldInput(field, extraction), key -> processField(key.field(), key.extraction()));
   }
 
   private static boolean canCorrect(SiteAccessException.Kind kind) {
@@ -193,14 +312,6 @@ public final class SourceAnalyzer {
       case INVALID_URL, BROWSER_FAILED, BROWSER_TIMEOUT, REDIRECT_LIMIT -> true;
       default -> false;
     };
-  }
-
-  private static Result failed(SiteAccessException error) {
-    if (error.kind() == SiteAccessException.Kind.CANCELLED) {
-      throw new CancellationException("Source analysis was cancelled");
-    }
-    String stage = error.kind() == SiteAccessException.Kind.WORK_LIMIT ? "TIME_LIMIT" : "ACCESS";
-    return new Result(null, List.of(), new Failure(stage, null, error.kind().name()));
   }
 
   private static SourceCandidate browserCandidate(SourceCandidate generated, String requestedUrl) {
@@ -219,6 +330,96 @@ public final class SourceAnalyzer {
         generated.fields());
   }
 
+  private Result validateDiscoveredCandidate(
+      BrowserSession browser,
+      BrowserTab tab,
+      SourceCandidate candidate,
+      WorkBudget budget,
+      Map<String, String> observedScreens,
+      String purpose) {
+    var preferred = preferNewDetailTabs(candidate);
+    var discovery = new Discovery(purpose);
+    try {
+      return validateWithRecapture(
+          browser, tab, preferred, budget, observedScreens, new Capture(false), discovery);
+    } catch (SiteAccessException failure) {
+      if (preferred == candidate
+          || (failure.kind() != SiteAccessException.Kind.BROWSER_FAILED
+              && failure.kind() != SiteAccessException.Kind.BROWSER_TIMEOUT)
+          || budget.remainingWhileWaiting().isZero()) {
+        throw failure;
+      }
+      observedScreens.clear();
+      return validateWithRecapture(
+          browser, tab, candidate, budget, observedScreens, new Capture(false), discovery);
+    }
+  }
+
+  private static SourceCandidate preferNewDetailTabs(SourceCandidate candidate) {
+    var updated = new ArrayList<SourceCandidate.Field>();
+    boolean changed = false;
+    for (var field : candidate.fields()) {
+      var connector = field.connector();
+      var navigation = connector.detailNavigation();
+      if (navigation == null
+          || navigation.open().type() != OpenType.LINK
+          || navigation.open().target() != Target.CURRENT_TAB) {
+        updated.add(field);
+        continue;
+      }
+      var open = navigation.open();
+      var inNewTab =
+          new DetailNavigation(
+              navigation.access(),
+              new DetailOpen(OpenType.LINK, open.selector(), open.urlAttribute(), Target.NEW_TAB),
+              new DetailReturn(ReturnType.CLOSE_TAB, navigation.returnRule().waitSelector(), null));
+      var connectorInNewTab =
+          new FieldConnector(
+              connector.fieldId(),
+              connector.location(),
+              connector.selector(),
+              connector.extract(),
+              connector.parser(),
+              inNewTab);
+      updated.add(
+          new SourceCandidate.Field(
+              field.name(), field.type(), field.nullable(), field.reason(), connectorInNewTab));
+      changed = true;
+    }
+    return changed ? new SourceCandidate(candidate.navigation(), updated) : candidate;
+  }
+
+  private Result validateWithRecapture(
+      BrowserSession browser,
+      BrowserTab tab,
+      SourceCandidate candidate,
+      WorkBudget budget,
+      Map<String, String> observedScreens,
+      Capture capture,
+      Discovery discovery) {
+    try {
+      return validate(browser, tab, candidate, budget, observedScreens, capture, discovery);
+    } catch (SiteAccessException changed) {
+      if (changed.kind() != SiteAccessException.Kind.LIST_CHANGED) {
+        throw changed;
+      }
+      capture.clear();
+      // Recovery uses a stateful baseline. A fresh recovery attempt recreates its comparison.
+      if (capture.comparison != null || budget.remainingWhileWaiting().isZero()) {
+        throw changed;
+      }
+      observedScreens.clear();
+      try {
+        return validate(browser, tab, candidate, budget, observedScreens, capture, discovery);
+      } catch (SiteAccessException retry) {
+        if (retry.kind() == SiteAccessException.Kind.LIST_CHANGED) {
+          capture.clear();
+        }
+        throw retry;
+      }
+    }
+  }
+
   private Result validate(
       BrowserSession browser,
       BrowserTab tab,
@@ -226,10 +427,9 @@ public final class SourceAnalyzer {
       WorkBudget budget,
       Map<String, String> observedScreens,
       Capture capture,
-      String discoveryPurpose) {
+      Discovery discovery) {
     var rule = candidate.navigation();
     var firstPage = openList(tab, rule);
-    capture.first = firstPage;
     var first = checkedList(tab, firstPage, rule.itemSelector());
     var firstItems = first.document().select(rule.itemSelector());
     if (firstItems.isEmpty()) {
@@ -240,73 +440,71 @@ public final class SourceAnalyzer {
       verifyTemplateOrigin(browser, rule, first);
     }
 
-    var detailFields = detailFields(candidate);
-    if (detailFields.size() > DETAIL_SAMPLE_LIMIT) {
+    var detailFields = detailFields(candidate, null);
+    var listFields = listConnectors(candidate);
+    var detailRefinement =
+        capture.repairFields == null ? detailFields : detailFields(candidate, capture.repairFields);
+    if (capture.comparison == null && detailFields.size() > DETAIL_SAMPLE_LIMIT) {
       throw invalid("DETAIL_NAVIGATION", null, "DETAIL_SAMPLE_LIMIT_EXCEEDED");
     }
     int limit =
-        detailFields.isEmpty()
-            ? Math.min(firstItems.size(), 50)
-            : Math.min(firstItems.size(), DETAIL_SAMPLE_LIMIT / detailFields.size());
+        capture.comparison != null
+            ? firstItems.size()
+            : Math.min(
+                firstItems.size(),
+                detailFields.isEmpty() ? 50 : DETAIL_SAMPLE_LIMIT / detailFields.size());
     var samples = new ArrayList<Map<String, Object>>();
     var current = first;
     for (int index = 0; index < limit; index++) {
       budget.check();
-      var observed = new ArrayList<FieldObservation>();
-      var links = new LinkedHashSet<String>();
+      var row = new RowEvidence();
       try {
-        var values = listValues(candidate, firstItems.get(index), observed);
+        row.values.putAll(listValues(candidate, firstItems.get(index), row.fields));
         Map<DetailNavigation, DetailSnapshot> detailSamples = Map.of();
-        if (index == 0 && discoveryPurpose != null && !detailFields.isEmpty()) {
+        if (index == 0 && discovery != null && !detailRefinement.isEmpty()) {
           var refined =
               refineDetails(
-                  tab, candidate, discoveryPurpose, first, detailFields, observedScreens, budget);
+                  tab,
+                  candidate,
+                  discovery.purpose(),
+                  first,
+                  detailRefinement,
+                  listFields,
+                  observedScreens,
+                  budget);
           candidate = refined.candidate();
-          detailFields = detailFields(candidate);
+          detailFields = detailFields(candidate, null);
           detailSamples = refined.details();
           current = refined.list();
         }
-        for (var entry : detailFields.entrySet()) {
-          var detailRule = entry.getKey();
-          var sampled = detailSamples.get(detailRule);
-          var detail =
-              sampled != null
-                  ? sampled
-                  : tab.openDetail(
-                      current.reselect(
-                          rule.itemSelector(),
-                          index,
-                          firstItems.get(index),
-                          first.markup().get(index),
-                          detailRule),
-                      detailRule);
-          if (detail.directUrl() != null && !detail.directUrl().equals(firstPage.url())) {
-            links.add(detail.directUrl().toString());
-          }
-          observedScreens.put("DETAIL", detail.page().html());
-          var scope = HtmlScope.parse(detail.page().html(), detail.page().url().toString());
-          for (var field : entry.getValue()) {
-            values.put(field.connector().fieldId(), extract(field, scope, observed));
-          }
-          if (sampled == null) {
-            current =
-                restoreList(
-                    tab, first, rule.itemSelector(), index, firstItems.get(index), detailRule);
-          }
+        current =
+            readDetails(
+                tab,
+                new ListRow(first, current, firstItems, index, rule.itemSelector()),
+                detailFields,
+                listFields,
+                detailSamples,
+                observedScreens,
+                row);
+        if (capture.comparison == null) {
+          samples.add(Collections.unmodifiableMap(row.values));
         }
-        samples.add(Collections.unmodifiableMap(values));
       } catch (InvalidCandidate failure) {
-        if (!observed.isEmpty()) {
-          capture.samples.add(
-              new Sample(
-                  links.size() == 1 ? links.getFirst() : null, List.copyOf(observed), false));
+        if (!row.fields.isEmpty()) {
+          capture.samples.add(row.sample(false));
         }
         throw failure;
       }
-      capture.samples.add(
-          new Sample(links.size() == 1 ? links.getFirst() : null, List.copyOf(observed), true));
+      capture.observe(row.sample(true));
+      if (capture.recovered) {
+        break;
+      }
     }
 
+    if (capture.verifyHttp) {
+      capture.httpProbe = httpProbe(candidate);
+      capture.observeList(firstPage.url(), firstItems);
+    }
     verifyNextPage(
         tab,
         candidate,
@@ -315,15 +513,64 @@ public final class SourceAnalyzer {
         budget,
         observedScreens,
         capture,
-        discoveryPurpose == null);
+        discovery == null || capture.repairFields != null);
     return new Result(candidate, List.copyOf(samples), null);
   }
 
+  private BrowserList readDetails(
+      BrowserTab tab,
+      ListRow list,
+      Map<DetailNavigation, List<SourceCandidate.Field>> detailFields,
+      List<FieldConnector> listFields,
+      Map<DetailNavigation, DetailSnapshot> opened,
+      Map<String, String> observedScreens,
+      RowEvidence row) {
+    var current = list.current();
+    for (var entry : detailFields.entrySet()) {
+      var rule = entry.getKey();
+      var detail = opened.get(rule);
+      if (detail == null) {
+        detail =
+            tab.openDetail(
+                current.reselect(list.selector(), list.index(), list.items(), rule, listFields),
+                rule);
+      }
+      if (detail.directUrl() != null && !detail.directUrl().equals(list.original().page().url())) {
+        row.links.add(detail.directUrl().toString());
+      }
+      observedScreens.put("DETAIL", detail.page().html());
+      var scope = HtmlScope.parse(detail.page().html(), detail.page().url().toString());
+      for (var field : entry.getValue()) {
+        row.values.put(field.connector().fieldId(), extract(field, scope, row.fields));
+      }
+      if (!opened.containsKey(rule)) {
+        current =
+            restoreList(
+                tab,
+                list.original(),
+                list.selector(),
+                list.index(),
+                list.items(),
+                rule,
+                listFields);
+      }
+    }
+    return current;
+  }
+
+  private static List<FieldConnector> listConnectors(SourceCandidate candidate) {
+    return candidate.fields().stream()
+        .map(SourceCandidate.Field::connector)
+        .filter(field -> field.location() == Location.LIST)
+        .toList();
+  }
+
   private static Map<DetailNavigation, List<SourceCandidate.Field>> detailFields(
-      SourceCandidate candidate) {
+      SourceCandidate candidate, Set<String> fieldIds) {
     Map<DetailNavigation, List<SourceCandidate.Field>> fields = new LinkedHashMap<>();
     for (var field : candidate.fields()) {
-      if (field.connector().location() == Location.DETAIL) {
+      if (field.connector().location() == Location.DETAIL
+          && (fieldIds == null || fieldIds.contains(field.connector().fieldId()))) {
         fields
             .computeIfAbsent(field.connector().detailNavigation(), rule -> new ArrayList<>())
             .add(field);
@@ -338,10 +585,11 @@ public final class SourceAnalyzer {
       String purpose,
       BrowserList first,
       Map<DetailNavigation, List<SourceCandidate.Field>> fields,
+      List<FieldConnector> listFields,
       Map<String, String> observedScreens,
       WorkBudget budget) {
     String itemSelector = candidate.navigation().itemSelector();
-    var firstItem = first.document().selectItem(itemSelector, 0);
+    var firstItems = first.document().select(itemSelector);
     var samples = new ArrayList<DetailSample>();
     Map<DetailNavigation, DetailSnapshot> snapshots = new LinkedHashMap<>();
     var current = first;
@@ -349,8 +597,7 @@ public final class SourceAnalyzer {
       budget.check();
       var rule = entry.getKey();
       var detail =
-          tab.openDetail(
-              current.reselect(itemSelector, 0, firstItem, first.markup().getFirst(), rule), rule);
+          tab.openDetail(current.reselect(itemSelector, 0, firstItems, rule, listFields), rule);
       var html = detail.page().html();
       observedScreens.put("DETAIL", html);
       snapshots.put(rule, detail);
@@ -366,7 +613,7 @@ public final class SourceAnalyzer {
                           field.nullable(),
                           field.reason()))
                   .toList()));
-      current = restoreList(tab, first, itemSelector, 0, firstItem, rule);
+      current = restoreList(tab, first, itemSelector, 0, firstItems, rule, listFields);
     }
     var proposals = generator.refineDetails(new DetailInput(purpose, List.copyOf(samples)), budget);
     budget.check();
@@ -379,7 +626,9 @@ public final class SourceAnalyzer {
     var updated = new ArrayList<SourceCandidate.Field>();
     for (var field : candidate.fields()) {
       var connector = field.connector();
-      if (connector.location() != Location.DETAIL) {
+      if (connector.location() != Location.DETAIL
+          || fields.getOrDefault(connector.detailNavigation(), List.of()).stream()
+              .noneMatch(target -> target.connector().fieldId().equals(connector.fieldId()))) {
         updated.add(field);
         continue;
       }
@@ -427,14 +676,15 @@ public final class SourceAnalyzer {
       BrowserList first,
       String selector,
       int index,
-      HtmlScope item,
-      DetailNavigation rule) {
+      List<HtmlScope> items,
+      DetailNavigation rule,
+      List<FieldConnector> listFields) {
     var returned = tab.returnToList(rule);
     if (!first.page().url().equals(returned.url())) {
       throw invalid("DETAIL_RETURN", null, "LIST_URL_CHANGED");
     }
     var list = checkedList(tab, returned, selector);
-    list.reselect(selector, index, item, first.markup().get(index), rule);
+    list.reselect(selector, index, items, rule, listFields);
     return list;
   }
 
@@ -501,36 +751,139 @@ public final class SourceAnalyzer {
       movement.observePage(firstItems);
     }
 
-    var next = movement.moveBrowser(tab, rule, first.document());
-    if (next == null) {
-      if (allowDisabledNext && movement.hasDisabledNextControl(first.document())) {
-        return;
+    var current = first;
+    var details = detailFields(candidate, null);
+    var listFields = listConnectors(candidate);
+    int unchanged = 0;
+    do {
+      budget.check();
+      var next = moveNext(tab, rule, current, movement);
+      if (next == null) {
+        if (capture.comparison != null
+            || (allowDisabledNext
+                && (type == PaginationType.NEXT_LINK
+                    || movement.hasDisabledNextControl(current.document())))) {
+          return;
+        }
+        throw invalid("LIST_NAVIGATION", null, "NEXT_SCREEN_NOT_REACHED");
       }
-      throw invalid("LIST_NAVIGATION", null, "NEXT_SCREEN_NOT_REACHED");
-    }
-    observedScreens.put("NEXT_LIST", next.html());
-    capture.next = next;
-    var nextList = checkedList(tab, next, rule.itemSelector());
-    var nextItems = nextList.document().select(rule.itemSelector());
-    if (nextItems.isEmpty()) {
-      throw invalid("LIST_NAVIGATION", null, "NO_LIST_ITEMS");
-    }
+      observedScreens.put("NEXT_LIST", next.html());
+      var nextList = checkedList(tab, next, rule.itemSelector());
+      var nextItems = nextList.document().select(rule.itemSelector());
+      capture.observeList(next.url(), nextItems);
+      if (nextItems.isEmpty() && !cumulative) {
+        if (capture.comparison != null && type != PaginationType.CLICK_NEXT) {
+          return;
+        }
+        throw invalid("LIST_NAVIGATION", null, "NO_LIST_ITEMS");
+      }
+      List<Integer> indexes;
+      if (cumulative) {
+        indexes = movement.observeCumulativeList(nextItems);
+        if (indexes.isEmpty() && capture.comparison == null) {
+          throw invalid("LIST_NAVIGATION", null, "NO_NEW_LIST_ITEMS");
+        }
+        unchanged = indexes.isEmpty() ? unchanged + 1 : 0;
+      } else {
+        movement.observePage(nextItems);
+        indexes = java.util.stream.IntStream.range(0, nextItems.size()).boxed().toList();
+      }
+      current = nextList;
+      for (int index : indexes) {
+        budget.check();
+        var item = nextItems.get(index);
+        if (capture.comparison == null || capture.recovered) {
+          checkNextRow(candidate, item, capture);
+          continue;
+        }
+        current =
+            captureRecoveryRow(
+                tab,
+                candidate,
+                details,
+                listFields,
+                observedScreens,
+                capture,
+                new ListRow(nextList, current, nextItems, index, rule.itemSelector()));
+      }
+    } while (capture.comparison != null && !capture.recovered && unchanged < 2);
+  }
 
-    if (cumulative) {
-      var added = movement.observeCumulativeList(nextItems);
-      if (added.isEmpty()) {
-        throw invalid("LIST_NAVIGATION", null, "NO_NEW_LIST_ITEMS");
+  private static PageSnapshot moveNext(
+      BrowserTab tab, Navigation rule, BrowserList current, ListNavigation movement) {
+    try {
+      return movement.moveBrowser(tab, rule, current.document());
+    } catch (SiteAccessException error) {
+      if (error.kind() == SiteAccessException.Kind.BROWSER_FAILED
+          || error.kind() == SiteAccessException.Kind.BROWSER_TIMEOUT) {
+        throw invalid("LIST_NAVIGATION", null, error.kind().name());
       }
-      for (int index : added) {
-        budget.check();
-        checkNextRow(candidate, nextItems.get(index), capture);
+      throw error;
+    }
+  }
+
+  private BrowserList captureRecoveryRow(
+      BrowserTab tab,
+      SourceCandidate candidate,
+      Map<DetailNavigation, List<SourceCandidate.Field>> details,
+      List<FieldConnector> listFields,
+      Map<String, String> observedScreens,
+      Capture capture,
+      ListRow list) {
+    var row = new RowEvidence();
+    try {
+      row.values.putAll(listValues(candidate, list.items().get(list.index()), row.fields));
+      var current = readDetails(tab, list, details, listFields, Map.of(), observedScreens, row);
+      capture.observe(row.sample(true));
+      return current;
+    } catch (InvalidCandidate error) {
+      if (!row.fields.isEmpty()) {
+        capture.samples.add(row.sample(false));
       }
-    } else {
-      movement.observePage(nextItems);
-      for (var item : nextItems) {
-        budget.check();
-        checkNextRow(candidate, item, capture);
-      }
+      throw error;
+    }
+  }
+
+  private static HttpListProbe httpProbe(SourceCandidate candidate) {
+    var rule = candidate.navigation();
+    if (!rule.initialActions().isEmpty()
+        || !List.of(PaginationType.NONE, PaginationType.NEXT_LINK, PaginationType.URL_TEMPLATE)
+            .contains(rule.pagination().type())) {
+      return null;
+    }
+    var listFields =
+        candidate.fields().stream()
+            .filter(field -> field.connector().location() == Location.LIST)
+            .toList();
+    var detailLinks =
+        detailFields(candidate, null).keySet().stream()
+            .map(DetailNavigation::open)
+            .distinct()
+            .toList();
+    if (detailLinks.stream().anyMatch(open -> open.type() != OpenType.LINK)
+        || (listFields.isEmpty() && detailLinks.isEmpty())) {
+      return null;
+    }
+    return new HttpListProbe(listFields, detailLinks);
+  }
+
+  private static ListEvidence listEvidence(URI url, List<HtmlScope> items, HttpListProbe probe) {
+    return new ListEvidence(
+        url,
+        items.stream()
+            .map(row ->
+                new ListItemEvidence(
+                    probe.fields().stream().map(field -> rawField(field.connector(), row)).toList(),
+                    probe.links().stream().map(open -> detailLink(row, open)).toList()))
+            .toList());
+  }
+
+  private static URI detailLink(HtmlScope row, DetailOpen open) {
+    try {
+      String link = row.uniqueLink(open.selector(), open.urlAttribute());
+      return link == null ? null : SiteAccess.normalizeAddress(link);
+    } catch (SelectorParseException | SiteAccessException invalidLink) {
+      return null;
     }
   }
 
@@ -560,21 +913,7 @@ public final class SourceAnalyzer {
   private Object extract(
       SourceCandidate.Field field, HtmlScope scope, List<FieldObservation> observed) {
     var connector = field.connector();
-    var extraction =
-        connector.location() == Location.ABSENT
-            ? FieldExtractor.absent()
-            : switch (connector.extract().type()) {
-              case TEXT -> FieldExtractor.extractText(scope, connector.selector());
-              case ATTRIBUTE ->
-                  FieldExtractor.extractAttribute(
-                      scope, connector.selector(), connector.extract().attribute());
-            };
-    var result =
-        fields.process(
-            extraction,
-            connector.parser() == null ? null : connector.parser().code(),
-            field.type(),
-            field.nullable());
+    var result = processField(field, rawField(connector, scope));
     observed.add(new FieldObservation(connector.fieldId(), result));
     if (result.failure() != null) {
       throw invalid(
@@ -583,40 +922,92 @@ public final class SourceAnalyzer {
     return result.value();
   }
 
-  private static InvalidCandidate invalid(String stage, String field, String reason) {
-    return new InvalidCandidate(new Failure(stage, field, reason));
+  private static FieldExtractor.Result rawField(FieldConnector connector, HtmlScope scope) {
+    if (connector.location() == Location.ABSENT) {
+      return FieldExtractor.absent();
+    }
+    return switch (connector.extract().type()) {
+      case TEXT -> FieldExtractor.extractText(scope, connector.selector());
+      case ATTRIBUTE ->
+          FieldExtractor.extractAttribute(
+              scope, connector.selector(), connector.extract().attribute());
+    };
   }
 
-  private static final class InvalidCandidate extends RuntimeException {
-    private final Failure failure;
-
-    InvalidCandidate(Failure failure) {
-      super(failure.reason());
-      this.failure = failure;
-    }
-
-    Failure failure() {
-      return failure;
-    }
+  private FieldValueProcessor.Result processField(
+      SourceCandidate.Field field, FieldExtractor.Result extraction) {
+    var parser = field.connector().parser();
+    return fields.process(
+        extraction, parser == null ? null : parser.code(), field.type(), field.nullable());
   }
 
   private static final class Capture {
-    PageSnapshot first;
-    PageSnapshot next;
+    final boolean verifyHttp;
+    HttpListProbe httpProbe;
+    Set<String> repairFields;
+    Function<Sample, RecoveryMatch> comparison;
+    boolean recovered;
+    final List<ListEvidence> httpPages = new ArrayList<>();
     final List<Sample> samples = new ArrayList<>();
+
+    Capture(boolean verifyHttp) {
+      this.verifyHttp = verifyHttp;
+    }
+
+    void clear() {
+      httpProbe = null;
+      recovered = false;
+      httpPages.clear();
+      samples.clear();
+    }
+
+    void observeList(URI url, List<HtmlScope> rows) {
+      if (httpProbe != null) {
+        httpPages.add(listEvidence(url, rows, httpProbe));
+      }
+    }
+
+    void observe(Sample sample) {
+      if (comparison == null) {
+        samples.add(sample);
+        return;
+      }
+      var match = comparison.apply(sample);
+      if (samples.size() < 50 || match != RecoveryMatch.UNMATCHED) {
+        samples.add(sample);
+      }
+      recovered = match == RecoveryMatch.COMPLETE;
+    }
   }
+
+  private record HttpListProbe(List<SourceCandidate.Field> fields, List<DetailOpen> links) {}
+
+  private record ListEvidence(URI url, List<ListItemEvidence> items) {}
+
+  private record ListItemEvidence(List<FieldExtractor.Result> extractions, List<URI> detailLinks) {}
+
+  private record ListFieldInput(SourceCandidate.Field field, FieldExtractor.Result extraction) {}
+
+  private record ListRow(
+      BrowserList original,
+      BrowserList current,
+      List<HtmlScope> items,
+      int index,
+      String selector) {}
+
+  private static final class RowEvidence {
+    final Map<String, Object> values = new LinkedHashMap<>();
+    final List<FieldObservation> fields = new ArrayList<>();
+    final Set<String> links = new LinkedHashSet<>();
+
+    Sample sample(boolean complete) {
+      return new Sample(
+          links.size() == 1 ? links.iterator().next() : null, List.copyOf(fields), complete);
+    }
+  }
+
+  private record Discovery(String purpose) {}
 
   private record RefinedDetails(
       SourceCandidate candidate, BrowserList list, Map<DetailNavigation, DetailSnapshot> details) {}
-
-  public record FieldObservation(String fieldId, FieldValueProcessor.Result result) {}
-
-  public record Sample(String sourceUrl, List<FieldObservation> fields, boolean complete) {}
-
-  public record Verification(Navigation navigation, List<Sample> samples, Failure failure) {}
-
-  public record Failure(String stage, String candidateKey, String reason) {}
-
-  public record Result(
-      SourceCandidate candidate, List<Map<String, Object>> samples, Failure failure) {}
 }
