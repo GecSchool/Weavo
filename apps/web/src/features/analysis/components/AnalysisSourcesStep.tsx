@@ -1,22 +1,26 @@
-import type { ReactNode } from "react";
-import { AnalysisSourcesPending } from "./AnalysisSourcesPending";
+import type { ComponentProps, ReactNode } from "react";
+import { DraftSourceAddition } from "./DraftSourceAddition";
 
 export function AnalysisSourcesStep({
-  awaitingDraftKind,
-  pendingSourceKeys,
+  pendingSources,
+  step,
   sourcesSection,
+  initialSourceAddition,
+  sourceChanges,
 }: {
-  awaitingDraftKind: boolean;
-  pendingSourceKeys: string[];
+  pendingSources?: ReactNode;
+  step: number;
   sourcesSection?: ReactNode;
+  initialSourceAddition?: ComponentProps<typeof DraftSourceAddition> | null;
+  sourceChanges?: ReactNode;
 }) {
   return (
     <>
-      {awaitingDraftKind ? (
-        <AnalysisSourcesPending sourceKeys={pendingSourceKeys} />
-      ) : (
-        sourcesSection
+      {pendingSources ?? sourcesSection}
+      {step === 0 && initialSourceAddition && (
+        <DraftSourceAddition {...initialSourceAddition} />
       )}
+      {!pendingSources && step === 0 && sourceChanges}
     </>
   );
 }

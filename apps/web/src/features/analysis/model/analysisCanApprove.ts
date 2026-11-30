@@ -7,6 +7,7 @@ export function analysisCanApprove({
   currentMetadata,
   refreshUnavailable,
   removalReady,
+  removalOnly,
   pending,
   retryRunning,
   busy,
@@ -16,6 +17,7 @@ export function analysisCanApprove({
   currentMetadata: boolean;
   refreshUnavailable: boolean;
   removalReady: boolean;
+  removalOnly: boolean;
   pending: boolean;
   retryRunning: boolean;
   busy: boolean;
@@ -32,6 +34,6 @@ export function analysisCanApprove({
       snapshot.rule_changes.revision === snapshot.candidate_revision) &&
     !busy &&
     !!snapshot &&
-    validationMatches(snapshot)
+    validationMatches(snapshot, removalOnly)
   );
 }

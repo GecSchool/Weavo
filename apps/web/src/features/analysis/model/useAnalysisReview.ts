@@ -40,6 +40,7 @@ export function useAnalysisReview(
   const services = useAnalysisServices();
   const service = services.draft(projectId, analysisId);
   const draftOptions = analysisDraftOptions(service, projectId, analysisId);
+
   const [progress, setProgress] = useState({ step: 0, furthestStep: 0 });
 
   function setStep(step: number, freeNavigation: boolean) {
@@ -121,8 +122,8 @@ export function useAnalysisReview(
     canceled,
     retries,
     save,
-    changeSource,
     issues: candidateIssues(save.error),
+    changeSource,
     addedSourceIds,
     requestedRemovals,
     retry,

@@ -1,4 +1,8 @@
-import type { AnalysisSnapshot } from "../types/analysis";
+import type {
+  AnalysisSnapshot,
+  AnalysisSource,
+  Candidate,
+} from "../types/analysis";
 
 export type SourceRetryStatus = {
   sourceId: string;
@@ -39,4 +43,25 @@ export function analysisSourceReview(
     };
   });
   return { candidate, excluded, pendingRetries, rows };
+}
+
+export function addedSourceReview(
+  candidate: Candidate,
+  analysisSources: AnalysisSource[],
+  addedIds: string[],
+  retries: SourceRetryStatus[],
+) {
+  const represented = new Set([
+    ...candidate.source_rules.map((rule) => rule.project_source_id),
+    ...candidate.excluded_project_source_ids,
+  ]);
+  const waiting = new Set(addedIds.filter((id) => !represented.has(id)));
+  return {
+    job: retries.find(({ sourceId }) => waiting.has(sourceId)),
+    needsReview: analysisSources.some(
+      (source) =>
+        waiting.has(source.project_source_id) &&
+        (source.status === "FAILED" || source.error !== null),
+    ),
+  };
 }

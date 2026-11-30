@@ -38,7 +38,9 @@ export function AnalysisConfirmationDialog({
         decision?.action === "approve"
           ? schemaChange
             ? `API v${decision.activeSchemaVersion} and its data stay active while the replacement is prepared. After a successful switch, the previous API version ends. Older data that was not collected again and existing record IDs may no longer be available.`
-            : `Validated revision ${decision.revision} will be submitted for collection and ingestion.`
+            : decision.removalOnly
+              ? `Validated revision ${decision.revision} will be submitted to apply the selected source removals.`
+              : `Validated revision ${decision.revision} will be submitted for collection and ingestion.`
           : "The draft will be discarded. Active collection settings, if any, remain available."
       }
       onOpenChange={(open) => {

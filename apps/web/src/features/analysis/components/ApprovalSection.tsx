@@ -3,6 +3,8 @@ import { ApprovalChangeSummary } from "./ApprovalChangeSummary";
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import { previousChangePending } from "../model/analysisFeedback";
 import { RuleChangesSection } from "./RuleChangesSection";
+import { RemovalImpactSection } from "./RemovalImpactSection";
+import type { sourceRemovalImpact } from "../model/sourceRemovalImpact";
 import { ResponseComparison } from "./ResponseComparison";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { Button } from "@/shared/components/ui/Button";
@@ -26,7 +28,8 @@ type ApprovalProps = {
   addedSourceIds: string[];
   initialApproval: boolean;
   draftSamplesState: "loading" | "unavailable" | "ready";
-  impactSourceIds: string[];
+  removalImpact: ReturnType<typeof sourceRemovalImpact>;
+  retryRemovalImpact: () => void;
   onApprove: () => void;
   onViewRules: () => void;
   onBack: () => void;
@@ -46,13 +49,15 @@ export function ApprovalSection({
   addedSourceIds,
   initialApproval,
   draftSamplesState,
-  impactSourceIds,
+  removalImpact,
+  retryRemovalImpact,
   onApprove,
   onViewRules,
   onBack,
   onCancel,
   cancelDisabled,
 }: ApprovalProps) {
+  const { sources: removals, removalOnly } = removalImpact;
   const [view, setView] = useState<"review" | "comparison" | "returned">(
     "review",
   );
@@ -85,7 +90,7 @@ export function ApprovalSection({
     snapshot,
     sources,
     addedSourceIds,
-    removedSourceIds: [],
+    removedSourceIds: removals.map(({ sourceId }) => sourceId),
     draftSamplesReady: draftSamplesState === "ready",
   });
   if (compare && active) {
@@ -141,6 +146,7 @@ export function ApprovalSection({
             includedCount={included.length}
             fieldCount={candidate.fields.length}
             validationStatus={snapshot.validation_status}
+            removalOnly={removalOnly}
           />
         )}
         {active && (
@@ -218,27 +224,18 @@ export function ApprovalSection({
           <div className="grid gap-2">
             <h3 className="m-0 text-title-base">What happens next</h3>
             <p className={muted}>
-              Approval starts initial collection. Data and API access become
-              available after collection and processing complete.
+              {removalOnly
+                ? "The selected sources are removed once the change is applied."
+                : "Approval starts initial collection. Data and API access become available after collection and processing complete."}
             </p>
           </div>
         )}
-        {impactSourceIds.length > 0 && (
-          <section className="grid gap-2" aria-label="Source removal impact">
-            <h3 className={heading}>Source removal impact</h3>
-            {impactSourceIds.map((id) => (
-              <p key={id} className="m-0 break-all text-body-sm">
-                {sourceName(id, sources, candidate)}
-              </p>
-            ))}
-            <p role="alert" className={muted}>
-              Affected records: unavailable. Approval is unavailable until the
-              impact can be checked.
-            </p>
-            <p className={muted}>
-              Records are removed only after the change is approved and applied.
-            </p>
-          </section>
+        {!!removals.length && (
+          <RemovalImpactSection
+            impact={removalImpact}
+            sourceLabel={(id) => sourceName(id, sources, candidate)}
+            retry={retryRemovalImpact}
+          />
         )}
         {active && (
           <Button
@@ -250,7 +247,7 @@ export function ApprovalSection({
             Compare sample responses
           </Button>
         )}
-        {!canApprove && impactSourceIds.length === 0 && (
+        {!canApprove && (removalImpact.ready || snapshot.approval_block) && (
           <p role="status" className={muted}>
             {snapshot.approval_block
               ? previousChangePending

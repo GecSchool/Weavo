@@ -12,15 +12,17 @@ import { AnalysisReviewSteps } from "./AnalysisReviewSteps";
 import { reviewSteps } from "../model/useAnalysisReview";
 import { AnalysisEditor } from "./AnalysisEditor";
 import { ApprovalSection } from "./ApprovalSection";
+import { CollectionRuleSourceAddition } from "./CollectionRuleSourceAddition";
 import { CollectionRulesSection } from "./CollectionRulesSection";
 import { CommonFieldsSection } from "./CommonFieldsSection";
 import { SampleReviewSection } from "./SampleReviewSection";
 import { SourcesSection } from "./SourcesSection";
+import { AnalysisSourcesStep } from "./AnalysisSourcesStep";
+import { AnalysisSourcesPending } from "./AnalysisSourcesPending";
 import { CandidateIssueList } from "./CandidateIssueList";
+import { SourceDraftChanges } from "./SourceDraftChanges";
 import { muted } from "./reviewStyles";
 import { AnalysisDraftHeader } from "./AnalysisDraftHeader";
-import { AnalysisSourcesStep } from "./AnalysisSourcesStep";
-import { DraftSourceAddition } from "./DraftSourceAddition";
 
 import type { ReactNode } from "react";
 import type { useAnalysisReviewFlow } from "../model/useAnalysisReviewFlow";
@@ -47,20 +49,34 @@ export function AnalysisDraftReview({
     smallSampleCount,
     pending,
   } = draft.document;
-  const { step, unsaved, selectStep, awaitingDraftKind } = draft.navigation;
+  const {
+    step,
+    sourceUrl,
+    setSourceUrl,
+    unsaved,
+    selectStep,
+    awaitingDraftKind,
+  } = draft.navigation;
   const {
     initialSources,
     needsSourceReview,
     showSources,
-    initialSourceAddition,
+    selectedSource,
     sources,
     impactSourceIds,
     retrySource,
+    changeSource,
+    canChangeSources,
+    sourceAddition,
+    initialSourceAddition,
+    showSourceChanges,
+    removedSourceIds,
   } = draft.sourceReview;
   const {
     cancelDisabled,
     draftSamplesState,
     confirmationOpen,
+    removalImpact,
     canApprove,
     beginConfirmation,
     requestApproval,
@@ -162,7 +178,7 @@ export function AnalysisDraftReview({
           (step === 3 ? projectRefreshNotice : refreshNotices)}
         <AnalysisDraftHeader
           title={title}
-          settingsDraft={!!active}
+          settingsDraft={settingsDraft}
           initialSources={initialSources}
           snapshot={snapshot}
           pending={pending}
@@ -214,10 +230,16 @@ export function AnalysisDraftReview({
         )}
         <div className="analysis-review-step-content grid min-w-0 gap-[inherit]">
           <AnalysisSourcesStep
-            awaitingDraftKind={awaitingDraftKind}
-            pendingSourceKeys={snapshot.sources.map(
-              ({ project_source_id }) => project_source_id,
-            )}
+            step={step}
+            pendingSources={
+              awaitingDraftKind ? (
+                <AnalysisSourcesPending
+                  sourceKeys={snapshot.sources.map(
+                    ({ project_source_id }) => project_source_id,
+                  )}
+                />
+              ) : undefined
+            }
             sourcesSection={
               showSources ? (
                 <SourcesSection
@@ -232,14 +254,36 @@ export function AnalysisDraftReview({
                 />
               ) : undefined
             }
+            initialSourceAddition={initialSourceAddition}
+            sourceChanges={
+              showSourceChanges && candidate ? (
+                <SourceDraftChanges
+                  snapshot={snapshot}
+                  addedSourceIds={draft.sourceReview.addedSourceIds}
+                  onSave={save}
+                  retries={draft.sourceReview.retries}
+                  retryDisabled={editBlocked}
+                  onRetry={retrySource}
+                  sources={sources}
+                  selectedSource={selectedSource}
+                  input={sourceUrl}
+                  setInput={setSourceUrl}
+                  excluded={candidate.excluded_project_source_ids}
+                  removed={removedSourceIds}
+                  revision={snapshot.candidate_revision}
+                  requestError={draft.sourceReview.changeError}
+                  requestPending={draft.sourceReview.changingSource}
+                  pendingChange={draft.sourceReview.pendingChange}
+                  disabled={!canChangeSources}
+                  onChange={changeSource}
+                />
+              ) : undefined
+            }
           />
-          {step === 0 && initialSourceAddition && (
-            <DraftSourceAddition {...initialSourceAddition} />
-          )}
           {candidate &&
             step !== 3 &&
             smallSampleMessage &&
-            (active || step !== 1) && (
+            (settingsDraft || step !== 1) && (
               <Alert role="status">
                 <AlertTitle>Small recommendation sample</AlertTitle>
                 <AlertDescription>{smallSampleMessage}</AlertDescription>
@@ -266,6 +310,18 @@ export function AnalysisDraftReview({
               disabled={editBlocked}
               onAdd={addField}
               onEdit={selectEditor}
+              sourceAddition={
+                sourceAddition && (
+                  <CollectionRuleSourceAddition
+                    form={sourceAddition}
+                    candidate={candidate}
+                    analysisSources={snapshot.sources}
+                    addedIds={draft.sourceReview.addedSourceIds}
+                    retries={draft.sourceReview.retries}
+                    onReviewSources={() => selectStep(0)}
+                  />
+                )
+              }
             />
           )}
           {candidate && step === 3 && (
@@ -291,7 +347,8 @@ export function AnalysisDraftReview({
               addedSourceIds={draft.sourceReview.addedSourceIds}
               initialApproval={initialApproval}
               draftSamplesState={draftSamplesState}
-              impactSourceIds={impactSourceIds}
+              removalImpact={removalImpact}
+              retryRemovalImpact={review.reloadAnalysis}
               canApprove={canApprove}
               saving={draft.approval.approving}
               checkingJobs={draft.approval.retryRunning}

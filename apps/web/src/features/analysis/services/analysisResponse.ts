@@ -9,7 +9,11 @@ import {
 } from "./analysisResponseValues";
 import { parseCandidate } from "./candidateResponse";
 import { parseSource } from "./analysisSampleResponse";
-import { parseApprovalBlock, parseRuleChanges } from "./analysisChangeResponse";
+import {
+  parseApprovalBlock,
+  parseRemovalPreview,
+  parseRuleChanges,
+} from "./analysisChangeResponse";
 import type { AnalysisSnapshot } from "../types/analysis";
 
 export function parseAnalysis(value: unknown): AnalysisSnapshot {
@@ -43,5 +47,9 @@ export function parseAnalysis(value: unknown): AnalysisSnapshot {
     validation_status: nullable(data.validation_status, string),
     candidate: nullable(data.candidate, parseCandidate),
     sources: array(data.sources, parseSource),
+    source_removal_preview:
+      data.source_removal_preview === undefined
+        ? undefined
+        : nullable(data.source_removal_preview, parseRemovalPreview),
   };
 }

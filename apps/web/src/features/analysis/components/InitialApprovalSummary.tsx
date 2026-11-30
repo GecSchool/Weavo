@@ -4,10 +4,12 @@ export function InitialApprovalSummary({
   includedCount,
   fieldCount,
   validationStatus,
+  removalOnly,
 }: {
   includedCount: number;
   fieldCount: number;
   validationStatus: AnalysisSnapshot["validation_status"];
+  removalOnly: boolean;
 }) {
   return (
     <dl className="m-0 grid text-body-sm">
@@ -26,7 +28,10 @@ export function InitialApprovalSummary({
             ? "Passed"
             : (validationStatus ?? "Unavailable"),
         ],
-        ["After approval", "Initial collection begins"],
+        [
+          "After approval",
+          removalOnly ? "Source removal begins" : "Initial collection begins",
+        ],
       ].map(([label, value]) => (
         <div
           key={label}
