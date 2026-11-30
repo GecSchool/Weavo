@@ -3,6 +3,9 @@ package com.weavo.analysis.job.infrastructure.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
+import com.weavo.worker.infrastructure.messaging.ContractViolationException;
+import com.weavo.worker.infrastructure.messaging.EventEnvelope;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
@@ -328,6 +331,8 @@ class ContractJsonTest {
     error.put("message", "목록이 비었습니다");
     error.putObject("details");
     error.put("retryable", true);
+    ((ObjectNode) payload.path("sources").get(0))
+        .put("source_id", context.path("source_id").asText());
     var decoded = contract.readCommand(json.writeValueAsString(command));
     var typed = contract.commandPayload(decoded, Messages.AnalysisExecute.class);
     assertThat(typed.failureContext().error().stage()).isNull();
@@ -348,6 +353,12 @@ class ContractJsonTest {
                 .get("error")
                 .has("stage"))
         .isFalse();
+    var target = (ObjectNode) payload.path("sources").get(0);
+    target.put("source_id", "85411a35-04cf-4fab-95fa-b8da9b43f6b3");
+    assertThatThrownBy(() -> contract.readCommand(json.writeValueAsString(command)))
+        .isInstanceOf(ContractViolationException.class)
+        .hasMessageContaining("failure_context.source_id");
+    target.put("source_id", context.path("source_id").asText());
     payload.putNull("failure_context");
     assertThatThrownBy(() -> contract.readCommand(json.writeValueAsString(command)))
         .isInstanceOf(ContractViolationException.class);
@@ -427,5 +438,69 @@ class ContractJsonTest {
       assertThat(stream).isNotNull();
       return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
     }
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void recheckBindsTheFailureToItsRequestedProjectSource(boolean matching) throws IOException {
+    ObjectNode root = (ObjectNode) json.readTree(fixture("analysis.execute"));
+    var sampleEvent = (ObjectNode) json.readTree(fixture("analysis.completed"));
+    var payload = (ObjectNode) root.get("payload");
+    payload.put("purpose", "RECHECK_SOURCE");
+    var approved = ((ObjectNode) sampleEvent.path("payload").path("candidate")).deepCopy();
+    ((ObjectNode) approved.path("source_configs").get(0))
+        .put("project_source_id", payload.at("/sources/0/project_source_id").asText());
+    payload.set("current_candidate", approved);
+    var context = payload.putObject("failure_context");
+    context.put("source_job_id", "5d7dcd49-7587-413a-bed0-774f49fbe1a1");
+    context.put("scope", "PROJECT_SOURCE");
+    context.put("source_id", "d391ea69-cc12-48c1-b913-a8c6be92b120");
+    ((ObjectNode) payload.path("sources").get(0))
+        .put("source_id", context.path("source_id").asText());
+    context.put(
+        "project_id",
+        matching ? payload.path("project_id").asText() : "54cf8e59-0149-4ba8-a47e-fe674dd687a2");
+    context.put(
+        "project_source_id",
+        matching
+            ? payload.at("/sources/0/project_source_id").asText()
+            : "06c6d8d9-b719-47ad-a22d-a46456e5f441");
+    context.putArray("field_ids");
+    var error = context.putObject("error");
+    error.put("code", "EMPTY_EXTRACTION");
+    error.put("message", "Empty extraction");
+    error.putObject("details");
+    String command = json.writeValueAsString(root);
+    if (matching) {
+      assertThat(contract.readCommand(command).payload().path("purpose").asText())
+          .isEqualTo("RECHECK_SOURCE");
+    } else {
+      assertThatThrownBy(() -> contract.readCommand(command))
+          .isInstanceOf(ContractViolationException.class)
+          .hasMessageContaining("failure_context");
+    }
+  }
+
+  @Test
+  void recheckOfAnUnsharedProjectSourceCanSendNoSharedSourceId() throws IOException {
+    ObjectNode root = (ObjectNode) json.readTree(fixture("analysis.execute"));
+    var result = json.readTree(fixture("analysis.completed"));
+    var payload = (ObjectNode) root.get("payload");
+    payload.put("purpose", "RECHECK_SOURCE");
+    payload.set("current_candidate", result.path("payload").path("candidate"));
+    ((ObjectNode) payload.path("sources").get(0)).putNull("source_id");
+    var ctx = payload.putObject("failure_context");
+    ctx.put("source_job_id", "5d7dcd49-7587-413a-bed0-774f49fbe1a1");
+    ctx.put("scope", "PROJECT_SOURCE");
+    ctx.putNull("source_id");
+    ctx.put("project_id", payload.path("project_id").asText());
+    ctx.put("project_source_id", payload.at("/sources/0/project_source_id").asText());
+    ctx.putArray("field_ids");
+    var error = ctx.putObject("error");
+    error.put("code", "EMPTY_EXTRACTION");
+    error.put("message", "No records");
+    error.putObject("details");
+    var decoded = contract.readCommand(json.writeValueAsString(root));
+    assertThat(decoded.payload().at("/failure_context/source_id").isNull()).isTrue();
   }
 }

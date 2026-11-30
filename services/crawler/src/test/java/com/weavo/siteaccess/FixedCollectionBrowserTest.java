@@ -474,6 +474,7 @@ class FixedCollectionBrowserTest {
 
       assertThat(output.stopReason()).isEqualTo("NAVIGATION_FAILED");
       assertThat(output.error().stage()).isEqualTo("DETAIL_RETURN");
+      assertThat(site.detailRequests.get()).isEqualTo(2);
       assertThat(output.snapshotRef()).isNull();
       assertThat(stored).isEmpty();
     }
@@ -605,7 +606,118 @@ class FixedCollectionBrowserTest {
       assertThat(output.status()).isEqualTo("FAILED");
       assertThat(output.stopReason()).isEqualTo("NAVIGATION_FAILED");
       assertThat(output.error().stage()).isEqualTo("DETAIL_RETURN");
+      assertThat(output.error().details()).containsEntry("reason", "LIST_CHANGED");
+      assertThat(site.detailRequests.get()).isEqualTo(2);
       assertThat(output.snapshotRef()).isNull();
+      assertThat(stored).isEmpty();
+    }
+  }
+
+  @Test
+  void recollectsFromTheFirstPageWhenTheListReordersOnce() throws Exception {
+    String withScores =
+        LIST.replace("</article>", "<span class=score>STALE_SCORE</span></article>");
+    try (var site = new TestSite(withScores)) {
+      site.reorderOnce = true;
+      var stored = new HashMap<String, byte[]>();
+      var reported = new ArrayList<String>();
+      var original = job(site.url("/list"), AccessMethod.BROWSER, OpenType.LINK);
+      var request = original.payload();
+      var first = request.projects().getFirst();
+      var numeric =
+          new CollectionProject(
+              first.projectId(),
+              first.projectSourceId(),
+              first.schemaVersion(),
+              first.connectorRevision(),
+              first.collectionMode(),
+              new Schema(
+                  List.of(
+                      new SchemaField(TITLE, "score", null, null, null, "number", false, null),
+                      first.schema().fields().getLast())),
+              List.of(
+                  new FieldConnector(
+                      TITLE,
+                      Location.LIST,
+                      ".score",
+                      new Extract(ExtractType.TEXT, null),
+                      null,
+                      null),
+                  first.fieldConnectors().getLast()),
+              List.of());
+      var job =
+          new Job<>(
+              original.id(),
+              original.expiresAt(),
+              original.workBudget(),
+              new CollectionExecute(
+                  request.sourceId(),
+                  request.executionReason(),
+                  request.maxDurationSeconds(),
+                  request.navigationRevision(),
+                  request.navigation(),
+                  List.of(numeric, request.projects().getLast())));
+      var output =
+          collection(site.access(), (key, type, bytes) -> stored.put(key, bytes))
+              .execute(
+                  job,
+                  attempt(Duration.ofSeconds(20)),
+                  (id, fields, error) -> reported.add(error.code()));
+
+      assertThat(output.status()).isEqualTo("SUCCEEDED");
+      assertThat(reported).isEmpty();
+      assertThat(stored.keySet()).noneMatch(key -> key.startsWith("failures/"));
+      assertThat(site.detailRequests.get()).isEqualTo(3);
+      var page = read(stored.get(output.snapshotRef().key())).at("/list_snapshots/0");
+      var document = HtmlScope.parse(html(stored.get(key(page))));
+      assertThat(text(document.selectItem("article", 0), "h2")).isEqualTo("둘째 글");
+      var firstDetail = page.at("/items/0/details/0");
+      assertThat(text(HtmlScope.parse(html(stored.get(key(firstDetail)))), ".body"))
+          .isEqualTo("본문 2");
+      assertThat(page.path("items").size()).isEqualTo(2);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"LINK", "CLICK"})
+  void viewCountChangesDoNotBreakDetailReturn(String method) throws Exception {
+    String withViews = LIST.replace("</article>", "<span class=views>VIEWS</span></article>");
+    try (var site = new TestSite(withViews)) {
+      var stored = new HashMap<String, byte[]>();
+      var result =
+          collection(site.access(), (key, type, bytes) -> stored.put(key, bytes))
+              .execute(
+                  job(site.url("/list"), AccessMethod.HTTP, OpenType.valueOf(method)),
+                  attempt(Duration.ofSeconds(20)));
+
+      assertThat(result.status()).isEqualTo("SUCCEEDED");
+      assertThat(site.detailRequests.get()).isEqualTo(2);
+      var page = read(stored.get(result.snapshotRef().key())).at("/list_snapshots/0");
+      assertThat(page.path("items").size()).isEqualTo(2);
+      var detail = page.at("/items/1/details/0");
+      assertThat(text(HtmlScope.parse(html(stored.get(key(detail)))), ".body")).isEqualTo("본문 2");
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"LINK", "CLICK"})
+  void duplicateIdentitiesRecaptureOnceWithoutChoosingARow(String method) throws Exception {
+    String ambiguous =
+        method.equals("LINK")
+            ? LIST.replace("href=\"/detail/2\"", "href=\"/detail/1\"")
+            : LIST.replace("둘째 글", "첫 글");
+    try (var site = new TestSite(ambiguous)) {
+      var stored = new HashMap<String, byte[]>();
+      var result =
+          collection(site.access(), (key, type, bytes) -> stored.put(key, bytes))
+              .execute(
+                  job(site.url("/list"), AccessMethod.BROWSER, OpenType.valueOf(method)),
+                  attempt(Duration.ofSeconds(20)));
+
+      assertThat(result.status()).isEqualTo("FAILED");
+      assertThat(result.error().details()).containsEntry("reason", "LIST_CHANGED");
+      assertThat(site.requests.stream().filter("/list"::equals)).hasSize(2);
+      assertThat(site.detailRequests.get()).isZero();
       assertThat(stored).isEmpty();
     }
   }
@@ -682,6 +794,63 @@ class FixedCollectionBrowserTest {
                   .execute(job(site.url("/list"), AccessMethod.BROWSER, OpenType.LINK), attempt))
           .isInstanceOf(CancellationException.class);
       assertThat(stored).isEmpty();
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void stopsTheWholeSourceWhenDetailAccessIsDenied(boolean newTab) throws Exception {
+    String firstList = LIST.replace("/detail/1", "/blocked") + "<a class=next href=/next>Next</a>";
+    try (var site = new TestSite(firstList, Map.of("/next", LIST))) {
+      var base =
+          job(
+              site.url("/list"),
+              AccessMethod.HTTP,
+              OpenType.LINK,
+              newTab ? Target.NEW_TAB : Target.CURRENT_TAB);
+      var navigation =
+          new Navigation(
+              site.url("/list"),
+              List.of(),
+              new ListAccess(AccessMethod.HTTP, null),
+              "article",
+              new Pagination(
+                  PaginationType.NEXT_LINK, "a.next", "href", null, null, null, null, null));
+      var payload = base.payload();
+      var targets =
+          List.of(
+              payload.projects().getFirst(),
+              listOnlyJob(navigation).payload().projects().getFirst());
+      var request =
+          new CollectionExecute(payload.sourceId(), "SCHEDULED", 20, 4L, navigation, targets);
+      var issues = new ArrayList<String>();
+
+      var result =
+          collection(
+                  site.access(),
+                  (key, type, bytes) -> {
+                    throw new AssertionError("Blocked source must not reach snapshot upload");
+                  })
+              .execute(
+                  new Job<>(base.id(), base.expiresAt(), base.workBudget(), request),
+                  attempt(Duration.ofSeconds(15)),
+                  (projectSource, fields, error) -> {
+                    assertThat(projectSource).isNull();
+                    assertThat(fields).isEmpty();
+                    issues.add(error.code());
+                  });
+
+      assertThat(result.status()).isEqualTo("FAILED");
+      assertThat(result.stopReason()).isEqualTo("ACCESS_BLOCKED");
+      assertThat(result.error().stage()).isEqualTo("DETAIL_NAVIGATION");
+      assertThat(result.error().details()).containsEntry("reason", "ACCESS_BLOCKED");
+      assertThat(result.projectResults())
+          .allSatisfy(project -> {
+            assertThat(project.status()).isEqualTo("FAILED");
+            assertThat(project.canIngest()).isFalse();
+          });
+      assertThat(issues).containsExactly("ACCESS_BLOCKED");
+      assertThat(site.requests).contains("/blocked").doesNotContain("/next", "/detail/2");
     }
   }
 
@@ -1411,6 +1580,7 @@ class FixedCollectionBrowserTest {
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger detailRequests = new AtomicInteger();
     private volatile boolean reorderAfterDetail;
+    private volatile boolean reorderOnce;
     private volatile boolean detailReplacesUrl;
     private volatile boolean cosmeticChangeAfterDetail;
     private volatile boolean linkChangesAfterDetail;
@@ -1472,16 +1642,24 @@ class FixedCollectionBrowserTest {
     }
 
     private String listResponse(String list) {
+      list = list.replace("VIEWS", Integer.toString(detailRequests.get()));
+      list = list.replace("STALE_SCORE", detailRequests.get() == 0 ? "invalid" : "7");
       if (detailRequests.get() == 0) {
         return list;
       }
-      if (reorderAfterDetail) {
-        return list.replace("첫 글", "바뀐 항목");
+      if (reorderOnce || (reorderAfterDetail && detailRequests.get() % 2 == 1)) {
+        int first = list.indexOf("<article>");
+        int next = list.indexOf("<article>", first + 1);
+        int end = list.indexOf("</article>", next) + "</article>".length();
+        return list.substring(0, first)
+            + list.substring(next, end)
+            + list.substring(first, next)
+            + list.substring(end);
       }
       if (cosmeticChangeAfterDetail) {
         return list.replace("<article>", "<article data-view=history>");
       }
-      if (linkChangesAfterDetail) {
+      if (linkChangesAfterDetail && detailRequests.get() % 2 == 1) {
         return list.replace("href=\"/detail/1\"", "href=\"/detail/3\"");
       }
       return list;
