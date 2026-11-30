@@ -1,7 +1,10 @@
+import { CreateProject } from "@/features/projects/components/CreateProject";
+import { CreateProjectHeading } from "@/features/projects/components/CreateProjectHeading";
+
 export default function NewProjectPage() {
   return (
-    <main>
-      <h1>프로젝트 생성</h1>
-    </main>
+    <CreateProject>
+      <CreateProjectHeading />
+    </CreateProject>
   );
 }

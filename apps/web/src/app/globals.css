@@ -468,5 +468,9 @@ a:not([class]) {
     .ui-dialog[open][data-placement="drawer"] {
       transform: translateX(var(--spacing-4));
     }
+
+    .project-creation-dialog[open]::backdrop {
+      opacity: 0;
+    }
   }
 }
