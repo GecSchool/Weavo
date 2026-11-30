@@ -20,22 +20,22 @@ import { QueryProvider } from "@/shared/providers/QueryProvider";
 import { ApiError } from "@/shared/types/ApiError";
 import AccountSettingsPage from "@/app/account/settings/page";
 
-const { getAccount, updateName, withdraw, forget, replace } = vi.hoisted(
-  () => ({
+const { getAccount, updateName, withdraw, forget, replace, sessionState } =
+  vi.hoisted(() => ({
     getAccount: vi.fn(),
     updateName: vi.fn(),
     withdraw: vi.fn(),
     forget: vi.fn(),
     replace: vi.fn(),
-  }),
-);
+    sessionState: { value: "signedIn" },
+  }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/account/settings",
   useRouter: () => ({ replace }),
 }));
 vi.mock("../model/AuthProvider", () => ({
-  useSessionState: () => "signedIn",
+  useSessionState: () => sessionState.value,
   useAuthRuntime: () => ({
     account: { getAccount, updateName, withdraw },
     session: { forget, ticket: () => ({ generation: 1, accessToken: "test" }) },
@@ -65,7 +65,29 @@ describe("account settings", () => {
     Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
   });
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionState.value = "signedIn";
+  });
+
+  it("shows account settings without requesting or displaying account data before session restore", () => {
+    sessionState.value = "checking";
+    render(
+      <QueryProvider>
+        <AccountSettingsPage />
+      </QueryProvider>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Account settings" }),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Profile" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save name" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Delete account" }),
+    ).toBeDisabled();
+    expect(getAccount).not.toHaveBeenCalled();
+  });
 
   it("shows a pending name in the shared account cache and restores it on rejection", async () => {
     const profile = {

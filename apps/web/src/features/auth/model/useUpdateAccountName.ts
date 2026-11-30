@@ -1,3 +1,4 @@
+import { isCurrentSessionGeneration } from "./sessionGeneration";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Account } from "../types/account";
 import { accountKey } from "./accountQueries";
@@ -11,7 +12,7 @@ export function useUpdateAccountName() {
     onMutate: async (name) => {
       const generation = session.ticket()?.generation;
       await client.cancelQueries({ queryKey: accountKey, exact: true });
-      if (session.ticket()?.generation !== generation) return;
+      if (!isCurrentSessionGeneration(session, generation)) return;
       const previous = client.getQueryData<Account>(accountKey);
       if (previous) client.setQueryData(accountKey, { ...previous, name });
       return { generation, previous };
@@ -19,7 +20,7 @@ export function useUpdateAccountName() {
     onError: (_error, name, context) => {
       if (
         !context?.previous ||
-        session.ticket()?.generation !== context.generation
+        !isCurrentSessionGeneration(session, context.generation)
       )
         return;
       const previous = context.previous;
@@ -31,7 +32,7 @@ export function useUpdateAccountName() {
       void client.invalidateQueries({ queryKey: accountKey, exact: true });
     },
     onSuccess: (updated, _name, context) => {
-      if (context && session.ticket()?.generation === context.generation) {
+      if (context && isCurrentSessionGeneration(session, context.generation)) {
         client.setQueryData(accountKey, updated);
       }
     },
