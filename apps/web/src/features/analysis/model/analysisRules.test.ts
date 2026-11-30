@@ -3,12 +3,14 @@ import {
   changeDetailTarget,
   connectorChange,
   createEmptyDetail,
+  reapplyFieldConnector,
+} from "./fieldConnectorRules";
+import {
   fieldChange,
   reapplyCommonField,
-  reapplyFieldConnector,
-  reapplyListNavigation,
   validateField,
-} from "./analysisRules";
+} from "./commonFieldRules";
+import { reapplyListNavigation } from "./listNavigationRules";
 import type {
   AnalysisField,
   FieldConnector,

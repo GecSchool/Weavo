@@ -1,6 +1,4 @@
 import { AnalysisReview } from "@/features/analysis/components/AnalysisReview";
-import { AnalysisReviewStatus } from "@/features/analysis/components/AnalysisReviewStatus";
-import { AnalysisDraftReview } from "@/features/analysis/components/AnalysisDraftReview";
 import { muted } from "@/features/analysis/components/reviewStyles";
 
 export default async function ProjectAnalysisPage({
@@ -13,12 +11,9 @@ export default async function ProjectAnalysisPage({
       projectId={projectId}
       analysisId={analysisId}
     >
-      <AnalysisReviewStatus />
-      <AnalysisDraftReview>
-        <p className={muted}>
-          Review the sources, fields and collection rules before approval.
-        </p>
-      </AnalysisDraftReview>
+      <p className={muted}>
+        Review the sources, fields and collection rules before approval.
+      </p>
     </AnalysisReview>
   );
 }

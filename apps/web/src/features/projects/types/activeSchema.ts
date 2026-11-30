@@ -9,14 +9,14 @@ export const fieldTypes = [
 export type FieldType = (typeof fieldTypes)[number];
 
 export type ActiveSchema = {
-  schema_version: number;
+  schemaVersion: number;
   fields: {
-    field_id: string;
-    display_name: string;
-    api_name: string;
+    fieldId: string;
+    displayName: string;
+    apiName: string;
     type: FieldType;
     nullable: boolean;
     description?: string | null;
-    display_order?: number | null;
+    displayOrder?: number | null;
   }[];
 };

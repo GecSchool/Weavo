@@ -1,4 +1,5 @@
 import type { FieldType } from "@/features/projects/types/activeSchema";
+import type { AnalysisMode } from "@/features/projects/types/projectApi";
 export { fieldTypes as analysisFieldTypes } from "@/features/projects/types/activeSchema";
 export type AnalysisFieldType = FieldType;
 
@@ -113,6 +114,7 @@ export type RuleChangeSummary = { revision: number; entries: RuleChange[] };
 
 export type AnalysisSnapshot = {
   analysis_id: string;
+  mode?: AnalysisMode;
   status: "RUNNING" | "READY" | "FAILED" | "CANCELLED";
   candidate_revision: number;
   recommendation_sample_count: number | null;

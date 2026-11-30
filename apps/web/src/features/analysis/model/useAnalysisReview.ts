@@ -40,7 +40,20 @@ export function useAnalysisReview(
   const services = useAnalysisServices();
   const service = services.draft(projectId, analysisId);
   const draftOptions = analysisDraftOptions(service, projectId, analysisId);
-  const [step, setStep] = useState(0);
+  const [progress, setProgress] = useState({ step: 0, furthestStep: 0 });
+
+  function setStep(step: number, freeNavigation: boolean) {
+    setProgress((current) => {
+      if (
+        step === current.step ||
+        step < 0 ||
+        step >= reviewSteps.length ||
+        (!freeNavigation && step > current.furthestStep + 1)
+      )
+        return current;
+      return { step, furthestStep: Math.max(current.furthestStep, step) };
+    });
+  }
   const draftReceipt = useDraftReceipt(userId, projectId, analysisId);
   const { receipt, update, ready: receiptReady } = draftReceipt;
   const {
@@ -54,6 +67,7 @@ export function useAnalysisReview(
 
   const analysis = useQuery({
     ...draftOptions,
+    refetchOnMount: "always",
     refetchInterval: ({ state }) =>
       !approval &&
       !canceled &&
@@ -98,7 +112,8 @@ export function useAnalysisReview(
     analysis,
     reloadAnalysis,
     receiptReady,
-    step,
+    step: progress.step,
+    furthestStep: progress.furthestStep,
     setStep,
     notice,
     setNotice,

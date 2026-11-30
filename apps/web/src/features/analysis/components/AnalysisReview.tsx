@@ -5,16 +5,14 @@ import {
   useAnalysisReviewFlow,
   type AnalysisReviewProps,
 } from "../model/useAnalysisReviewFlow";
-import { AnalysisReviewContext } from "../model/analysisReviewContext";
+import { AnalysisDraftReview } from "./AnalysisDraftReview";
+import { AnalysisReviewStatus } from "./AnalysisReviewStatus";
 
 export function AnalysisReview({
   children,
   ...props
-}: AnalysisReviewProps & { children: ReactNode }) {
-  const review = useAnalysisReviewFlow(props);
-  return (
-    <AnalysisReviewContext.Provider value={review}>
-      {children}
-    </AnalysisReviewContext.Provider>
-  );
+}: AnalysisReviewProps & { children?: ReactNode }) {
+  const { showStatus, status, ...draft } = useAnalysisReviewFlow(props);
+  if (showStatus) return <AnalysisReviewStatus {...status} />;
+  return <AnalysisDraftReview draft={draft}>{children}</AnalysisDraftReview>;
 }

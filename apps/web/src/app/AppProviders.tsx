@@ -1,9 +1,7 @@
 "use client";
 
-import {
-  createAnalysisService,
-  loadPublishedSamples,
-} from "@/features/analysis/services/analysisService";
+import { loadPublishedSamples } from "@/features/data/services/publishedSamples";
+import { createAnalysisService } from "@/features/analysis/services/analysisService";
 import type { AnalysisServices } from "@/features/analysis/types/analysis";
 import { WebServicesProvider } from "@/features/webServices";
 import { createProjectService } from "@/features/projects/services/projectService";
