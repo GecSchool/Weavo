@@ -3,13 +3,13 @@ import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import type { Metadata } from "next";
+import { AppProviders } from "./AppProviders";
 import { TooltipProvider } from "@/shared/components/ui/Tooltip";
-import { QueryProvider } from "@/shared/providers/QueryProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Weavo",
-  description: "웹 데이터 통합 및 API 자동 생성 플랫폼",
+  description: "Web data integration and automatic API generation",
 };
 
 export default function RootLayout({
@@ -20,9 +20,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <QueryProvider>
+        <AppProviders>
           <TooltipProvider>{children}</TooltipProvider>
-        </QueryProvider>
+        </AppProviders>
       </body>
     </html>
   );

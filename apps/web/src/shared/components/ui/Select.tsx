@@ -7,7 +7,7 @@ import { overlayOffset } from "./ui-metrics";
 
 const styles = {
   selectTrigger:
-    "focus-visible:[outline:var(--border-width-ui)_solid_var(--color-neutral-708)] focus-visible:[outline-offset:0] inline-flex items-center justify-between gap-3 w-full [height:var(--size-control-default)] py-0 px-3 [border:var(--border-width-ui)_solid_var(--color-border)] rounded-md bg-background text-foreground font-ui text-body-sm [font-weight:inherit] text-left cursor-pointer [&[data-placeholder]]:text-muted-foreground [&[aria-invalid='true']]:border-destructive focus-visible:border-ring disabled:[opacity:0.5] disabled:cursor-not-allowed",
+    "focus-visible:control-focus inline-flex items-center justify-between gap-3 w-full [height:var(--size-control-default)] py-0 px-3 [border:var(--border-width-ui)_solid_var(--color-border)] rounded-md bg-background text-foreground font-ui text-body-sm [font-weight:inherit] text-left cursor-pointer [&[data-placeholder]]:text-muted-foreground [&[aria-invalid='true']]:border-destructive focus-visible:border-ring disabled:[opacity:0.5] disabled:cursor-not-allowed",
   selectSmall: "[height:var(--size-control-sm)]",
   selectIcon: "text-muted-foreground [line-height:var(--leading-tight)]",
   selectContent:

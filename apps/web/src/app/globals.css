@@ -343,6 +343,12 @@
   outline-offset: 0;
 }
 
+@utility animate-sign-in-destination {
+  & main:not([data-page-loading]) {
+    animation: var(--animate-content-enter);
+  }
+}
+
 @utility skeleton-shimmer {
   position: relative;
   overflow: hidden;
