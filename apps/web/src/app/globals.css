@@ -83,6 +83,13 @@
   /* Figma: Change review and comparison (125:4567, 125:4663). */
   --spacing-analysis-change-review: 531px;
   --spacing-analysis-response-comparison: 420px;
+  --spacing-dashboard-heading: 110px;
+  --spacing-dashboard-attention: 128px;
+  --spacing-dashboard-summary: 100px;
+  --spacing-dashboard-summary-width: 932px;
+  --spacing-dashboard-source-row: 136px;
+  --spacing-dashboard-source-details-width: 940px;
+  --spacing-dashboard-task-row: 76px;
   /* Figma: Data record details (125:3348). */
   --spacing-record-drawer: 400px;
   /* Figma: Collection rule settings drawer (140:2150). */

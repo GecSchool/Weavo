@@ -1,3 +1,4 @@
+import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { useId } from "react";
 import { Checkbox } from "@/shared/components/ui/Checkbox";
 import { classes } from "@/shared/components/ui/classNames";
@@ -8,12 +9,14 @@ export function ProjectEmailPreference({
   disabled,
   layout = "compact",
   className,
+  pending = false,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   layout?: "compact" | "block";
   className?: string;
+  pending?: boolean;
 }) {
   const id = useId();
   const descriptionId = `${id}-description`;
@@ -28,15 +31,19 @@ export function ProjectEmailPreference({
             ? "flex items-start gap-3 text-label-sm"
             : "flex items-center gap-2 text-label-sm"
         }
-        htmlFor={id}
+        htmlFor={pending ? undefined : id}
       >
-        <Checkbox
-          id={id}
-          checked={checked}
-          disabled={disabled}
-          aria-describedby={descriptionId}
-          onChange={(event) => onChange(event.currentTarget.checked)}
-        />
+        {pending ? (
+          <Skeleton className="size-5" />
+        ) : (
+          <Checkbox
+            id={id}
+            checked={checked}
+            disabled={disabled}
+            aria-describedby={descriptionId}
+            onChange={(event) => onChange(event.currentTarget.checked)}
+          />
+        )}
         Email me when action is needed
       </label>
       <p
