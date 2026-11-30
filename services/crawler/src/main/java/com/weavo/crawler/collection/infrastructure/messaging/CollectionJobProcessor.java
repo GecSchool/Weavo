@@ -5,6 +5,7 @@ import com.weavo.crawler.collection.infrastructure.messaging.Messages.Collection
 import com.weavo.crawler.collection.infrastructure.messaging.Messages.JobIssueDetected;
 import com.weavo.worker.application.AttemptContext;
 import com.weavo.worker.application.JobProcessor;
+import com.weavo.worker.infrastructure.messaging.EventEnvelope;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;

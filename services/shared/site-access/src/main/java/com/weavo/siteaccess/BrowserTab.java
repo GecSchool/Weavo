@@ -4,6 +4,7 @@ import static com.weavo.siteaccess.SiteAccessException.Kind.ACCESS_BLOCKED;
 import static com.weavo.siteaccess.SiteAccessException.Kind.BROWSER_FAILED;
 import static com.weavo.siteaccess.SiteAccessException.Kind.BROWSER_TIMEOUT;
 import static com.weavo.siteaccess.SiteAccessException.Kind.DETAIL_CONTROL_UNAVAILABLE;
+import static com.weavo.siteaccess.SiteAccessException.Kind.LIST_CHANGED;
 import static com.weavo.siteaccess.SiteAccessException.Kind.REQUEST_COORDINATION_FAILED;
 import static com.weavo.siteaccess.SiteAccessException.Kind.RESPONSE_TOO_LARGE;
 import static com.weavo.siteaccess.SiteAccessException.Kind.ROBOTS_DENIED;
@@ -532,7 +533,7 @@ public final class BrowserTab implements AutoCloseable {
             "({url, itemSelector, index, html, selector}) => {"
                 + " if (document.URL.split('#', 1)[0] !== url) return null;"
                 + " const item = document.querySelectorAll(itemSelector)[index];"
-                + " if (item?.outerHTML !== html) return null;"
+                + " if (item?.outerHTML !== html) return 'LIST_CHANGED';"
                 + " try {"
                 + "   const matches = item.querySelectorAll(selector);"
                 + "   return matches.length === 1 ? matches[0] : false;"
@@ -555,7 +556,12 @@ public final class BrowserTab implements AutoCloseable {
     try {
       var element = handle.asElement();
       if (element == null) {
-        if (Boolean.FALSE.equals(handle.jsonValue())) {
+        var value = handle.jsonValue();
+        if ("LIST_CHANGED".equals(value)) {
+          throw new SiteAccessException(
+              LIST_CHANGED, "The verified list row changed before opening");
+        }
+        if (Boolean.FALSE.equals(value)) {
           throw new SiteAccessException(
               DETAIL_CONTROL_UNAVAILABLE, "The verified row has no unique detail control");
         }
