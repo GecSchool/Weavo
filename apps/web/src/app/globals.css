@@ -90,6 +90,14 @@
   --spacing-dashboard-source-row: 136px;
   --spacing-dashboard-source-details-width: 940px;
   --spacing-dashboard-task-row: 76px;
+  --spacing-record-column-compact: 128px;
+  --spacing-record-column: 176px;
+  /* Figma: Data records / Extended (125:3344). */
+  --spacing-record-source: 190px;
+  --spacing-record-collected: 110px;
+  --spacing-record-metadata: calc(
+    var(--spacing-record-source) + var(--spacing-record-collected)
+  );
   /* Figma: Data record details (125:3348). */
   --spacing-record-drawer: 400px;
   /* Figma: Collection rule settings drawer (140:2150). */

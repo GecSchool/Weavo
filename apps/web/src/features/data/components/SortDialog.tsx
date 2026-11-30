@@ -1,3 +1,4 @@
+import { recordFieldOptions } from "../model/recordFilters";
 import { useState } from "react";
 import { Button } from "@/shared/components/ui/Button";
 import { Dialog } from "@/shared/components/ui/Dialog";
@@ -5,8 +6,6 @@ import { Select } from "@/shared/components/ui/Select";
 import type { RecordField, RecordsSort } from "../types/records";
 
 const label = "grid gap-1 text-body-sm font-medium";
-const fieldOptions = (fields: RecordField[]) =>
-  fields.map((field) => ({ value: field.api_name, label: field.display_name }));
 
 export function SortDialog({
   fields,
@@ -41,7 +40,7 @@ export function SortDialog({
           Field
           <Select
             id="record-sort-field"
-            options={fieldOptions(fields)}
+            options={recordFieldOptions(fields)}
             value={draft.field}
             onValueChange={(field) => setDraft({ ...draft, field })}
           />

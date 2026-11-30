@@ -17,7 +17,7 @@ export function FieldsDialog({
   close: () => void;
 }) {
   const [draft, setDraft] = useState(
-    selected.length ? selected : fields.map(({ api_name }) => api_name),
+    selected.length ? selected : fields.map(({ apiName }) => apiName),
   );
   return (
     <Dialog
@@ -42,22 +42,22 @@ export function FieldsDialog({
       }
     >
       <div className="mt-4 grid min-w-0 gap-3">
-        {fields.map(({ api_name, display_name }) => (
+        {fields.map(({ apiName, displayName }) => (
           <label
-            key={api_name}
+            key={apiName}
             className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-2 text-body-sm"
           >
             <Checkbox
-              checked={draft.includes(api_name)}
+              checked={draft.includes(apiName)}
               onChange={(event) =>
                 setDraft(
                   event.target.checked
-                    ? [...draft, api_name]
-                    : draft.filter((name) => name !== api_name),
+                    ? [...draft, apiName]
+                    : draft.filter((name) => name !== apiName),
                 )
               }
             />
-            <span className="wrap-anywhere">{display_name}</span>
+            <span className="wrap-anywhere">{displayName}</span>
           </label>
         ))}
       </div>
