@@ -5,6 +5,7 @@ import { useSessionState } from "@/features/auth/model/AuthProvider";
 import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
 import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { buttonClasses } from "@/shared/components/ui/Button";
+import { workspaceHomeHref } from "@/shared/model/workspaceLinks";
 
 export function LandingActions() {
   const state = useSessionState();
@@ -21,10 +22,10 @@ export function LandingActions() {
   if (state === "signedIn") {
     return (
       <Link
-        href="/projects"
+        href={workspaceHomeHref}
         className={buttonClasses({ size: "lg", className: "no-underline" })}
       >
-        Open projects
+        Open dashboard
       </Link>
     );
   }

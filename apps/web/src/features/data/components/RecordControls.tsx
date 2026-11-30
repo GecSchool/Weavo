@@ -1,3 +1,4 @@
+import { RecordFilterHelp } from "./RecordFilterHelp";
 import { useId, useState } from "react";
 import { Button } from "@/shared/components/ui/Button";
 import { Icon } from "@/shared/components/ui/Icon";
@@ -6,6 +7,7 @@ import type { RecordField, RecordsFilter, RecordsSort } from "../types/records";
 import { FilterDialog } from "./FilterDialog";
 import { SortDialog } from "./SortDialog";
 import { FieldsDialog } from "./FieldsDialog";
+import { RecordControlButtons } from "./RecordControlButtons";
 export function RecordControls({
   fields,
   filters,
@@ -27,7 +29,7 @@ export function RecordControls({
   const filterValueId = useId();
   const options = recordControlsFields(fields);
   const name = (id: string) =>
-    options.find(({ api_name }) => api_name === id)?.display_name ?? id;
+    options.find(({ apiName }) => apiName === id)?.displayName ?? id;
   const close = () => setPanel(undefined);
   return (
     <div className="grid grid-cols-1 gap-3" aria-label="Data controls">
@@ -65,29 +67,16 @@ export function RecordControls({
             </Button>
           );
         })}
-        <Button variant="outline" onClick={() => setPanel("filter")}>
-          Add filter
-        </Button>
-        <Button
-          variant="outline"
-          className="min-w-0 max-w-full"
-          title={`Sort: ${name(sort.field)}`}
-          onClick={() => setPanel("sort")}
-        >
-          <span className="truncate">Sort: {name(sort.field)}</span>{" "}
-          <span className="shrink-0">
-            {sort.direction === "asc" ? "↑" : "↓"}
-          </span>
-        </Button>
-        {fields.length > 0 && (
-          <Button variant="ghost" onClick={() => setPanel("fields")}>
-            Fields
-          </Button>
-        )}
+        <RecordControlButtons
+          sortLabel={name(sort.field)}
+          descending={sort.direction === "desc"}
+          onFilter={() => setPanel("filter")}
+          onSort={() => setPanel("sort")}
+          onFields={() => setPanel("fields")}
+          showFields={fields.length > 0}
+        />
       </div>
-      <p className="m-0 text-body-xs text-muted-foreground">
-        Filters are combined with AND.
-      </p>
+      <RecordFilterHelp />
       {panel === "filter" && (
         <FilterDialog
           fields={options}

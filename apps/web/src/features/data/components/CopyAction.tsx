@@ -1,9 +1,16 @@
 import { useState } from "react";
 import { Button } from "@/shared/components/ui/Button";
 
-export function CopyAction({ value, label }: { value: string; label: string }) {
+export function CopyAction({
+  value,
+  label,
+}: {
+  value?: string;
+  label: string;
+}) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   async function copy() {
+    if (value === undefined) return;
     try {
       await navigator.clipboard.writeText(value);
       setStatus("copied");
@@ -18,6 +25,7 @@ export function CopyAction({ value, label }: { value: string; label: string }) {
         variant="ghost"
         className="col-start-2 row-start-1 w-20"
         aria-label={label}
+        disabled={value === undefined}
         onClick={() => void copy()}
       >
         {status === "copied" ? "Copied" : "Copy"}

@@ -1,7 +1,5 @@
-import { useContext, useId } from "react";
-import { FormField } from "@/shared/components/ui/FormField";
 import { Select } from "@/shared/components/ui/Select";
-import { RuleIssueIds } from "./RuleIssueContext";
+import { RuleField } from "./RuleField";
 
 export function RuleSelect<T extends string>({
   label,
@@ -18,19 +16,11 @@ export function RuleSelect<T extends string>({
   options: readonly T[];
   onChange: (value: T) => void;
 }) {
-  const id = useId();
-  const issue = useContext(RuleIssueIds).get(path);
   return (
-    <FormField
-      id={id}
-      label={label}
-      labelClassName={compactLabel ? "text-rule-label" : undefined}
-    >
+    <RuleField label={label} compactLabel={compactLabel} path={path}>
       {(field) => (
         <Select
           {...field}
-          aria-invalid={issue ? true : undefined}
-          aria-describedby={issue}
           value={value}
           options={options.map((item) => ({
             value: item,
@@ -42,6 +32,6 @@ export function RuleSelect<T extends string>({
           }}
         />
       )}
-    </FormField>
+    </RuleField>
   );
 }

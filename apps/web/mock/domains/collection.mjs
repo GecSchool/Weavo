@@ -1,4 +1,4 @@
-import { publishSampleRecords } from "./analysis.mjs";
+import { publishSampleRecords } from "./analysis/analysis-samples.mjs";
 import { failure, response } from "../http.mjs";
 import { finishLater, jobSource, newJob, now, setIssue } from "../timeline.mjs";
 import { missingProject, ownedProject } from "./projects.mjs";

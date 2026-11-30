@@ -1,15 +1,13 @@
 import { useRecordFilter } from "../model/useRecordFilter";
 import { Button } from "@/shared/components/ui/Button";
+import { FormField } from "@/shared/components/ui/FormField";
 import { Dialog } from "@/shared/components/ui/Dialog";
 import { Input } from "@/shared/components/ui/Input";
 import { Select } from "@/shared/components/ui/Select";
-import { operatorLabels } from "../model/recordFilters";
+import { operatorLabels, recordFieldOptions } from "../model/recordFilters";
 import type { RecordField, RecordsFilter } from "../types/records";
 
 const label = "grid gap-1 text-body-sm font-medium";
-const fieldOptions = (fields: RecordField[]) =>
-  fields.map((field) => ({ value: field.api_name, label: field.display_name }));
-
 export function FilterDialog({
   fields,
   filters,
@@ -32,6 +30,7 @@ export function FilterDialog({
     changeField,
     changeOperator,
     changeValue,
+    completeUrlInput,
   } = useRecordFilter(fields, filters, onAdd);
   const inputType =
     field.type === "datetime"
@@ -42,7 +41,7 @@ export function FilterDialog({
   const choices = operator === "is_null" || field.type === "boolean";
   const localDateTime = !choices && field.type === "datetime";
   const valueHint = bySource
-    ? "Use the Source ID shown in a record’s details."
+    ? "Use the source_id from the Data API."
     : localDateTime
       ? `Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}. The filter is sent in UTC.`
       : undefined;
@@ -77,8 +76,8 @@ export function FilterDialog({
           Field
           <Select
             id="record-filter-field"
-            options={fieldOptions(fields)}
-            value={field.api_name}
+            options={recordFieldOptions(fields)}
+            value={field.apiName}
             onValueChange={changeField}
           />
         </label>
@@ -94,49 +93,45 @@ export function FilterDialog({
             onValueChange={changeOperator}
           />
         </label>
-        <label className={label} htmlFor="record-filter-value">
-          Value
-          {choices ? (
-            <Select
-              id="record-filter-value"
-              options={[
-                {
-                  value: "true",
-                  label: operator === "is_null" ? "Is null" : "True",
-                },
-                {
-                  value: "false",
-                  label: operator === "is_null" ? "Is not null" : "False",
-                },
-              ]}
-              value={value}
-              onValueChange={changeValue}
-            />
-          ) : (
-            <Input
-              id="record-filter-value"
-              type={inputType}
-              step={localDateTime ? 1 : undefined}
-              value={value}
-              onChange={(event) => changeValue(event.target.value)}
-              aria-invalid={!!error}
-              aria-describedby={valueHint ? "record-filter-hint" : undefined}
-            />
-          )}
-        </label>
-        {valueHint && (
-          <p
-            id="record-filter-hint"
-            className="m-0 text-body-xs text-muted-foreground"
-          >
-            {valueHint}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="m-0 text-body-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <FormField
+          id="record-filter-value"
+          label="Value"
+          labelClassName="text-body-sm font-medium"
+          hint={valueHint}
+          feedback={{
+            lines: 2,
+            message: error ? { kind: "field-error", text: error } : undefined,
+          }}
+        >
+          {(control) =>
+            choices ? (
+              <Select
+                {...control}
+                options={[
+                  {
+                    value: "true",
+                    label: operator === "is_null" ? "Is null" : "True",
+                  },
+                  {
+                    value: "false",
+                    label: operator === "is_null" ? "Is not null" : "False",
+                  },
+                ]}
+                value={value}
+                onValueChange={changeValue}
+              />
+            ) : (
+              <Input
+                {...control}
+                type={inputType}
+                step={localDateTime ? 1 : undefined}
+                value={value}
+                onChange={(event) => changeValue(event.currentTarget.value)}
+                onBlur={completeUrlInput}
+              />
+            )
+          }
+        </FormField>
       </form>
     </Dialog>
   );

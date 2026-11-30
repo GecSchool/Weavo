@@ -1,4 +1,7 @@
 import { buttonClasses } from "@/shared/components/ui/Button";
+
+export const dashboardOverviewLayout = "grid gap-8 lg:gap-12";
+
 export const linkStyle = buttonClasses({
   variant: "outline",
   className: "no-underline w-fit",

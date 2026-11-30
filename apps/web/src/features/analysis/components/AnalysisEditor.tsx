@@ -21,7 +21,7 @@ import { NavigationInputs } from "./NavigationInputs";
 import { CommonFieldInputs } from "./CommonFieldInputs";
 type EditorProps = {
   selected: EditorSelection;
-  inline?: boolean;
+  fieldDrawer?: boolean;
   candidate: Candidate;
   sources: AnalysisSource[];
   revision: number;
@@ -36,7 +36,7 @@ type EditorProps = {
 
 export function AnalysisEditor({
   selected,
-  inline,
+  fieldDrawer,
   candidate,
   sources,
   revision,
@@ -101,7 +101,12 @@ export function AnalysisEditor({
     if (selected.existing) {
       extra = (
         <Button
-          variant="destructive"
+          variant={fieldDrawer ? "link" : "destructive"}
+          className={
+            fieldDrawer
+              ? "px-0 text-muted-foreground hover:text-destructive"
+              : undefined
+          }
           disabled={preventSave || saving || base !== revision}
           onClick={removeField}
         >
@@ -140,7 +145,7 @@ export function AnalysisEditor({
     <EditorFrame
       title={title}
       drawer={selected.type !== "field"}
-      inline={inline}
+      fieldDrawer={fieldDrawer}
       saveLabel={selected.type === "connector" ? "Save to draft" : "Save draft"}
       revision={base}
       current={revision}

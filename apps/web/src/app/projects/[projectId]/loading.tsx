@@ -1,16 +1,13 @@
-import { LoadingPlaceholder } from "@/shared/components/LoadingPlaceholder";
-import { Skeleton } from "@/shared/components/ui/Skeleton";
+"use client";
+
+import { usePathname } from "next/navigation";
+import { ProjectRoutePending } from "@/app/projects/ProjectRoutePending";
 
 export default function Loading() {
   return (
-    <main className="mx-auto w-full max-w-workspace-content px-6 py-8">
-      <LoadingPlaceholder label="Loading project page…">
-        <div className="grid gap-4">
-          <Skeleton className="h-8 w-1/3" />
-          <Skeleton className="h-4 w-2/3" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      </LoadingPlaceholder>
-    </main>
+    <ProjectRoutePending
+      pathname={usePathname()}
+      label="Loading project page…"
+    />
   );
 }

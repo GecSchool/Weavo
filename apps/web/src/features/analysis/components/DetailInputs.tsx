@@ -4,7 +4,7 @@ import {
   changeDetailTarget,
   createEmptyDetail,
   detailOpenActions,
-} from "../model/analysisRules";
+} from "../model/fieldConnectorRules";
 import { RuleInput } from "./RuleInput";
 import { RuleSelect } from "./RuleSelect";
 

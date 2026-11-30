@@ -21,6 +21,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { QueryProvider } from "@/shared/providers/QueryProvider";
 import { createApiClient } from "@/shared/services/apiClients";
+import { FilterDialog } from "./FilterDialog";
 import { ProjectRecords } from "./ProjectRecords";
 import { ProjectPageWorkspace } from "@/features/projects/components/ProjectPageWorkspace";
 
@@ -34,6 +35,10 @@ function ProjectDataPageFixture({ projectId }: { projectId: string }) {
 }
 
 const { adapter } = vi.hoisted(() => ({ adapter: vi.fn() }));
+vi.mock("@/features/projects/components/ProjectSwitcher", () => ({
+  ProjectSwitcher: () => null,
+}));
+
 vi.mock("@/features/projects/model/projectServices", () => ({
   useProjectService: () => createProjectService(createApiClient({ adapter })),
 }));
@@ -86,6 +91,7 @@ const second = {
   record_id: 303,
   source_id: "source",
   source_url: "https://example.test/item/303",
+  collected_at: "2026-11-07T00:20:00Z",
   title: "Replacement",
   organization: "City",
 };
@@ -152,8 +158,20 @@ function setup(
   });
 }
 
+async function findEnabledFilterButton() {
+  return waitFor(() => {
+    const button = screen.getByRole("button", { name: "Add filter" });
+    expect(button).toBeEnabled();
+    return button;
+  });
+}
+
 describe("published records", () => {
   beforeAll(() => {
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
     Object.defineProperties(HTMLDialogElement.prototype, {
       showModal: {
         configurable: true,
@@ -170,10 +188,58 @@ describe("published records", () => {
     });
   });
   afterAll(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
     Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
     Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
   });
   beforeEach(() => vi.clearAllMocks());
+
+  it("keeps filter controls visible and inactive until the schema is confirmed", async () => {
+    const pending = Promise.withResolvers<void>();
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url === projectPath) return response(config, 200, project);
+      if (config.url === `${projectPath}/schema`) {
+        await pending.promise;
+        return response(config, 200, { schema_version: 1, fields });
+      }
+      return page(config, [first], null);
+    });
+    show();
+    expect(screen.getByRole("button", { name: "Add filter" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fields" })).toBeDisabled();
+    pending.resolve();
+    expect(await findEnabledFilterButton()).toBeVisible();
+  });
+
+  it("prefills HTTPS on blur and submits a bare address without a blur", () => {
+    const onAdd = vi.fn();
+    render(
+      <FilterDialog
+        fields={[
+          {
+            fieldId: "link",
+            apiName: "link",
+            displayName: "Link",
+            type: "url",
+          },
+        ]}
+        filters={[]}
+        close={vi.fn()}
+        onAdd={onAdd}
+      />,
+    );
+    const value = screen.getByLabelText("Value");
+    fireEvent.change(value, { target: { value: "example.test/notices" } });
+    fireEvent.blur(value);
+    expect(value).toHaveValue("https://example.test/notices");
+    fireEvent.change(value, { target: { value: "example.test/notices?v=1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply filter" }));
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith({
+      field: "link",
+      operator: "eq",
+      value: "https://example.test/notices?v=1",
+    });
+  });
 
   it("retires a rejected cursor and confirms the restart only after the first page loads", async () => {
     const cursors: string[] = [];
@@ -199,11 +265,14 @@ describe("published records", () => {
       </QueryClientProvider>,
     );
     const table = await screen.findByRole("table");
-    expect(within(table).getByText("null")).toBeVisible();
+    expect(
+      within(table).getByRole("columnheader", { name: "Title" }),
+    ).toBeVisible();
+    expect(await within(table).findByText("null")).toBeVisible();
     expect(within(table).getByText('""')).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Next results" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "DATA_UNAVAILABLE",
+      "We couldn’t load records.",
     );
     expect(
       screen.queryByText(/Results restarted from the first page/),
@@ -218,8 +287,19 @@ describe("published records", () => {
         type: "active",
       }),
     );
+    const row = await screen.findByRole("row", { name: /Replacement/ });
+    expect(
+      within(row).getByRole("cell", { name: "Replacement" }),
+    ).toBeVisible();
+    expect(
+      within(row).getByRole("cell", { name: second.source_url }),
+    ).toBeVisible();
+    expect(
+      within(row).getByRole("cell", { name: /Nov 7, 2026/ }),
+    ).toBeVisible();
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
     fireEvent.click(
-      await screen.findByRole("button", { name: "Open record 303" }),
+      within(row).getByRole("button", { name: /^View record 303:/ }),
     );
     const drawer = await screen.findByRole("dialog", {
       name: "Record details",
@@ -246,7 +326,7 @@ describe("published records", () => {
       return page(config, [], null);
     });
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+    fireEvent.click(await findEnabledFilterButton());
     const dialog = await screen.findByRole("dialog", { name: "Add filter" });
     fireEvent.change(within(dialog).getByLabelText("Value"), {
       target: { value: "No matches" },
@@ -264,11 +344,11 @@ describe("published records", () => {
     expect(appliedFilter).toHaveTextContent("Title · Equals · No matches");
     fireEvent.click(appliedFilter);
     expect(
-      await screen.findByRole("button", { name: "Open record 101" }),
+      await screen.findByRole("button", { name: /^View record 101:/ }),
     ).toBeVisible();
   });
 
-  it("filters by the public source ID from a record and retains other conditions", async () => {
+  it("filters by the public source ID and retains other conditions", async () => {
     const sourceId = "1c226765-48b1-4518-ad16-057e8998eb84";
     const record = { ...second, source_id: sourceId, title: "Notice" };
     const earlier = {
@@ -291,7 +371,7 @@ describe("published records", () => {
       return page(config, [earlier], "title-next");
     });
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+    fireEvent.click(await findEnabledFilterButton());
     const filter = within(
       await screen.findByRole("dialog", { name: "Add filter" }),
     );
@@ -303,16 +383,23 @@ describe("published records", () => {
       await screen.findByRole("button", { name: "Next results" }),
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "Open record 303" }),
+      await screen.findByRole("button", { name: /^View record 303:/ }),
     );
     const drawer = within(
       await screen.findByRole("dialog", { name: "Record details" }),
     );
-    const filterSource = await drawer.findByRole("button", {
-      name: "Filter by this source",
-    });
     expect(drawer.queryByText(sourceId)).not.toBeInTheDocument();
-    fireEvent.click(filterSource);
+    fireEvent.click(drawer.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
+    const sourceFilter = within(
+      await screen.findByRole("dialog", { name: "Add filter" }),
+    );
+    fireEvent.keyDown(sourceFilter.getByLabelText("Field"), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Source ID" }));
+    fireEvent.change(sourceFilter.getByLabelText("Value"), {
+      target: { value: sourceId },
+    });
+    fireEvent.click(sourceFilter.getByRole("button", { name: "Apply filter" }));
     expect(
       await screen.findByRole("button", {
         name: "Remove filter for Source ID, Equals",
@@ -369,7 +456,7 @@ describe("published records", () => {
         <ProjectDataPageFixture projectId="project" />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+    fireEvent.click(await findEnabledFilterButton());
     const filter = within(
       await screen.findByRole("dialog", { name: "Add filter" }),
     );
@@ -381,9 +468,9 @@ describe("published records", () => {
       await screen.findByRole("button", { name: "Next results" }),
     );
     expect(
-      await screen.findByRole("button", { name: "Open record 303" }),
+      await screen.findByRole("button", { name: /^View record 303:/ }),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Open record 303" }));
+    fireEvent.click(screen.getByRole("button", { name: /^View record 303:/ }));
     const drawer = within(
       await screen.findByRole("dialog", { name: "Record details" }),
     );
@@ -405,7 +492,7 @@ describe("published records", () => {
       screen.getByRole("button", { name: "Remove filter for Title, Equals" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Open record 303" }),
+      screen.getByRole("button", { name: /^View record 303:/ }),
     ).toBeVisible();
     const beforeRetry = [...queries];
     schemaStatus = 200;
@@ -414,7 +501,7 @@ describe("published records", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
     );
     expect(
-      screen.getByRole("button", { name: "Open record 303" }),
+      screen.getByRole("button", { name: /^View record 303:/ }),
     ).toBeVisible();
     expect(queries).toEqual(beforeRetry);
     expect(drawer.getByText("Replacement")).toBeVisible();
@@ -431,7 +518,7 @@ describe("published records", () => {
       "Showing the last confirmed data view",
     );
     expect(
-      screen.getByRole("button", { name: "Open record 303" }),
+      screen.getByRole("button", { name: /^View record 303:/ }),
     ).toBeVisible();
     projectStatus = 200;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -464,7 +551,7 @@ describe("published records", () => {
     show();
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Open record 303" }),
+        screen.getByRole("button", { name: /^View record 303:/ }),
       ).toBeVisible(),
     );
   });
@@ -497,7 +584,7 @@ describe("published records", () => {
       </QueryClientProvider>,
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "Open record 303" }),
+      await screen.findByRole("button", { name: /^View record 303:/ }),
     );
     const drawer = within(
       await screen.findByRole("dialog", { name: "Record details" }),
@@ -523,10 +610,10 @@ describe("published records", () => {
     expect(detailRevisions).toEqual([1, 2]);
     fireEvent.click(drawer.getByRole("button", { name: "Close" }));
     expect(
-      await screen.findByRole("button", { name: "Open record 101" }),
+      await screen.findByRole("button", { name: /^View record 101:/ }),
     ).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Open record 303" }),
+      screen.queryByRole("button", { name: /^View record 303:/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -558,7 +645,7 @@ describe("published records", () => {
           predicate: ({ queryKey }) => queryKey[4] !== "detail",
         }),
       );
-    fireEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+    fireEvent.click(await findEnabledFilterButton());
     const filter = within(
       await screen.findByRole("dialog", { name: "Add filter" }),
     );
@@ -567,7 +654,7 @@ describe("published records", () => {
     });
     fireEvent.click(filter.getByRole("button", { name: "Apply filter" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Open record 303" }),
+      await screen.findByRole("button", { name: /^View record 303:/ }),
     );
     const drawer = within(
       await screen.findByRole("dialog", { name: "Record details" }),
@@ -578,7 +665,7 @@ describe("published records", () => {
     listStatus = 503;
     await refreshList();
     expect(await drawer.findByRole("alert")).toHaveTextContent(
-      "RECORDS_UNAVAILABLE",
+      "We couldn’t load records.",
     );
     expect(drawer.getByRole("link", { name: second.source_url })).toBeVisible();
 
@@ -588,15 +675,20 @@ describe("published records", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     expect(
+      await screen.findByText(
+        "You don’t have permission to view these records.",
+      ),
+    ).toBeVisible();
+    expect(
       screen.queryByRole("link", { name: second.source_url }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Open record 303" }),
+      screen.queryByRole("button", { name: /^View record 303:/ }),
     ).not.toBeInTheDocument();
     listStatus = 200;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
-      await screen.findByRole("button", { name: "Open record 303" }),
+      await screen.findByRole("button", { name: /^View record 303:/ }),
     ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Remove filter for Title, Equals" }),
@@ -624,7 +716,7 @@ describe("published records", () => {
         <ProjectDataPageFixture projectId="project" />
       </QueryClientProvider>,
     );
-    await screen.findByRole("button", { name: "Open record 101" });
+    await screen.findByRole("button", { name: /^View record 101:/ });
     finished = true;
     await act(async () => {
       client.setQueryData(["projects", "project", "detail"], (old: object) => ({
@@ -633,10 +725,10 @@ describe("published records", () => {
       }));
     });
     expect(
-      await screen.findByRole("button", { name: "Open record 303" }),
+      await screen.findByRole("button", { name: /^View record 303:/ }),
     ).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Open record 101" }),
+      screen.queryByRole("button", { name: /^View record 101:/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -710,9 +802,7 @@ describe("published records", () => {
           <ProjectDataPageFixture projectId="project" />
         </QueryClientProvider>,
       );
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Add filter" }),
-      );
+      fireEvent.click(await findEnabledFilterButton());
       const filter = within(
         await screen.findByRole("dialog", { name: "Add filter" }),
       );
@@ -724,7 +814,7 @@ describe("published records", () => {
         await screen.findByRole("button", { name: "Next results" }),
       );
       expect(
-        await screen.findByRole("button", { name: "Open record 303" }),
+        await screen.findByRole("button", { name: /^View record 303:/ }),
       ).toBeVisible();
 
       changed = true;
@@ -735,7 +825,7 @@ describe("published records", () => {
         }),
       );
       expect(
-        await screen.findByRole("button", { name: "Open record 808" }),
+        await screen.findByRole("button", { name: /^View record 808:/ }),
       ).toBeVisible();
       expect(
         screen.getByText(

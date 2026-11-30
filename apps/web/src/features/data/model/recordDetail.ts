@@ -18,7 +18,7 @@ export function recordDetailLinks(
 ) {
   return {
     source: website(record?.sourceUrl ?? null),
-    list: fields.some(({ api_name }) => api_name === "list_url")
+    list: fields.some(({ apiName }) => apiName === "list_url")
       ? null
       : record?.listUrl,
   };

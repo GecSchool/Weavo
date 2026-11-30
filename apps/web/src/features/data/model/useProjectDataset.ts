@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { activeSchemaOptions } from "@/features/projects/model/projectQueries";
+import {
+  activeSchemaOptions,
+  pollProjectAfterSuccess,
+} from "@/features/projects/model/projectQueries";
 import { useProjectService } from "@/features/projects/model/projectServices";
 import { useProjectPageContext } from "@/features/projects/model/projectPageContext";
 import { isTransientReadError } from "@/shared/model/apiFailure";
-
-const refreshInterval = 8_000;
 
 function canKeepDataset(error: unknown) {
   return error === null || isTransientReadError(error);
@@ -16,8 +17,7 @@ export function useProjectDataset(projectId: string) {
   const schema = useQuery({
     ...activeSchemaOptions(service, projectId),
     enabled: project.isSuccess,
-    refetchInterval: ({ state }) =>
-      state.status === "success" ? refreshInterval : false,
+    refetchInterval: pollProjectAfterSuccess,
   });
   const metadataFailed = project.isError || schema.isError;
   const canShowConfirmedView =

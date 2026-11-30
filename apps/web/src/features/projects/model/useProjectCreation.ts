@@ -1,74 +1,24 @@
 "use client";
 
-import { publicListUrl } from "./projectSourceUrl";
-import { useStartInitialAnalysis } from "./useStartInitialAnalysis";
-import { useProjectService } from "./projectServices";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { NewProject } from "../types/projectApi";
+import { emptyProjectInput } from "./projectCreation";
 import {
-  creationStorage,
-  isConfirmedCreationFailure,
-  isCreationRetryExpired,
-  readCreationAttempt,
-  writeCreationAttempt,
-  type CreationAttempt,
-} from "./projectCreation";
-import { analysisHref } from "./projectLinks";
-import { projectsKey } from "./projectQueries";
+  normalizeProjectInput,
+  validateProjectCreation,
+  type ProjectCreationErrors,
+} from "./projectCreationForm";
+import { useProjectCreationRequest } from "./useProjectCreationRequest";
 
-const empty: NewProject = {
-  name: "",
-  purpose: "",
-  sourceUrls: [""],
-  emailEnabled: false,
-};
-type FieldErrors = {
-  name?: string;
-  purpose?: string;
-  sourceUrls: (string | undefined)[];
-};
-
-function validate(input: NewProject): FieldErrors {
-  const seen = new Set<string>();
-  return {
-    name: input.name ? undefined : "Enter a project name.",
-    purpose: input.purpose ? undefined : "Describe what you want to collect.",
-    sourceUrls: input.sourceUrls.map((source) => {
-      const url = publicListUrl(source);
-      if (!url) return "Enter a public HTTP or HTTPS URL.";
-      if (seen.has(url)) return "This URL is already listed.";
-      seen.add(url);
-    }),
-  };
-}
+export type { ProjectCreationErrors } from "./projectCreationForm";
 
 export function useProjectCreation(userId: string) {
-  const service = useProjectService();
-  const queryClient = useQueryClient();
-  const router = useRouter();
-  const [attempt, setAttempt] = useState(() =>
-    readCreationAttempt(creationStorage(), userId),
-  );
-  const [input, setInput] = useState(() => attempt?.input ?? empty);
-  const [errors, setErrors] = useState<FieldErrors>({ sourceUrls: [] });
-  const [message, setMessage] = useState("");
-  const busy = useRef(false);
-  const create = useMutation({
-    mutationFn: (current: CreationAttempt) =>
-      current.projectId
-        ? Promise.resolve({ projectId: current.projectId })
-        : service.create(current.input, current.key),
-    onSuccess: (_result, current) => {
-      if (!current.projectId)
-        void queryClient.invalidateQueries({
-          queryKey: projectsKey,
-          exact: true,
-        });
-    },
+  const request = useProjectCreationRequest(userId);
+  const { attempt, pending } = request;
+  const [input, setInput] = useState(() => attempt?.input ?? emptyProjectInput);
+  const [errors, setErrors] = useState<ProjectCreationErrors>({
+    sourceUrls: [],
   });
-  const analyze = useStartInitialAnalysis(service, userId);
 
   function changeInput(next: NewProject) {
     setInput(next);
@@ -81,68 +31,19 @@ export function useProjectCreation(userId: string) {
     }));
   }
 
-  function remember(current: CreationAttempt | null) {
-    writeCreationAttempt(creationStorage(), userId, current);
-    setAttempt(current);
-  }
-
-  async function start(current: CreationAttempt) {
-    if (busy.current) return;
-    if (isCreationRetryExpired(current)) {
-      setMessage(
-        "The request is past the safe retry window. Check your project list before starting again.",
-      );
-      return;
-    }
-    busy.current = true;
-    setMessage("");
-    remember(current);
-    try {
-      let projectId: string;
-      try {
-        ({ projectId } = await create.mutateAsync(current));
-      } catch (error) {
-        const rejected = isConfirmedCreationFailure(error);
-        if (rejected) remember(null);
-        setMessage(
-          rejected
-            ? "Control could not create the project. Check the details and try again."
-            : "We couldn’t confirm project creation. Retry to check the same request.",
-        );
-        return;
-      }
-      remember({ ...current, projectId });
-      try {
-        const analysisId = await analyze.mutateAsync(projectId);
-        remember(null);
-        router.push(analysisHref(projectId, analysisId));
-      } catch {
-        setMessage(
-          "Your project was created. You can start analysis again without creating another project.",
-        );
-      }
-    } finally {
-      busy.current = false;
-    }
-  }
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (attempt) return;
-    const next = {
-      ...input,
-      name: input.name.trim(),
-      purpose: input.purpose.trim(),
-      sourceUrls: input.sourceUrls.map((url) => url.trim()),
-    };
-    const fieldErrors = validate(next);
+    if (!request.canSubmit()) return;
+    const next = normalizeProjectInput(input);
+    const fieldErrors = validateProjectCreation(next);
+    setInput(next);
     setErrors(fieldErrors);
     if (
       !fieldErrors.name &&
       !fieldErrors.purpose &&
       !fieldErrors.sourceUrls.some(Boolean)
     ) {
-      void start({
+      void request.start({
         key: crypto.randomUUID(),
         startedAt: Date.now(),
         input: next,
@@ -151,6 +52,7 @@ export function useProjectCreation(userId: string) {
   }
 
   const dirty =
+    !pending &&
     !attempt &&
     (!!input.name ||
       !!input.purpose ||
@@ -162,19 +64,12 @@ export function useProjectCreation(userId: string) {
     input,
     setInput: changeInput,
     errors,
-    message,
+    message: request.message,
     attempt,
-    expired: attempt ? isCreationRetryExpired(attempt) : false,
-    pending: create.isPending || analyze.isPending,
+    expired: request.expired,
+    pending,
     submit,
-    retry: () => {
-      if (attempt) void start(attempt);
-    },
-    discardExpired: () => {
-      if (attempt && isCreationRetryExpired(attempt)) {
-        remember(null);
-        setMessage("");
-      }
-    },
+    retry: request.retry,
+    discardExpired: request.discardExpired,
   };
 }
