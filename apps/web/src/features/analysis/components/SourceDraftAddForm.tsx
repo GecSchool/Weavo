@@ -7,7 +7,7 @@ import { FormField } from "@/shared/components/ui/FormField";
 import { IconButton } from "@/shared/components/ui/IconButton";
 import { Input } from "@/shared/components/ui/Input";
 import { completeHttpUrl } from "@/shared/model/completeHttpUrl";
-import { validateSourceUrl } from "../model/sourceDraftChanges";
+import { validateSourceUrl } from "../model/sourceDraftUrl";
 import type { SourceChange } from "../types/analysis";
 
 export type SourceDraftAddFormProps = {

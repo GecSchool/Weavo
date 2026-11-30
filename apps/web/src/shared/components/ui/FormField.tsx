@@ -48,8 +48,8 @@ export function FormField({
     </Label>
   );
 
-  return (
-    <div className={styles.field}>
+  const content = (
+    <>
       {labelAction ? (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {fieldLabel}
@@ -75,6 +75,17 @@ export function FormField({
           message={{ kind: "field-error", text: error }}
           inline
         />
+      )}
+    </>
+  );
+  const expandsFeedback = feedback?.reserveSpace === false;
+
+  return (
+    <div className={expandsFeedback ? "grid font-ui" : styles.field}>
+      {expandsFeedback ? (
+        <div className={styles.field}>{content}</div>
+      ) : (
+        content
       )}
       {feedback && <FormFieldFeedback {...feedback} id={feedbackId} />}
     </div>

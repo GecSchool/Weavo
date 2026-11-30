@@ -1,3 +1,7 @@
+import {
+  pollProjectAfterSuccess,
+  pollProjectWhileAvailable,
+} from "./projectQueries";
 import { useProjectService } from "./projectServices";
 import { ApiError } from "@/shared/types/ApiError";
 import { useQuery, type Query } from "@tanstack/react-query";
@@ -31,4 +35,14 @@ export function projectWorkspaceName(project: {
     error instanceof ApiError &&
     (error.status === 401 || error.status === 403 || error.status === 404);
   return inaccessible ? "Project" : (project.data?.name ?? "Project");
+}
+
+export function useWorkspaceProjectDetails(projectId: string, section: string) {
+  const poll =
+    section === "Dashboard"
+      ? pollProjectWhileAvailable
+      : section === "Data" || section === "API access"
+        ? pollProjectAfterSuccess
+        : undefined;
+  return useProjectDetails(projectId, poll);
 }

@@ -156,6 +156,10 @@ export type SourceChangeReceipt =
   | { kind: "remove"; revision: number; sourceId: string };
 
 export type AnalysisDraftService = {
+  changeSource: (
+    revision: number,
+    change: SourceChange,
+  ) => Promise<SourceChangeReceipt>;
   get: (signal?: AbortSignal) => Promise<AnalysisSnapshot>;
   save: (
     revision: number,

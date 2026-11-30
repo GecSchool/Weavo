@@ -121,6 +121,7 @@ export function useAnalysisReview(
     canceled,
     retries,
     save,
+    changeSource,
     issues: candidateIssues(save.error),
     changeSource,
     addedSourceIds,

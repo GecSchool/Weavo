@@ -9,6 +9,7 @@ import { createProjectService } from "@/features/projects/services/projectServic
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AuthProvider } from "@/features/auth/model/AuthProvider";
+import { SignInMotionProvider } from "@/features/auth/model/signInMotion";
 import { createSession, type AuthSession } from "@/features/auth/model/session";
 import { createAccountService } from "@/features/auth/services/accountService";
 import { authorizeClient } from "@/features/auth/services/authorizeClient";
@@ -47,7 +48,7 @@ function AppServices({ children }: { children: ReactNode }) {
   return (
     <AuthProvider value={runtime.auth}>
       <WebServicesProvider value={runtime.services}>
-        {children}
+        <SignInMotionProvider>{children}</SignInMotionProvider>
       </WebServicesProvider>
     </AuthProvider>
   );

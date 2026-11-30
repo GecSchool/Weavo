@@ -1,10 +1,9 @@
 "use client";
 
-import { LoadingTable } from "@/shared/components/LoadingTable";
+import { OperationProgressBar } from "@/shared/components/ui/OperationProgressBar";
 import { RetryNotice } from "@/shared/components/RetryNotice";
 import {
   pageTitle,
-  divider,
   muted,
   sectionTitle,
   workspaceTitle,
@@ -13,22 +12,25 @@ import Link from "next/link";
 import {
   collectionResultStatus,
   collectionTaskProgress,
-  issueExplanation,
-  issueTitle,
   jobFinished,
   sourceResultStatus,
-} from "../model/collectionStatus";
+} from "../model/collectionJobLifecycle";
+import { issueExplanation, issueTitle } from "../model/sourceCollectionState";
 import { useProjectActivityContext } from "../model/projectActivityContext";
-import { dashboardHref } from "../model/useProjectDashboard";
-import { linkStyle, textLink } from "./collectionStyles";
+import { dashboardHref } from "../model/projectLinks";
+import { BackToDashboard } from "./BackToDashboard";
+import { textLink } from "./collectionStyles";
 import { ChangeApplicationStatus } from "./ChangeApplicationStatus";
 import { StatusText } from "./StatusText";
+import { CollectionTaskPending } from "./CollectionTaskPending";
+import { CollectionSourceResultRow } from "./CollectionSourceResultRow";
 
 export function CollectionTask() {
   const taskPanel = useProjectActivityContext("taskPanel");
   if (!taskPanel) return null;
   const { projectId, job, sources, failed, retry } = taskPanel;
   const { finished, waiting } = collectionTaskProgress(job);
+  if (!failed && !job) return <CollectionTaskPending projectId={projectId} />;
   const heading = job?.changeResult
     ? "Change application"
     : finished
@@ -64,11 +66,15 @@ export function CollectionTask() {
             <ChangeApplicationStatus
               projectId={projectId}
               change={job.changeResult}
+              hasSourceResults={job.sources.length > 0}
             />
           ) : (
             <section className="grid gap-3" aria-label="Task status">
               <h2 className={sectionTitle}>Task status</h2>
-              <StatusText status={collectionResultStatus(job)} />
+              <div role="status">
+                <StatusText status={collectionResultStatus(job)} />
+              </div>
+              {!finished && <OperationProgressBar />}
               {!jobFinished(job) && (
                 <p className={muted}>
                   Collection and processing may still be in progress. Each
@@ -80,59 +86,71 @@ export function CollectionTask() {
               </p>
             </section>
           )}
-          <section className="grid gap-3" aria-label="Source results">
+          <section
+            id="source-results"
+            tabIndex={-1}
+            className="grid gap-3"
+            aria-label="Source results"
+          >
             <h2 className={sectionTitle}>Source results</h2>
-            <p className={muted}>Results appear as each source finishes.</p>
+            <p className={muted}>
+              {finished
+                ? "Most recent available results for this project."
+                : "Results appear as each source finishes."}
+            </p>
             {job.sources.length === 0 && (
               <p className={muted}>Source results have not been reported.</p>
             )}
             {job.sources.map((result) => {
               const source = sources.find(({ id }) => id === result.id);
               return (
-                <div
+                <CollectionSourceResultRow
                   key={result.id}
-                  className={`${divider} grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto]`}
-                >
-                  <div className="grid gap-1">
-                    <p className="m-0 break-all text-body-sm font-medium">
-                      {source?.listUrl ?? result.id}
-                    </p>
-                    {result.issue && (
-                      <p className={muted}>
-                        {issueExplanation(result.issue) ??
-                          issueTitle(result.issue)}
+                  detail={
+                    <>
+                      <p className="m-0 break-all text-body-sm font-medium">
+                        {source?.listUrl ?? result.id}
                       </p>
-                    )}
-                    {(result.listItemCount !== null ||
-                      result.normalExtractedRecordCount !== null) && (
-                      <p className={muted}>
-                        List items {result.listItemCount ?? "—"} · Successful
-                        extractions {result.normalExtractedRecordCount ?? "—"}
-                      </p>
-                    )}
-                  </div>
-                  <div className="grid justify-items-start gap-2 sm:justify-items-end">
-                    <StatusText status={sourceResultStatus(result)} size="sm" />
-                    {source && result.issue && (
-                      <Link
-                        className={textLink}
-                        href={dashboardHref(projectId, { sourceId: source.id })}
-                      >
-                        Review source
-                      </Link>
-                    )}
-                  </div>
-                </div>
+                      {result.issue && (
+                        <p className={muted}>
+                          {issueExplanation(result.issue) ??
+                            issueTitle(result.issue)}
+                        </p>
+                      )}
+                      {(result.listItemCount !== null ||
+                        result.normalExtractedRecordCount !== null) && (
+                        <p className={muted}>
+                          List items {result.listItemCount ?? "—"} · Successful
+                          extractions {result.normalExtractedRecordCount ?? "—"}
+                        </p>
+                      )}
+                    </>
+                  }
+                  status={
+                    <>
+                      <StatusText
+                        status={sourceResultStatus(result)}
+                        size="sm"
+                      />
+                      {source && result.issue && (
+                        <Link
+                          className={textLink}
+                          href={dashboardHref(projectId, {
+                            sourceId: source.id,
+                          })}
+                        >
+                          Review source
+                        </Link>
+                      )}
+                    </>
+                  }
+                />
               );
             })}
           </section>
         </>
-      ) : (
-        <LoadingTable label="Loading task…" columns={2} />
-      )}
-      <Link href={dashboardHref(projectId)} className={linkStyle}>
-        Back to dashboard
-      </Link>
+      ) : null}
+      <BackToDashboard projectId={projectId} appearance="button" />
     </div>
   );
 }

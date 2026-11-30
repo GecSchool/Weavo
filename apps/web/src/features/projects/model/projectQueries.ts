@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, skipToken } from "@tanstack/react-query";
 import type { ProjectService } from "../types/projectApi";
 
 export const projectsKey = ["projects"] as const;
@@ -66,5 +66,28 @@ export function activeSchemaOptions(
   return queryOptions({
     queryKey: activeSchemaKey(projectId),
     queryFn: ({ signal }) => service.activeSchema(projectId, signal),
+  });
+}
+
+export function initialAnalysisStatusOptions(
+  service: Pick<ProjectService, "getAnalysisStatus">,
+  analysis?: { projectId: string; analysisId: string },
+) {
+  return queryOptions({
+    queryKey: [
+      ...projectScopeKey(analysis?.projectId ?? ""),
+      "analysis-status",
+      analysis?.analysisId,
+    ],
+    queryFn: analysis
+      ? ({ signal }) =>
+          service.getAnalysisStatus(
+            analysis.projectId,
+            analysis.analysisId,
+            signal,
+          )
+      : skipToken,
+    refetchInterval: ({ state }) =>
+      state.data === "RUNNING" && state.status !== "error" ? 1_500 : false,
   });
 }

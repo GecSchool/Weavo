@@ -51,7 +51,15 @@ export type AnalysisMode = "initial" | "schema_revision" | "source_attachment";
 
 export type ProjectSettingsChange = { name?: string; emailEnabled?: boolean };
 
+export type ProjectAnalysisStatus =
+  "RUNNING" | "READY" | "FAILED" | "CANCELLED";
+
 export type ProjectService = {
+  getAnalysisStatus: (
+    projectId: string,
+    analysisId: string,
+    signal?: AbortSignal,
+  ) => Promise<ProjectAnalysisStatus>;
   activeSchema: (
     id: string,
     signal?: AbortSignal,

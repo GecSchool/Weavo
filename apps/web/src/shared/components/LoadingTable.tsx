@@ -8,7 +8,7 @@ export function LoadingTable({
   rows = 3,
 }: {
   label: string;
-  columns: number | readonly string[];
+  columns: number | readonly (string | null)[];
   rows?: number;
 }) {
   const headings =

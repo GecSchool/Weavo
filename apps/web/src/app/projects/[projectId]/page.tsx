@@ -1,3 +1,4 @@
+import { readDashboardView } from "@/features/projects/model/projectLinks";
 import { ProjectOverview } from "@/features/projects/components/ProjectOverview";
 import { SourceCollectionDetails } from "@/features/projects/components/SourceCollectionDetails";
 import { CollectionTask } from "@/features/projects/components/CollectionTask";
@@ -17,12 +18,7 @@ export default async function ProjectDashboardPage({
         task={<CollectionTask />}
         key={projectId}
         projectId={projectId}
-        view={{
-          jobId: typeof query.job === "string" ? query.job : undefined,
-          sourceId: typeof query.source === "string" ? query.source : undefined,
-          analysisId:
-            typeof query.analysis === "string" ? query.analysis : undefined,
-        }}
+        view={readDashboardView(query)}
       />
     </ProjectPageWorkspace>
   );

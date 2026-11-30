@@ -14,13 +14,13 @@ import Link from "next/link";
 import {
   issueExplanation,
   issueTitle,
-  jobFinished,
   recheckStatus,
-  statusLabel,
-} from "../model/collectionStatus";
+} from "../model/sourceCollectionState";
+import { jobFinished } from "../model/collectionJobLifecycle";
+import { statusLabel } from "../model/collectionStatus";
 import { useProjectActivityContext } from "../model/projectActivityContext";
-import { dashboardHref } from "../model/useProjectDashboard";
-import { analysisHref } from "../model/useProjects";
+import { dashboardHref } from "../model/projectLinks";
+import { analysisHref } from "../model/projectLinks";
 import { SourceCollectionHistory } from "./SourceCollectionHistory";
 import { BackToDashboard } from "./BackToDashboard";
 import { linkStyle, textLink } from "./collectionStyles";
