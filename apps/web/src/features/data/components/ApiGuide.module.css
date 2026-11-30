@@ -1,0 +1,22 @@
+@media (prefers-reduced-motion: no-preference) {
+  @supports (interpolate-size: allow-keywords) and selector(::details-content) {
+    .requestOptions {
+      interpolate-size: allow-keywords;
+    }
+
+    .requestOptions::details-content {
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition:
+        block-size var(--duration-ui-fast) ease-out,
+        opacity var(--duration-ui-fast) ease-out,
+        content-visibility var(--duration-ui-fast) allow-discrete;
+    }
+
+    .requestOptions[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
+  }
+}

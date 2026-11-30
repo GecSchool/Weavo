@@ -1,3 +1,7 @@
+import {
+  projectSectionDescriptions,
+  projectSections,
+} from "@/features/projects/model/projectLinks";
 import { ProjectApiEndpoint } from "@/features/data/components/ProjectApiEndpoint";
 import { ProjectApiKeySection } from "@/features/data/components/ProjectApiKeySection";
 import { ProjectPageWorkspace } from "@/features/projects/components/ProjectPageWorkspace";
@@ -11,8 +15,8 @@ export default async function ProjectApiAccessPage({
     <ProjectPageWorkspace projectId={projectId} section="API access">
       <div className="grid max-w-workspace-content gap-8 lg:pt-6">
         <PageHeading
-          title="API access"
-          description="Use your project data in external applications."
+          title={projectSections["api-access"].title}
+          description={projectSectionDescriptions["api-access"]}
         />
         <ProjectApiEndpoint
           key={`endpoint:${projectId}`}

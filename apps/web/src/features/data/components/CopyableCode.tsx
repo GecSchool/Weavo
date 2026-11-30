@@ -1,22 +1,24 @@
 import { Skeleton } from "@/shared/components/ui/Skeleton";
 import { CopyAction } from "./CopyAction";
 
-const codeStyle =
-  "m-0 min-w-0 overflow-x-auto whitespace-pre rounded-sm py-1.5 font-code text-code-sm";
-
 export function CopyableCode({
   text,
   label,
   copyValue = text,
   pendingPrefix,
   multiline,
+  wrap,
 }: {
   text?: string;
   label: string;
   copyValue?: string;
   pendingPrefix?: string;
   multiline?: boolean;
+  wrap?: boolean;
 }) {
+  const codeStyle = `m-0 min-w-0 overflow-x-auto rounded-sm py-1.5 font-code text-code-sm ${
+    wrap ? "whitespace-pre-wrap wrap-anywhere" : "whitespace-pre"
+  }`;
   const marker = (
     <Skeleton
       variant="text"

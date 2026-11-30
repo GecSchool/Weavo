@@ -1,5 +1,5 @@
 import type { ActiveSchema } from "@/features/projects/types/activeSchema";
-import { recordsPath } from "../types/records";
+import { recordsPath } from "../services/recordsPath";
 
 export function apiGuide({
   projectId,
@@ -12,7 +12,7 @@ export function apiGuide({
   base?: string;
   lastConfirmed: boolean;
 }) {
-  const version = schema.schema_version;
+  const version = schema.schemaVersion;
   const endpointTitle = lastConfirmed
     ? "Last confirmed endpoint"
     : "Active endpoint";
