@@ -1,16 +1,16 @@
+import {
+  prepareConnectorEdit,
+  prepareFieldEdit,
+  prepareNavigationEdit,
+} from "./analysisEditorChanges";
 import { useState } from "react";
 import {
-  connectorChange,
   connectorForField,
-  fieldChange,
-  reapplyCommonField,
   reapplyFieldConnector,
-  reapplyListNavigation,
-  sameDraftValue,
-  validateConnector,
-  validateField,
-  validateListNavigation,
-} from "../model/analysisRules";
+} from "../model/fieldConnectorRules";
+import { reapplyCommonField } from "../model/commonFieldRules";
+import { reapplyListNavigation } from "../model/listNavigationRules";
+import { sameDraftValue } from "../model/draftValues";
 import {
   type Candidate,
   type CandidateChanges,
@@ -137,39 +137,21 @@ export function useAnalysisEditor({
 
   function submit() {
     if (preventSave || saving || revision !== base) return;
-    if (baseline.type === "field" && field) {
-      const normalized = {
-        ...field,
-        api_name: field.api_name.trim(),
-        display_name: field.display_name.trim(),
-      };
-      const error = validateField(normalized, candidate.fields);
-      if (error) {
-        setMessage(error);
-        return;
-      }
-      persist(
-        fieldChange(normalized, baseline.existing ? baseline.field : undefined),
-      );
-    } else if (selected.type === "connector" && connector) {
-      const error = validateConnector(connector);
-      if (error) {
-        setMessage(error);
-        return;
-      }
-      persist(connectorChange(selected.sourceId, connector));
-    } else if (selected.type === "navigation" && navigation) {
-      const error = validateListNavigation(navigation);
-      if (error) {
-        setMessage(error);
-        return;
-      }
-      persist({
-        source_rules: [
-          { project_source_id: selected.rule.project_source_id, navigation },
-        ],
-      });
-    }
+    const edit =
+      baseline.type === "field" && field
+        ? prepareFieldEdit(
+            field,
+            candidate.fields,
+            baseline.existing ? baseline.field : undefined,
+          )
+        : selected.type === "connector" && connector
+          ? prepareConnectorEdit(selected.sourceId, connector)
+          : selected.type === "navigation" && navigation
+            ? prepareNavigationEdit(selected.rule.project_source_id, navigation)
+            : undefined;
+    if (!edit) return;
+    if ("error" in edit) setMessage(edit.error);
+    else persist(edit.changes);
   }
 
   return {

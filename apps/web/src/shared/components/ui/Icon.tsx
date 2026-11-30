@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -22,6 +23,7 @@ import { twMerge } from "tailwind-merge";
 const icons = {
   back: ArrowLeft,
   forward: ArrowRight,
+  "up-right": ArrowUpRight,
   check: Check,
   "chevron-down": ChevronDown,
   "chevron-right": ChevronRight,

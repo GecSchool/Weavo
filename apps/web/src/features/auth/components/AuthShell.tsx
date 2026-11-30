@@ -1,12 +1,14 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/shared/components/ui/Logo";
+import { classes } from "@/shared/components/ui/classNames";
 
 type AuthShellProps = {
   title: string;
   description?: string;
   footer?: ReactNode;
   beforeHeading?: ReactNode;
+  motionKey?: string;
   centered?: boolean;
   children: ReactNode;
 };
@@ -16,6 +18,7 @@ export function AuthShell({
   description,
   footer,
   beforeHeading,
+  motionKey,
   centered = false,
   children,
 }: AuthShellProps) {
@@ -30,7 +33,13 @@ export function AuthShell({
         <Logo size="compact" />
       </Link>
       <div className="relative mx-auto w-full max-w-auth-form">
-        <div className="grid gap-6">
+        <div
+          key={motionKey}
+          className={classes(
+            "grid gap-6",
+            motionKey && "motion-safe:animate-content-enter",
+          )}
+        >
           <div className="grid gap-2">
             {beforeHeading}
             <h1 className="m-0 text-auth-heading">{title}</h1>

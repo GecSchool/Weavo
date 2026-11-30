@@ -1,3 +1,7 @@
+import {
+  isResponseObject,
+  readResponseArray,
+} from "@/shared/services/responseReaders";
 import { isHttpStatus } from "@/shared/model/apiFailure";
 import { fieldTypes, type ActiveSchema } from "../types/activeSchema";
 import type { AxiosInstance } from "axios";
@@ -19,9 +23,7 @@ function invalidProjectResponse() {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
+  if (isResponseObject(value)) return value;
   throw invalidProjectResponse();
 }
 
@@ -42,8 +44,7 @@ function nullableCount(value: unknown) {
 }
 
 function listOf<T>(value: unknown, parse: (item: unknown) => T) {
-  if (!Array.isArray(value)) throw invalidProjectResponse();
-  return value.map(parse);
+  return readResponseArray(value, parse, invalidProjectResponse);
 }
 
 function projectItem(value: unknown): ProjectListItem {
@@ -130,23 +131,23 @@ function readActiveSchema(value: unknown): ActiveSchema {
   const version = nullableCount(body.schema_version);
   if (!version) throw invalidProjectResponse();
   return {
-    schema_version: version,
+    schemaVersion: version,
     fields: listOf(body.fields, (value) => {
       const field = asRecord(value);
       const type = fieldTypes.find((item) => item === field.type);
       if (!type || typeof field.nullable !== "boolean")
         throw invalidProjectResponse();
       return {
-        field_id: asString(field.field_id),
-        display_name: asString(field.display_name),
-        api_name: asString(field.api_name),
+        fieldId: asString(field.field_id),
+        displayName: asString(field.display_name),
+        apiName: asString(field.api_name),
         type,
         nullable: field.nullable,
         description:
           field.description === undefined
             ? undefined
             : nullableString(field.description),
-        display_order: nullableCount(field.display_order ?? null),
+        displayOrder: nullableCount(field.display_order ?? null),
       };
     }),
   };
@@ -192,6 +193,24 @@ export function createProjectService(client: AxiosInstance): ProjectService {
         signal,
       });
       return listOf(asRecord(data).sources, projectSource);
+    },
+    async getAnalysisStatus(projectId, analysisId, signal) {
+      const { data } = await client.get<unknown>(
+        `${pathFor(projectId)}/analyses/${encodeURIComponent(analysisId)}`,
+        { signal },
+      );
+      const body = asRecord(data);
+      const { status } = body;
+      if (
+        body.analysis_id !== analysisId ||
+        (status !== "RUNNING" &&
+          status !== "READY" &&
+          status !== "FAILED" &&
+          status !== "CANCELLED")
+      ) {
+        throw invalidProjectResponse();
+      }
+      return status;
     },
     async beginAnalysis(id, sourceIds, mode) {
       const response = await client.post<unknown>(`${pathFor(id)}/analyses`, {

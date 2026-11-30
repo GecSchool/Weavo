@@ -1,3 +1,4 @@
+import { useProjectList } from "../model/useProjectList";
 import type { ReactNode } from "react";
 import { useUnsavedChanges } from "@/shared/model/useUnsavedChanges";
 import { useProjectCreation } from "../model/useProjectCreation";
@@ -14,9 +15,12 @@ export function CreateProjectWorkspace({
 }) {
   const form = useProjectCreation(userId);
   const unsaved = useUnsavedChanges(form.dirty);
+  const projects = useProjectList(false);
+  const hasProjects = projects.data?.some((item) => item.kind === "available");
   return (
     <CreateProjectLayout
       name={name}
+      hasProjects={hasProjects}
       onNavigate={unsaved.onNavigate}
       intro={form.attempt ? undefined : intro}
     >

@@ -1,0 +1,10 @@
+export function CreateProjectHeading() {
+  return (
+    <div className="grid gap-2">
+      <h1 className="m-0 text-auth-heading">Create a project</h1>
+      <p className="m-0 text-body-sm leading-body-sm text-muted-foreground">
+        Define what you want to collect and add a public source.
+      </p>
+    </div>
+  );
+}

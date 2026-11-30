@@ -4,6 +4,7 @@ export const demoEmail = "alex@example.test";
 export const demoPassword = "Weavo-demo1!";
 const refreshCookie = "weavo_refresh";
 const cookieOptions = "Path=/; HttpOnly; Secure; SameSite=Lax";
+const accessTokenLifetime = 5 * 60_000;
 
 function session({ state, headers }) {
   const value = headers.cookie
@@ -34,13 +35,25 @@ export function seed(state) {
   state.sessions = new Map();
   state.access = new Map();
   state.authorize = (authorization) => {
-    const current = state.access.get(authorization?.replace(/^Bearer /, ""));
-    return current ? state.accounts.get(current.email)?.owner : undefined;
+    const token = authorization?.replace(/^Bearer /, "");
+    const current = state.access.get(token);
+    if (!current) return undefined;
+    if (Date.now() >= current.accessExpiresAt) {
+      state.access.delete(token);
+      return undefined;
+    }
+    return state.accounts.get(current.email)?.owner;
   };
 }
 
 function signIn({ state, id }, email) {
-  const next = { email, refresh: id(), access: id(), csrf: id() };
+  const next = {
+    email,
+    refresh: id(),
+    access: id(),
+    csrf: id(),
+    accessExpiresAt: Date.now() + accessTokenLifetime,
+  };
   state.sessions.set(next.refresh, next);
   state.access.set(next.access, next);
   return response(
@@ -91,7 +104,8 @@ export function register({ route }) {
       ) {
         return failure(401, "UNAUTHENTICATED", "Invalid refresh session.");
       }
-      clearSession(ctx.state, current);
+      // Rotation consumes the refresh session. Issued bearer tokens expire separately.
+      ctx.state.sessions.delete(current.refresh);
       return signIn(ctx, current.email);
     },
     publicRoute,

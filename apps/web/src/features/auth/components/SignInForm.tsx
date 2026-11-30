@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Button } from "@/shared/components/ui/Button";
+import { classes } from "@/shared/components/ui/classNames";
 import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
 import type { useSignInFlow } from "../model/useSignInFlow";
@@ -10,20 +11,21 @@ export function SignInForm({
   form: ReturnType<typeof useSignInFlow>;
 }) {
   const { signIn, state, retrySession, submitDisabled } = form;
+  const submitting = signIn.pending || state === "signedIn";
   return (
     <form
-      className="grid gap-6"
+      className="grid"
       noValidate
       onSubmit={signIn.submit}
-      aria-busy={signIn.pending}
+      aria-busy={submitting}
     >
       {state === "sessionLost" && (
-        <p className="m-0 text-body-sm" role="status">
+        <p className="m-0 mb-6 text-body-sm" role="status">
           Your session ended. Sign in again.
         </p>
       )}
       {state === "unavailable" && (
-        <div className="grid gap-2">
+        <div className="mb-6 grid gap-2">
           <p className="m-0 text-body-sm" role="alert">
             We couldn’t restore your session.
           </p>
@@ -39,9 +41,11 @@ export function SignInForm({
       <FormField
         id="sign-in-email"
         label="Email address"
-        error={
-          signIn.emailError && <span role="alert">{signIn.emailError}</span>
-        }
+        feedback={{
+          message: signIn.emailError
+            ? { kind: "field-error", text: signIn.emailError }
+            : undefined,
+        }}
       >
         {(field) => (
           <Input
@@ -51,7 +55,7 @@ export function SignInForm({
             autoComplete="username"
             placeholder="you@example.com"
             value={signIn.email}
-            disabled={signIn.pending}
+            readOnly={submitting}
             onChange={(event) => signIn.changeEmail(event.target.value)}
           />
         )}
@@ -59,11 +63,21 @@ export function SignInForm({
       <FormField
         id="sign-in-password"
         label="Password"
-        error={
-          signIn.passwordError && (
-            <span role="alert">{signIn.passwordError}</span>
-          )
+        labelAction={
+          <Link
+            className="-my-0.5 ml-auto rounded-sm py-0.5 text-label-sm text-foreground underline underline-offset-4 hover:decoration-2 focus-visible:[outline:var(--border-width-emphasis)_solid_var(--ui-foreground)] focus-visible:outline-offset-2"
+            href="/reset-password"
+          >
+            Forgot password?
+          </Link>
         }
+        feedback={{
+          message: signIn.passwordError
+            ? { kind: "field-error", text: signIn.passwordError }
+            : signIn.requestError
+              ? { kind: "form-error", text: signIn.requestError }
+              : undefined,
+        }}
       >
         {(field) => (
           <Input
@@ -73,24 +87,20 @@ export function SignInForm({
             autoComplete="current-password"
             placeholder="Enter your password"
             value={signIn.password}
-            disabled={signIn.pending}
+            readOnly={submitting}
             onChange={(event) => signIn.changePassword(event.target.value)}
           />
         )}
       </FormField>
-      <Link
-        className="w-fit text-label-sm text-foreground no-underline hover:underline"
-        href="/reset-password"
+      <Button
+        type="submit"
+        disabled={submitDisabled}
+        className={classes(
+          "mt-auth-submit",
+          submitting && "disabled:[opacity:1]",
+        )}
       >
-        Forgot password?
-      </Link>
-      {signIn.requestError && (
-        <p role="alert" className="m-0 text-body-sm text-destructive">
-          {signIn.requestError}
-        </p>
-      )}
-      <Button type="submit" disabled={submitDisabled}>
-        {signIn.pending ? "Signing in…" : "Sign in"}
+        {submitting ? "Signing in…" : "Sign in"}
       </Button>
     </form>
   );
