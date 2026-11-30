@@ -878,6 +878,8 @@ Control Service ─ 적재 작업 큐 ─ Ingestion Service ─ RDS PostgreSQL
 
 ### 7.3 수집·데이터·API
 
+- 기존 프로젝트·출처 조회에서 현재 열린 문제와 해당 출처의 재확인 작업을 제공한다. 최신 수집 5회 이력은 독립적으로 표시한다. 승인 후 작업의 변경 종류, 적용·보류·완료·실패, 공개 API 버전과 삭제 보류는 기존 작업 조회를 사용한다.
+
 - 공유 출처는 정규화 URL·목록 범위·초기 동작·목록 이동 설정이 정확히 같을 때만 공유하고 애매하면 별도 출처로 둔다. Control의 비교·생성을 직렬화한다. 최초 분석은 출처별 목록 첫 페이지와 필요한 상세 최대 3건을 검증하며 1~2건이면 존재하는 만큼 확인한다. 상세는 항상 브라우저다. 다음 이동의 예상 변화가 없으면 이동 종류별로 메시지 명세 20.2의 정상 종료·실패 기준을 적용한다. 가상화 DOM의 항목 재선택은 실제 사이트로 검증한다.
 - 필드값은 JSONB(field_id→타입별 스칼라 또는 null)로 저장한다. 전역 record_id 시퀀스는 프로젝트별 연속을 보장하지 않으며 동일 프로젝트 쓰기는 상태 행을 잠근다. 각 수집 결과의 역순 저장을 적용한다. Analysis·Crawler·Ingestion은 HTML 추출·타입 변환을 공통 모듈로 수행한다. 가공 코드가 있는 필드는 격리된 파서 실행기에 내부 동기 HTTP로 코드를 보내 실행한다. 승인된 parser.code의 값 가공은 격리 실행기가 수행한다. 호출 서비스는 공통 모듈로 반환값을 타입 변환하며 추가 공백 정규화는 적용하지 않는다.
 - DB 최신값 조회는 targets에 project_id·project_source_id 쌍을 넣어 Ingestion이 대상별 최대 3건을 조회한다. Data API의 source_id 표시는 Data가 Control의 내부 POST /internal/v1/project-sources:resolve에 project_source_id 목록을 보내 project_source_id·source_id 매핑을 확인한다. 확인 실패 시 503이며 다른 출처를 추정하지 않는다. 삭제 중 늦은 조회는 원본 연결 상태로 차단한다.

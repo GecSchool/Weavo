@@ -35,6 +35,9 @@ export function projectListOptions(service: ProjectService) {
   });
 }
 
+export const projectRecordsKey = (projectId: string) =>
+  [...projectScopeKey(projectId), "records"] as const;
+
 export const activeSchemaKey = (projectId: string) =>
   [...projectScopeKey(projectId), "schema"] as const;
 

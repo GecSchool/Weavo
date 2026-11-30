@@ -22,13 +22,15 @@ it("loads and caches a project through the injected service contract", async () 
     sources: [],
   };
   const service: ProjectService = {
+    getAnalysisStatus: vi.fn(),
     activeSchema: vi.fn(),
     list: vi.fn(),
     get: vi.fn().mockResolvedValue(detail),
     create: vi.fn(),
     listSources: vi.fn(),
     beginAnalysis: vi.fn(),
-    getAnalysisStatus: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
   };
   const cache = createQueryClient();
   function Wrapper({ children }: { children: ReactNode }) {
