@@ -1,13 +1,11 @@
 "use client";
 
-import { loadPublishedSamples } from "@/features/data/services/publishedSamples";
-import { createAnalysisService } from "@/features/analysis/services/analysisService";
-import type { AnalysisServices } from "@/features/analysis/types/analysis";
 import { WebServicesProvider } from "@/features/webServices";
 import { createProjectService } from "@/features/projects/services/projectService";
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AuthProvider } from "@/features/auth/model/AuthProvider";
+import { SignInMotionProvider } from "@/features/auth/model/signInMotion";
 import { createSession, type AuthSession } from "@/features/auth/model/session";
 import { createAccountService } from "@/features/auth/services/accountService";
 import { authorizeClient } from "@/features/auth/services/authorizeClient";
@@ -31,12 +29,6 @@ function AppServices({ children }: { children: ReactNode }) {
     );
     return {
       services: {
-        analysis: {
-          draft: (projectId, analysisId) =>
-            createAnalysisService(client, projectId, analysisId),
-          publishedSamples: (projectId, version, signal) =>
-            loadPublishedSamples(client, projectId, version, signal),
-        } satisfies AnalysisServices,
         projects: createProjectService(client),
       },
       auth: { session, account: createAccountService(client) },
@@ -45,7 +37,7 @@ function AppServices({ children }: { children: ReactNode }) {
   return (
     <AuthProvider value={runtime.auth}>
       <WebServicesProvider value={runtime.services}>
-        {children}
+        <SignInMotionProvider>{children}</SignInMotionProvider>
       </WebServicesProvider>
     </AuthProvider>
   );

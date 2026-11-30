@@ -3,7 +3,7 @@ import { classes } from "./classNames";
 
 const styles = {
   button:
-    "font-ui text-label-sm inline-flex items-center justify-center gap-2 border border-solid border-transparent rounded-md whitespace-nowrap cursor-pointer [transition:background-color_var(--duration-ui-fast),_box-shadow_var(--duration-ui-fast)] focus-visible:[outline:var(--border-width-ui)_solid_var(--color-neutral-708)] focus-visible:[outline-offset:0] disabled:[opacity:0.5] disabled:cursor-not-allowed disabled:hover:[filter:none]",
+    "font-ui text-label-sm inline-flex items-center justify-center gap-2 border border-solid border-transparent rounded-md whitespace-nowrap cursor-pointer [transition:background-color_var(--duration-ui-fast),_box-shadow_var(--duration-ui-fast)] focus-visible:control-focus disabled:[opacity:0.5] disabled:cursor-not-allowed disabled:hover:[filter:none]",
   size_default: "[height:var(--size-control-default)] py-0 px-4",
   size_sm: "[height:var(--size-control-sm)] py-0 px-3 text-label-xs",
   size_lg: "[height:var(--size-control-lg)] py-0 px-8",

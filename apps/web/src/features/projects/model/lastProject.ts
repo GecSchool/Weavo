@@ -20,4 +20,13 @@ export function useRememberLastProject(userId?: string, projectId?: string) {
     }
   }, [projectId, userId]);
 }
+import type { ProjectListItem } from "../types/projectApi";
 import { useEffect } from "react";
+
+export function chooseAvailableProject(
+  projects: ProjectListItem[],
+  last: string | null,
+) {
+  const available = projects.filter((project) => project.kind === "available");
+  return available.find((project) => project.id === last) ?? available[0];
+}

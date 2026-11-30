@@ -134,7 +134,11 @@ export function Dialog({
       )}
       {kind === "dialog" && (
         <IconButton
-          variant={placement === "drawer" ? "outline" : "ghost"}
+          variant={
+            placement === "drawer" && drawerVariant === "rule"
+              ? "outline"
+              : "ghost"
+          }
           className={placement === "drawer" ? styles.drawerClose : styles.close}
           icon="close"
           label="Close"

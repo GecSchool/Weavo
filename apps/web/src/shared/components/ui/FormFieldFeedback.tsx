@@ -4,11 +4,13 @@ import { classes } from "./classNames";
 export type FormFeedback = {
   message?: { kind: "field-error" | "form-error" | "status"; text: ReactNode };
   lines?: 1 | 2;
+  reserveSpace?: boolean;
 };
 
 export function FormFieldFeedback({
   message,
   lines = 1,
+  reserveSpace = true,
   id,
   inline = false,
 }: FormFeedback & { id?: string; inline?: boolean }) {
@@ -19,6 +21,7 @@ export function FormFieldFeedback({
       className={classes(
         "m-0 text-body-sm wrap-anywhere",
         !inline && "motion-safe:animate-fade-in",
+        !inline && !reserveSpace && "py-form-feedback-y",
         message.kind === "status"
           ? "text-muted-foreground"
           : message.kind === "field-error"
@@ -29,7 +32,22 @@ export function FormFieldFeedback({
       {message.text}
     </p>
   );
+
   if (inline) return text ?? null;
+
+  if (!reserveSpace) {
+    return (
+      <div
+        id={id}
+        className={classes(
+          "grid motion-safe:transition-[grid-template-rows] motion-safe:duration-(--duration-ui-fast) motion-safe:ease-out",
+          message ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">{text}</div>
+      </div>
+    );
+  }
 
   return (
     <div

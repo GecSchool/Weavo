@@ -1,5 +1,3 @@
-import type { ActiveSchema } from "./activeSchema";
-
 export type ProjectSummary = {
   id: string;
   name: string;
@@ -44,11 +42,15 @@ export type NewProject = {
 
 export type AnalysisMode = "initial" | "schema_revision" | "source_attachment";
 
+export type ProjectAnalysisStatus =
+  "RUNNING" | "READY" | "FAILED" | "CANCELLED";
+
 export type ProjectService = {
-  activeSchema: (
-    id: string,
+  getAnalysisStatus: (
+    projectId: string,
+    analysisId: string,
     signal?: AbortSignal,
-  ) => Promise<ActiveSchema | null>;
+  ) => Promise<ProjectAnalysisStatus>;
   list: (signal?: AbortSignal) => Promise<ProjectListItem[]>;
   get: (id: string, signal?: AbortSignal) => Promise<ProjectDetails>;
   create: (

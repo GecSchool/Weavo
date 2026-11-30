@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { OperationProgressBar } from "./OperationProgressBar";
 
 export function OperationProgress({
   title,
@@ -30,11 +31,7 @@ export function OperationProgress({
         )}
       </div>
       <div aria-hidden="true" className="h-1">
-        {showIndicator && (
-          <div className="h-full overflow-hidden rounded-full bg-border">
-            <div className="h-full w-1/3 rounded-full bg-primary motion-safe:animate-operation-progress" />
-          </div>
-        )}
+        {showIndicator && <OperationProgressBar />}
       </div>
       <p
         role="status"

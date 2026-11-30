@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "@/shared/types/ApiError";
 import { useAuthRuntime } from "./AuthProvider";
+import { readEmailAddress } from "./authValidation";
 
 export function useSignIn() {
   const { session } = useAuthRuntime();
@@ -20,11 +21,10 @@ export function useSignIn() {
     if (login.isPending) {
       return;
     }
-    const address = email.trim();
-    const invalidEmail = !/^[^\s@]+@[^\s@]+$/.test(address);
-    setEmailError(invalidEmail ? "Enter a valid email address." : "");
+    const address = readEmailAddress(email);
+    setEmailError(address ? "" : "Enter a valid email address.");
     setPasswordError(password ? "" : "Enter your password.");
-    if (!invalidEmail && password) {
+    if (address && password) {
       login.mutate({ email: address, password });
     }
   }
@@ -38,6 +38,7 @@ export function useSignIn() {
     requestError:
       login.isError && !incorrect ? "We couldn’t sign you in. Try again." : "",
     pending: login.isPending,
+    succeeded: login.isSuccess,
     changeEmail(value: string) {
       setEmail(value);
       setEmailError("");

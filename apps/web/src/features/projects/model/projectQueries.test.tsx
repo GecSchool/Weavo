@@ -22,7 +22,7 @@ it("loads and caches a project through the injected service contract", async () 
     sources: [],
   };
   const service: ProjectService = {
-    activeSchema: vi.fn(),
+    getAnalysisStatus: vi.fn(),
     list: vi.fn(),
     get: vi.fn().mockResolvedValue(detail),
     create: vi.fn(),
