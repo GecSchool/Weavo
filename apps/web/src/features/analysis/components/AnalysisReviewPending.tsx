@@ -20,7 +20,7 @@ export function AnalysisReviewPending({
 }) {
   return (
     <ProjectWorkspace
-      projectId={projectId}
+      projectId={viewer ? projectId : undefined}
       name={name}
       section="Collection settings"
       viewer={viewer}
