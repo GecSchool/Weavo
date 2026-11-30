@@ -5,7 +5,11 @@ import {
   projectsKey,
 } from "@/features/projects/model/projectQueries";
 import { ApiError } from "@/shared/types/ApiError";
-import type { AnalysisDraftService, CandidateChanges } from "../types/analysis";
+import type {
+  AnalysisDraftService,
+  CandidateChanges,
+  SourceChange,
+} from "../types/analysis";
 import type { useProjectDetails } from "@/features/projects/model/useProjectDetails";
 import type { useDraftJobs } from "./useDraftJobs";
 import type { useDraftReceipt } from "./useDraftReceipt";
@@ -84,6 +88,48 @@ export function useDraftMutations({
       refreshConflict(error, revision);
     },
   });
+  const changeSource = useMutation({
+    mutationFn: ({
+      revision,
+      change,
+    }: {
+      revision: number;
+      change: SourceChange;
+    }) => service.changeSource(revision, change),
+    onSuccess: (receipt) => {
+      if (receipt.kind === "add") {
+        trackJob(receipt.sourceId, receipt.jobId, {
+          addition: receipt.revision,
+        });
+        setNotice("Source added to the draft. Waiting for analysis.");
+      } else {
+        update((previous) => ({
+          ...previous,
+          minRevision: Math.max(previous.minRevision, receipt.revision),
+          removals: [...new Set([...previous.removals, receipt.sourceId])],
+        }));
+        setNotice(
+          "Source removal added to the draft. Published data is unchanged.",
+        );
+      }
+      reloadAnalysis();
+      refreshProject();
+    },
+    onError: (error, { revision }) => {
+      if (error instanceof ApiError && error.code === "REVISION_CONFLICT") {
+        refreshConflict(error, revision);
+        setNotice(
+          "The draft changed. Review the latest revision and submit the source change again.",
+        );
+      } else {
+        setNotice(
+          "The source change could not be confirmed. Check the draft before trying again.",
+        );
+        reloadAnalysis();
+      }
+      refreshProject();
+    },
+  });
   const retry = useMutation({
     mutationFn: ({ sourceId }: { sourceId: string; revision: number }) =>
       service.retry(sourceId),
@@ -131,5 +177,5 @@ export function useDraftMutations({
     },
   });
 
-  return { save, retry, approve, cancel };
+  return { save, changeSource, retry, approve, cancel };
 }

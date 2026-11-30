@@ -1411,6 +1411,14 @@
                       "format": "uuid",
                       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     },
+                    "mode": {
+                      "enum": [
+                        "initial",
+                        "schema_revision",
+                        "source_attachment"
+                      ],
+                      "description": "분석 생성 시 선택한 방식. 구버전 응답에서는 생략할 수 있다."
+                    },
                     "status": {
                       "enum": [
                         "RUNNING",

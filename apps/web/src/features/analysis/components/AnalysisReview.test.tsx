@@ -179,6 +179,85 @@ describe("analysis review", () => {
 
   beforeEach(() => window.sessionStorage.clear());
 
+  it("posts an initial review source with the current revision and refreshes the list", async () => {
+    const submit = vi.fn();
+    let added = false;
+    const newUrl = "https://example.test/funding";
+    const extra = { ...source, project_source_id: "funding", list_url: newUrl };
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      const path = config.url ?? "";
+      if (config.method === "post" && path.endsWith("/sources")) {
+        submit(JSON.parse(String(config.data)));
+        added = true;
+        return response(config, 201, {
+          analysis_id: "draft",
+          project_source_id: "funding",
+          candidate_revision: 2,
+          job_id: "funding-retry",
+        });
+      }
+      if (path.endsWith("/jobs/funding-retry"))
+        return response(config, 200, {
+          job_id: "funding-retry",
+          status: "SUCCEEDED",
+        });
+      if (path.endsWith("/schema"))
+        throw new AxiosError(
+          "Schema unavailable",
+          undefined,
+          config,
+          undefined,
+          await response(config, 404, { code: "SCHEMA_NOT_FOUND" }),
+        );
+      if (path.endsWith("/analyses/draft")) {
+        const draft = successfulDraft(added ? 2 : 1);
+        if (added) {
+          draft.sources.push({
+            ...draft.sources[0],
+            project_source_id: "funding",
+          });
+          draft.candidate.source_rules.push({
+            ...draftRule,
+            project_source_id: "funding",
+            navigation: { ...draftRule.navigation, list_url: newUrl },
+          });
+        }
+        return response(config, 200, { ...draft, mode: "initial" });
+      }
+      return response(config, 200, {
+        project_id: "project",
+        name: "Notices",
+        purpose: "Collect notices",
+        status: "AWAITING_APPROVAL",
+        email_enabled: false,
+        current_analysis_id: "draft",
+        current_job_id: null,
+        sources: added ? [source, extra] : [source],
+      });
+    });
+
+    render(
+      <QueryProvider>
+        <AnalysisReviewFixture projectId="project" analysisId="draft" />
+      </QueryProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Add source" }),
+    );
+    const field = screen.getByRole("textbox", { name: "Public list page URL" });
+    await waitFor(() => expect(field).toHaveFocus());
+    fireEvent.change(field, { target: { value: "example.test/funding" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledExactlyOnceWith({
+        analysis_id: "draft",
+        expected_revision: 1,
+        list_url: newUrl,
+      }),
+    );
+    expect(await screen.findByRole("link", { name: newUrl })).toBeVisible();
+  });
+
   it("confirms unsaved changes before dismissing the common field drawer", async () => {
     adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
       if (config.url?.endsWith("/analyses/draft")) {
