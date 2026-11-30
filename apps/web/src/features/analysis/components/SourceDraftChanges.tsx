@@ -3,11 +3,8 @@ import { PendingSourceRetry } from "./PendingSourceRetry";
 import { useDialogSelection } from "@/shared/model/useDialogSelection";
 import type { ProjectSource } from "@/features/projects/types/projectApi";
 import { SourceRemovalReview } from "./SourceRemovalReview";
-import {
-  analysisSourceReview,
-  type SourceRetryStatus,
-} from "../model/analysisSourceReview";
-import { sourceName } from "../model/analysisReviewData";
+import type { SourceRetryStatus } from "../model/analysisSourceReview";
+import { sourceDraftReview } from "../model/sourceDraftChanges";
 import type {
   AnalysisSnapshot,
   CandidateChanges,
@@ -62,28 +59,19 @@ export function SourceDraftChanges({
   const detailId = details.value;
   const removalDialog = useDialogSelection<ProjectSource>();
   const removal = removalDialog.value;
-  const review = analysisSourceReview(
+  const { rows, pendingRetries } = sourceDraftReview({
     snapshot,
+    sources,
     retries,
-    retryDisabled,
+    addedSourceIds,
     removed,
-  );
-  const connected = new Map(sources.map((source) => [source.id, source]));
-  const urls = new Map(sources.map((source) => [source.id, source.listUrl]));
-  for (const rule of snapshot.candidate?.source_rules ?? []) {
-    urls.set(rule.project_source_id, rule.navigation.list_url);
-  }
-  for (const source of snapshot.sources) {
-    const id = source.project_source_id;
-    if (!urls.has(id))
-      urls.set(id, sourceName(id, sources, snapshot.candidate));
-  }
-  const ordered = [...urls].sort(
-    ([left], [right]) =>
-      Number(right === selectedSource) - Number(left === selectedSource),
-  );
-  const detailLabel = detailId && urls.get(detailId);
-  const detail = review.rows.find(({ id }) => id === detailId);
+    excluded,
+    selectedSource,
+    pendingChange,
+    retryDisabled,
+    disabled,
+  });
+  const detail = rows.find(({ id }) => id === detailId);
   return (
     <section className="grid gap-4" aria-label="Source changes">
       <h2 className={heading}>Source changes</h2>
@@ -91,19 +79,11 @@ export function SourceDraftChanges({
         Changes apply after approval. Current sources and published records
         remain available while you review this draft.
       </p>
-      {review.pendingRetries.map((retry) => (
+      {pendingRetries.map((retry) => (
         <PendingSourceRetry key={retry.sourceId} retry={retry} compact />
       ))}
       <SourceDraftTable
-        ordered={ordered}
-        connected={connected}
-        review={review}
-        removed={removed}
-        excluded={excluded}
-        addedSourceIds={addedSourceIds}
-        pendingChange={pendingChange}
-        disabled={disabled}
-        retryDisabled={retryDisabled}
+        rows={rows}
         onRetry={onRetry}
         onSave={onSave}
         onDetails={details.show}
@@ -117,19 +97,11 @@ export function SourceDraftChanges({
         pending={pendingChange?.kind === "add"}
         onChange={onChange}
       />
-      {detailLabel && (
+      {detail && (
         <AnalysisSourceDetails
-          source={detail?.source}
-          label={detailLabel}
-          status={
-            detail?.failed
-              ? "Failed"
-              : detail?.source.status === "SUCCEEDED"
-                ? "Complete"
-                : detail
-                  ? "Analysis pending"
-                  : "Not analyzed in this draft"
-          }
+          source={detail.analysis}
+          label={detail.url}
+          status={detail.detailStatus}
           close={details.close}
           open={details.open}
           onExitComplete={details.onExitComplete}
