@@ -1,3 +1,4 @@
+import { completeHttpUrl } from "@/shared/model/completeHttpUrl";
 import { type ListNavigation, type Pagination } from "../types/analysis";
 
 import { RuleInput } from "./RuleInput";
@@ -77,7 +78,12 @@ export function NavigationInputs({
             label="List URL template"
             path="pagination.url_template"
             value={p.url_template ?? ""}
+            type="url"
             onChange={(url_template) => update({ url_template })}
+            onBlur={(text) => {
+              const url_template = completeHttpUrl(text);
+              if (url_template !== text) update({ url_template });
+            }}
           />
           <RuleInput
             label="Start"

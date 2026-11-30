@@ -9,6 +9,7 @@ export function snapshot(draft, scenarios, project) {
     draft.validation === "PENDING" ? draft.revision - 1 : draft.revision;
   return {
     analysis_id: draft.id,
+    mode: draft.mode,
     status: draft.status,
     candidate_revision: draft.revision,
     validation_status: draft.validation,

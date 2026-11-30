@@ -6,6 +6,7 @@ type TextProps = {
   path: string;
   value: string;
   onChange: (value: string) => void;
+  onBlur?: (value: string) => void;
   type?: "text" | "number" | "url";
 };
 
@@ -15,6 +16,7 @@ export function RuleInput({
   path,
   value,
   onChange,
+  onBlur,
   type = "text",
 }: TextProps) {
   return (
@@ -24,7 +26,8 @@ export function RuleInput({
           {...field}
           type={type}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          onBlur={onBlur && ((event) => onBlur(event.currentTarget.value))}
         />
       )}
     </RuleField>

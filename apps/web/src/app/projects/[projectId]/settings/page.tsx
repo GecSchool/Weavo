@@ -1,3 +1,7 @@
+import {
+  projectSectionDescriptions,
+  projectSections,
+} from "@/features/projects/model/projectLinks";
 import { PageHeading } from "@/shared/components/PageHeading";
 import { ProjectDeletion } from "@/features/projects/components/ProjectDeletion";
 import { ProjectSourcesSettings } from "@/features/projects/components/ProjectSourcesSettings";
@@ -17,8 +21,8 @@ export default async function ProjectSettingsPage({
       sourceId={typeof query.source === "string" ? query.source : undefined}
       heading={
         <PageHeading
-          title="Project settings"
-          description="Manage your project, sources and notifications."
+          title={projectSections["settings"].title}
+          description={projectSectionDescriptions["settings"]}
         />
       }
     >

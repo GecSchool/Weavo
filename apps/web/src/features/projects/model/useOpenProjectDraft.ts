@@ -1,3 +1,4 @@
+import { captureScreenLocation } from "./screenLocation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import {
@@ -76,22 +77,26 @@ export function useOpenProjectDraft(projectId: string, collection: boolean) {
         return checkDraft();
       }
     },
-    onSuccess: (result, { sourceId }) => {
+    onSuccess: (result) => {
       if (result.kind !== "ready") return;
       void cache.invalidateQueries({ queryKey: projectsKey, exact: true });
       void cache.invalidateQueries({ queryKey: projectScopeKey(projectId) });
-      const url = analysisHref(projectId, result.analysisId);
-      if (collection) {
-        router.push(url);
-        return;
-      }
-      const params = new URLSearchParams({ manage: "sources" });
-      if (sourceId) params.set("source", sourceId);
-      router.push(`${url}?${params}`);
     },
   });
   const checkingDraft = draft.isPending && draft.variables?.action === "check";
   const draftAction: "check" | "start" =
     checkingDraft || draft.data?.kind === "unconfirmed" ? "check" : "start";
-  return { draft, checkingDraft, draftAction };
+  function openDraft(input: { action: "start" | "check"; sourceId?: string }) {
+    const isCurrentScreen = captureScreenLocation();
+    draft.mutate(input, {
+      onSuccess: (result) => {
+        if (result.kind !== "ready" || !isCurrentScreen()) return;
+        const url = analysisHref(projectId, result.analysisId);
+        const query =
+          input.sourceId && new URLSearchParams({ source: input.sourceId });
+        router.push(query ? `${url}?${query}` : url);
+      },
+    });
+  }
+  return { draft: { ...draft, mutate: openDraft }, checkingDraft, draftAction };
 }

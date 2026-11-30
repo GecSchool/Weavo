@@ -1,5 +1,6 @@
 import { failure, response } from "../http.mjs";
-import { draftFor, defaultRule, validateDraft } from "./analysis.mjs";
+import { draftFor } from "./analysis.mjs";
+import { defaultRule, validateDraft } from "./analysis/analysis-candidate.mjs";
 import {
   missingProject,
   makeSource,

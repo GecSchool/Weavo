@@ -68,6 +68,7 @@ export function useAnalysisReview(
 
   const analysis = useQuery({
     ...draftOptions,
+    refetchOnMount: "always",
     refetchInterval: ({ state }) =>
       !approval &&
       !canceled &&
@@ -121,7 +122,6 @@ export function useAnalysisReview(
     canceled,
     retries,
     save,
-    changeSource,
     issues: candidateIssues(save.error),
     changeSource,
     addedSourceIds,

@@ -3,6 +3,7 @@ import type { ActiveSchema } from "@/features/projects/types/activeSchema";
 import { Spinner } from "@/shared/components/ui/Spinner";
 import { workspaceTitle } from "@/shared/components/workspaceStyles";
 import type { AnalysisSnapshot } from "../types/analysis";
+import { initialReviewIntro, muted } from "./reviewStyles";
 
 export function AnalysisDraftHeader({
   title,
@@ -27,7 +28,9 @@ export function AnalysisDraftHeader({
 }) {
   return (
     <>
-      <div className="grid gap-2">
+      <div
+        className={`grid content-start gap-2 ${initialSources ? "lg:min-h-analysis-review-heading" : ""}`}
+      >
         <p className="m-0 text-body-xs-relaxed text-muted-foreground">
           {settingsDraft
             ? "COLLECTION SETTINGS / CHANGE DRAFT"
@@ -36,7 +39,11 @@ export function AnalysisDraftHeader({
               : "ANALYSIS / DRAFT"}
         </p>
         <h1 className={workspaceTitle}>{title}</h1>
-        {children}
+        {initialSources ? (
+          <p className={muted}>{initialReviewIntro}</p>
+        ) : (
+          children
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 min-h-16 rounded-lg bg-secondary px-5 py-4 text-label-sm">
         <span

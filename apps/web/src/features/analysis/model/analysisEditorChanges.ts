@@ -1,3 +1,4 @@
+import { completeHttpUrl } from "@/shared/model/completeHttpUrl";
 import type {
   AnalysisField,
   CandidateChanges,
@@ -36,7 +37,17 @@ export function prepareNavigationEdit(
   sourceId: string,
   navigation: ListNavigation,
 ): PreparedEdit {
-  const normalized = navigation;
+  const { pagination } = navigation;
+  const normalized =
+    pagination.type === "URL_TEMPLATE" && pagination.url_template
+      ? {
+          ...navigation,
+          pagination: {
+            ...pagination,
+            url_template: completeHttpUrl(pagination.url_template),
+          },
+        }
+      : navigation;
   const error = validateListNavigation(normalized);
   return error
     ? { error }
