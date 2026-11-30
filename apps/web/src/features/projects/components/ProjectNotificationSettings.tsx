@@ -1,6 +1,7 @@
 "use client";
 
-import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
+import { muted } from "@/shared/components/workspaceStyles";
+import { ProjectNotificationsSection } from "./ProjectNotificationsSection";
 import { Button } from "@/shared/components/ui/Button";
 import { ProjectEmailPreference } from "./ProjectEmailPreference";
 import { useProjectSettingsContext } from "../model/projectSettingsContext";
@@ -17,11 +18,7 @@ export function ProjectNotificationSettings() {
     saved,
   } = useProjectSettingsContext("notifications");
   return (
-    <section
-      className="grid justify-items-start gap-3"
-      aria-label="Notifications"
-    >
-      <h2 className={sectionTitle}>Notifications</h2>
+    <ProjectNotificationsSection>
       <ProjectEmailPreference
         checked={emailsEnabled}
         disabled={busy}
@@ -40,6 +37,6 @@ export function ProjectNotificationSettings() {
           Notification preference saved.
         </p>
       )}
-    </section>
+    </ProjectNotificationsSection>
   );
 }

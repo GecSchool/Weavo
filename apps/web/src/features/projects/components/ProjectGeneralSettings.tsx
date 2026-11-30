@@ -2,7 +2,7 @@
 
 import { muted, sectionTitle } from "@/shared/components/workspaceStyles";
 import { Button } from "@/shared/components/ui/Button";
-import { Label } from "@/shared/components/ui/Label";
+import { FormField } from "@/shared/components/ui/FormField";
 import { Input } from "@/shared/components/ui/Input";
 import { useProjectSettingsContext } from "../model/projectSettingsContext";
 
@@ -16,6 +16,7 @@ export function ProjectGeneralSettings() {
     submitName,
     saving,
     saved,
+    fieldError,
     error,
   } = useProjectSettingsContext("general");
   return (
@@ -31,14 +32,26 @@ export function ProjectGeneralSettings() {
           submitName();
         }}
       >
-        <Label htmlFor="project-settings-name">Project name</Label>
-        <Input
+        <FormField
           id="project-settings-name"
-          value={currentName}
-          onChange={(event) => changeName(event.target.value)}
-          required
-          disabled={busy}
-        />
+          label="Project name"
+          feedback={{
+            reserveSpace: false,
+            message: fieldError
+              ? { kind: "field-error", text: fieldError }
+              : undefined,
+          }}
+        >
+          {(field) => (
+            <Input
+              {...field}
+              value={currentName}
+              onChange={(event) => changeName(event.target.value)}
+              required
+              disabled={busy}
+            />
+          )}
+        </FormField>
         <Button type="submit" variant="outline" disabled={!canSaveName}>
           {saving ? "Saving…" : "Save name"}
         </Button>

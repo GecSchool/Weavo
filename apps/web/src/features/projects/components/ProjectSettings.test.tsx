@@ -28,6 +28,10 @@ const { adapter, navigator } = vi.hoisted(() => ({
   adapter: vi.fn(),
   navigator: { push: vi.fn(), replace: vi.fn() },
 }));
+vi.mock("@/features/projects/components/ProjectSwitcher", () => ({
+  ProjectSwitcher: () => null,
+}));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/projects/project-1/settings",
   useRouter: () => navigator,
@@ -89,6 +93,14 @@ const [settings, settingsWithSource, collectionSettings] = await Promise.all([
   CollectionSettingsPage({ params, searchParams: Promise.resolve({}) }),
 ]);
 
+async function findEnabledDeleteButton() {
+  return waitFor(() => {
+    const button = screen.getByRole("button", { name: "Delete project" });
+    expect(button).toBeEnabled();
+    return button;
+  });
+}
+
 describe("project and collection settings", () => {
   beforeAll(() => {
     Object.defineProperties(HTMLDialogElement.prototype, {
@@ -112,6 +124,33 @@ describe("project and collection settings", () => {
   });
   beforeEach(() => vi.clearAllMocks());
 
+  it("does not claim an active API before the first publication", async () => {
+    adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+      if (config.url === `${path}/schema`) {
+        throw new AxiosError(
+          "Unpublished",
+          "ERR_BAD_REQUEST",
+          config,
+          null,
+          response(config, 404, {}),
+        );
+      }
+      return response(config, 200, current);
+    });
+    render(<QueryProvider>{collectionSettings}</QueryProvider>);
+    expect(
+      await screen.findByText(
+        "This project does not have a published API yet.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/active API stays available/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Start changes" }),
+    ).toBeDisabled();
+  });
+
   it("keeps an unsubmitted deletion confirmation closed after the project read recovers", async () => {
     let unavailable = false;
     adapter.mockImplementation(async (config: InternalAxiosRequestConfig) =>
@@ -133,9 +172,7 @@ describe("project and collection settings", () => {
     render(
       <QueryClientProvider client={cache}>{settings}</QueryClientProvider>,
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Delete project" }),
-    );
+    fireEvent.click(await findEnabledDeleteButton());
     expect(await screen.findByRole("alertdialog")).toBeVisible();
     unavailable = true;
     await act(() =>
@@ -149,9 +186,7 @@ describe("project and collection settings", () => {
     ).toBeVisible();
     unavailable = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(
-      await screen.findByRole("button", { name: "Delete project" }),
-    ).toBeVisible();
+    expect(await findEnabledDeleteButton()).toBeVisible();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -180,13 +215,21 @@ describe("project and collection settings", () => {
     });
     save.reject(
       new AxiosError("Rejected", "ERR_BAD_REQUEST", undefined, undefined, {
-        data: { error: { code: "INVALID_NAME", message: "Name rejected." } },
+        data: {
+          error: {
+            code: "INVALID_NAME",
+            message: "프로젝트 이름을 확인하세요.",
+          },
+        },
         status: 422,
         statusText: "",
         headers: {},
         config: {} as InternalAxiosRequestConfig,
       }),
     );
+    expect(
+      await screen.findByText("Check the project name and try again."),
+    ).toBeVisible();
     await waitFor(() => {
       expect(
         cache.getQueryData(["projects", "project", "detail"]),
@@ -196,6 +239,13 @@ describe("project and collection settings", () => {
       ]);
     });
     expect(input).toHaveValue("Pending name");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(
+      "Check the project name and try again.",
+    );
+    fireEvent.change(input, { target: { value: "Updated name" } });
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(input).not.toHaveAccessibleDescription();
   });
 
   it("clears cached project data and cancels old reads before returning to the owner list", async () => {
@@ -218,16 +268,14 @@ describe("project and collection settings", () => {
     render(
       <QueryClientProvider client={cache}>{settings}</QueryClientProvider>,
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Delete project" }),
-    );
+    fireEvent.click(await findEnabledDeleteButton());
     fireEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Delete project",
       }),
     );
     await waitFor(() =>
-      expect(navigator.replace).toHaveBeenCalledExactlyOnceWith("/projects"),
+      expect(navigator.replace).toHaveBeenCalledExactlyOnceWith("/dashboard"),
     );
     read.resolve("older draft");
     await outstanding;
@@ -277,7 +325,7 @@ describe("project and collection settings", () => {
       within(confirm).getByRole("button", { name: "Delete project" }),
     );
     await waitFor(() =>
-      expect(navigator.replace).toHaveBeenCalledWith("/projects"),
+      expect(navigator.replace).toHaveBeenCalledWith("/dashboard"),
     );
   });
 
@@ -339,14 +387,17 @@ describe("project and collection settings", () => {
           {collection ? collectionSettings : settingsWithSource}
         </QueryProvider>,
       );
-      const enter = await screen.findByRole("button", {
-        name: collection ? "Start changes" : "Manage sources",
+      const enter = await waitFor(() => {
+        const button = screen.getByRole("button", {
+          name: collection ? "Start changes" : "Manage sources",
+        });
+        expect(button).toBeEnabled();
+        return button;
       });
-      await waitFor(() => expect(enter).toBeEnabled());
       fireEvent.click(enter);
       await waitFor(() =>
         expect(navigator.push).toHaveBeenCalledWith(
-          `/projects/project/analyses/accepted-draft${collection ? "" : "?manage=sources&source=source"}`,
+          `/projects/project/analyses/accepted-draft${collection ? "" : "?source=source"}`,
         ),
       );
       expect(requests.filter((method) => method === "POST")).toHaveLength(1);
@@ -408,7 +459,7 @@ describe("project and collection settings", () => {
   });
 
   it.each(["DELETING", "DELETE_FAILED", null])(
-    "returns to the owner list after a lost deletion response and observed status %s",
+    "returns to the dashboard entry after a lost deletion response and observed status %s",
     async (status) => {
       const requests: string[] = [];
       adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
@@ -428,15 +479,13 @@ describe("project and collection settings", () => {
         return response(config, 200, current);
       });
       render(<QueryProvider>{settings}</QueryProvider>);
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Delete project" }),
-      );
+      fireEvent.click(await findEnabledDeleteButton());
       const dialog = await screen.findByRole("alertdialog");
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Delete project" }),
       );
       await waitFor(() =>
-        expect(navigator.replace).toHaveBeenCalledExactlyOnceWith("/projects"),
+        expect(navigator.replace).toHaveBeenCalledExactlyOnceWith("/dashboard"),
       );
       expect(requests).toEqual(["delete", "list"]);
     },
@@ -462,7 +511,7 @@ describe("project and collection settings", () => {
       return response(config, 200, current);
     });
     render(<QueryProvider>{settings}</QueryProvider>);
-    const open = await screen.findByRole("button", { name: "Delete project" });
+    const open = await findEnabledDeleteButton();
     fireEvent.click(open);
     let dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
@@ -487,7 +536,7 @@ describe("project and collection settings", () => {
       within(dialog).getByRole("button", { name: "Delete project" }),
     );
     await waitFor(() =>
-      expect(navigator.replace).toHaveBeenCalledWith("/projects"),
+      expect(navigator.replace).toHaveBeenCalledWith("/dashboard"),
     );
     expect(deletes).toBe(2);
   });
@@ -509,12 +558,70 @@ describe("project and collection settings", () => {
     });
     render(<QueryProvider>{settingsWithSource}</QueryProvider>);
     fireEvent.click(
-      await screen.findByRole("button", { name: "Manage sources" }),
+      await waitFor(() => {
+        const button = screen.getByRole("button", { name: "Manage sources" });
+        expect(button).toBeEnabled();
+        return button;
+      }),
     );
     await waitFor(() =>
       expect(navigator.push).toHaveBeenCalledWith(
-        "/projects/project/analyses/draft?manage=sources&source=source",
+        "/projects/project/analyses/draft?source=source",
       ),
     );
   });
+  it.each(["draft", "delete"] as const)(
+    "does not navigate when a %s request is accepted after the settings page unmounts",
+    async (action) => {
+      const release = Promise.withResolvers<void>();
+      const sent = vi.fn();
+      adapter.mockImplementation(async (config: InternalAxiosRequestConfig) => {
+        if (config.url === `${path}/schema`)
+          return response(config, 200, { schema_version: 2, fields: [] });
+        if (config.url === `${path}/analyses` || config.method === "delete") {
+          sent();
+          await release.promise;
+          return response(
+            config,
+            202,
+            action === "draft"
+              ? { analysis_id: "late-draft", job_id: "analysis-job" }
+              : { job_id: "delete-job" },
+          );
+        }
+        expect(config.url).toBe(path);
+        return response(config, 200, current);
+      });
+      const view = render(
+        <QueryProvider>
+          {action === "draft" ? collectionSettings : settings}
+        </QueryProvider>,
+      );
+      if (action === "draft") {
+        const button = await screen.findByRole("button", {
+          name: "Start changes",
+        });
+        await waitFor(() => expect(button).toBeEnabled());
+        fireEvent.click(button);
+      } else {
+        fireEvent.click(await findEnabledDeleteButton());
+        const dialog = await screen.findByRole("alertdialog");
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Delete project" }),
+        );
+      }
+      await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+      view.rerender(<h1>Another page</h1>);
+      expect(
+        screen.getByRole("heading", { name: "Another page" }),
+      ).toBeVisible();
+      expect(navigator.push).not.toHaveBeenCalled();
+      expect(navigator.replace).not.toHaveBeenCalled();
+      await act(async () => {
+        release.resolve();
+      });
+      expect(navigator.push).not.toHaveBeenCalled();
+      expect(navigator.replace).not.toHaveBeenCalled();
+    },
+  );
 });

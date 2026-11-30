@@ -1,12 +1,10 @@
+import { captureScreenLocation } from "./screenLocation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { isCanceledRequest, mayHaveApplied } from "@/shared/model/apiFailure";
-import type { ProjectDetails, ProjectListItem } from "../types/projectApi";
-import {
-  projectDetailKey,
-  projectScopeKey,
-  projectsKey,
-} from "./projectQueries";
+import { workspaceHomeHref } from "@/shared/model/workspaceLinks";
+import type { ProjectListItem } from "../types/projectApi";
+import { projectScopeKey, projectsKey } from "./projectQueries";
 import { useProjectService } from "./projectServices";
 
 type DeletionResult =
@@ -18,7 +16,6 @@ export function useRemoveProject(projectId: string) {
   const service = useProjectService();
   const router = useRouter();
   const cache = useQueryClient();
-  const key = projectDetailKey(projectId);
   const remove = useMutation({
     mutationFn: async (action: "delete" | "check"): Promise<DeletionResult> => {
       if (action === "delete") {
@@ -47,23 +44,37 @@ export function useRemoveProject(projectId: string) {
         cache.setQueryData(projectsKey, result.projects);
         if (result.available) return;
       } else {
-        const current = cache.getQueryData<ProjectDetails>(key);
-        if (current) {
-          const item: ProjectListItem = {
-            kind: "blocked",
-            id: current.id,
-            name: current.name,
-            status: "DELETING",
-          };
-          cache.setQueryData<ProjectListItem[]>(projectsKey, (items) =>
-            items?.map((entry) => (entry.id === projectId ? item : entry)),
-          );
-        }
+        cache.setQueryData<ProjectListItem[]>(projectsKey, (items) =>
+          items?.map((entry) =>
+            entry.id === projectId
+              ? {
+                  kind: "blocked",
+                  id: entry.id,
+                  name: entry.name,
+                  status: "DELETING",
+                }
+              : entry,
+          ),
+        );
       }
       cache.removeQueries({ queryKey: projectScopeKey(projectId) });
       void cache.invalidateQueries({ queryKey: projectsKey, exact: true });
-      router.replace("/projects");
     },
   });
-  return remove;
+  return {
+    ...remove,
+    mutate(action: "delete" | "check") {
+      const isCurrentScreen = captureScreenLocation();
+      remove.mutate(action, {
+        onSuccess: (result) => {
+          if (
+            isCurrentScreen() &&
+            (result.kind === "accepted" ||
+              (result.kind === "checked" && !result.available))
+          )
+            router.replace(workspaceHomeHref);
+        },
+      });
+    },
+  };
 }

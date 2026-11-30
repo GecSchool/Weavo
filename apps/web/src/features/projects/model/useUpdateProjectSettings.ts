@@ -1,3 +1,4 @@
+import { isCurrentSessionGeneration } from "@/features/auth/model/sessionGeneration";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuthRuntime } from "@/features/auth/model/AuthProvider";
 import type {
@@ -23,7 +24,7 @@ export function useUpdateProjectSettings(projectId: string) {
         cache.cancelQueries({ queryKey: detailKey, exact: true }),
         cache.cancelQueries({ queryKey: projectsKey, exact: true }),
       ]);
-      if (session.ticket()?.generation !== generation) return;
+      if (!isCurrentSessionGeneration(session, generation)) return;
       const detailName = cache.getQueryData<ProjectDetails>(detailKey)?.name;
       const listName = cache
         .getQueryData<ProjectListItem[]>(projectsKey)
@@ -40,7 +41,7 @@ export function useUpdateProjectSettings(projectId: string) {
       return { generation, detailName, listName };
     },
     onError: (_error, { name }, context) => {
-      if (!context || session.ticket()?.generation !== context.generation)
+      if (!context || !isCurrentSessionGeneration(session, context.generation))
         return;
       const { detailName, listName } = context;
       if (name !== undefined && detailName !== undefined) {
@@ -61,7 +62,7 @@ export function useUpdateProjectSettings(projectId: string) {
       void cache.invalidateQueries({ queryKey: projectsKey, exact: true });
     },
     onSuccess: (project, { name }, context) => {
-      if (!context || session.ticket()?.generation !== context.generation)
+      if (!context || !isCurrentSessionGeneration(session, context.generation))
         return;
       cache.setQueryData(detailKey, project);
       if (name !== undefined) {
