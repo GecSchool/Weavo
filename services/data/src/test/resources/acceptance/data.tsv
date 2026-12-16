@@ -1,0 +1,16 @@
+# id	flow:steps	contracts	probe	condition	input	expected
+data-jwks	3.14:13	15.14,18.3	jwt	유효한 공개키 캐시 재사용	{"sameKid":true,"requests":2,"cached":true}	{"jwksReads":0,"loginChecks":0}
+data-web	3.15:1,3a-요청,3a-응답,4	15.15,18.3	read	소유 사용자 조회는 키 한도 차감 없음	{"principal":"USER","allowed":true}	{"http":200,"keyCharges":0,"publishedOnly":true}
+data-key	3.15:1,2,3a-요청,3a-응답,6	15.15,18.5	read	유효 키의 레코드 조회	{"principal":"API_KEY","allowed":true}	{"http":200,"keyCharges":1,"rawKeyForwarded":false}
+data-unavailable	3.15:3b	15.15,18.3	access	Control 장애 시 허용하지 않음	{"status":503}	{"decision":"UNAVAILABLE"}
+data-denied	3.15:3b	15.15,18.3	access	소유권 거절	{"status":403}	{"decision":"DENIED"}
+data-cursor	3.15:5a	15.15,19.6	read	이전 데이터 버전의 커서 거절	{"oldDatasetRevision":true}	{"restartRequired":true}
+data-query	3.15:5b	15.15,19.6	read	복합 필터와 시스템 출처 매핑 후 정렬	{"source":"A","text":"공지","order":"desc","limit":2}	{"sources":["A","A"],"sorted":true,"matchesAll":true}
+data-text	3.15:5b	15.15	filter	문자열 포함 필터	{"fieldType":"string","operator":"contains"}	{"supported":true}
+data-date	3.15:5b	15.15	filter	날짜 범위 필터	{"fieldType":"date","operator":"gte"}	{"supported":true}
+data-invalid-filter	3.15:5b	15.15	filter	부울 범위 필터 거절	{"fieldType":"boolean","operator":"gte"}	{"supported":false}
+data-detail	3.15:4,5b	15.15,18.5	read	다른 프로젝트에 속한 단건 응답 제외	{"scopeMismatch":true,"single":true}	{"recordReturned":false}
+data-mapping	3.15:4,5b	15.15,19.6	read	공유 출처 필터를 프로젝트 연결로 변환	{"source":"S","links":["A","B"]}	{"foreignRecords":0,"filteredBeforePaging":true}
+data-issue-key	3.18:3,4	15.18,18.5	key	키 발급 시에만 원문 표시	{"ownership":true,"listAfterIssue":true}	{"plaintextOnIssue":true,"plaintextOnList":false}
+data-revoke-key	3.18:4,5	15.18,18.5	key	폐기 직후 접근 거절	{"revoked":true}	{"allowed":false}
+data-quota	3.18:5,6	15.18,18.5	key	단일 키의 60초 한도	{"sameKey":true,"withinSeconds":30,"requests":61}	{"accepted":60,"lastHttp":429}

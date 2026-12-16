@@ -1,0 +1,34 @@
+# id	flow:steps	contracts	probe	condition	input	expected
+crawler-full	3.4:2,3,4	15.4,7.2,7.3	collect	최초 수집은 최신값 비교 없이 최종 스냅샷 저장	{"reason":"INITIAL","detail":true,"pages":2}	{"visitedPages":2,"latestComparisons":0,"manifestCount":1,"events":["collection.completed"]}
+crawler-initial-full-600	3.4:2	15.4,7.2	duration	INITIAL FULL 600초 요청 검증	{"reason":"INITIAL","mode":"FULL","seconds":600}	{"accepted":true}
+crawler-initial-full-601	3.4:2	15.4,7.2	duration	INITIAL FULL 601초 요청 검증	{"reason":"INITIAL","mode":"FULL","seconds":601}	{"accepted":false}
+crawler-two-of-three	3.5:5	15.5,7.3	progress	서로 다른 두 건 적중 시 한 구간 추가	{"latest":["a","b","c"],"segments":[["b","b","c"],["z"],["x"]]}	{"segments":2}
+crawler-same-value	3.5:5	15.5,7.3	progress	같은 값은 한 번만 소진	{"latest":["a","b","c"],"segments":[["a","a","a"],["b","c"],["x"]]}	{"segments":2}
+crawler-null-skip	3.5:5,6a	15.5,7.3,20.3	collect	같은 목록에서 한 프로젝트만 필수값 null	{"message":"collection.execute","reason":"SCHEDULED","rows":2,"nullable":[false,true],"nullRows":[0]}	{"normal":[1,2],"skipped":[1,0],"invalidCompared":false}
+crawler-one	3.5:5	15.5,7.2	progress	한 건이면 현재 구간에서 종료	{"latest":["a"],"segments":[["a"],["z"]]}	{"segments":1}
+crawler-two	3.5:5	15.5,7.2	progress	두 건은 전부 확인	{"latest":["a","b"],"segments":[["a"],["a"],["b"],["z"]]}	{"segments":3}
+crawler-three	3.5:5	15.5,7.2	progress	세 건 모두 적중	{"latest":["a","b","c"],"segments":[["a","b","c"],["z"]]}	{"segments":1}
+crawler-duplicate-baseline	3.5:5	15.5,7.2	progress	같은 기준값 두 개는 관측 하나로 모두 소진 불가	{"latest":["a","a","b"],"segments":[["a","b"],["z"],["x"]]}	{"segments":2}
+crawler-extra-segment	3.5:5	15.5,7.2	progress	추가 구간에서 세 번째 기준 관측	{"latest":["a","b","c"],"segments":[["a","b"],["c","z"],["x"]]}	{"segments":2}
+crawler-mixed	3.5:5,6a,6b	15.5,7.2,7.3	collect	증분 대상 종료 후 FULL 대상은 계속 처리	{"modes":["INCREMENTAL","FULL"],"hitFirst":true,"pages":3}	{"participation":[1,3]}
+crawler-scroll	3.5:5	15.5,20.5	collect	누적 스크롤 중복 DOM과 마지막 잔여 묶음	{"cumulative":[5,10,13],"naturalEnd":true}	{"segmentSizes":[5,5,3],"duplicates":0}
+crawler-timeout	3.5:5,6a	15.5,7.3	collect	추가 구간에서 수집 기한 경과	{"expiredDuringExtra":true,"normal":2}	{"stopReason":"TIME_LIMIT","manifestCount":1}
+crawler-no-more	3.5:5,6a	15.5,7.3	collect	추가 구간이 없는 경우	{"twoOfThree":true,"naturalEnd":true}	{"stopReason":"END_OF_LIST"}
+crawler-snapshot-ref	3.5:6a	15.5,7.3	workerMessage	수집 참조의 생성 시도 경로	{"message":"collection.completed"}	{"matches":true}
+crawler-scheduled-incremental-300	3.5:4	15.5,7.2	duration	SCHEDULED INCREMENTAL 300초 요청 검증	{"reason":"SCHEDULED","mode":"INCREMENTAL","seconds":300}	{"accepted":true}
+crawler-scheduled-incremental-301	3.5:4	15.5,7.2	duration	SCHEDULED INCREMENTAL 301초 요청 검증	{"reason":"SCHEDULED","mode":"INCREMENTAL","seconds":301}	{"accepted":false}
+crawler-manual-incremental-60	3.6:3	15.6,7.2	duration	MANUAL INCREMENTAL 60초 요청 검증	{"reason":"MANUAL","mode":"INCREMENTAL","seconds":60}	{"accepted":true}
+crawler-manual-incremental-61	3.6:3	15.6,7.2	duration	MANUAL INCREMENTAL 61초 요청 검증	{"reason":"MANUAL","mode":"INCREMENTAL","seconds":61}	{"accepted":false}
+crawler-manual-full-300	3.6:3	15.6,7.2	duration	MANUAL FULL 300초 요청 검증	{"reason":"MANUAL","mode":"FULL","seconds":300}	{"accepted":true}
+crawler-manual-full-301	3.6:3	15.6,7.2	duration	MANUAL FULL 301초 요청 검증	{"reason":"MANUAL","mode":"FULL","seconds":301}	{"accepted":false}
+crawler-priority	3.6:3	15.6,3.3	queue	두 큐에 실행 가능한 작업이 있는 워커	{"priority":5,"scheduled":2}	{"firstFour":["priority","priority","priority","scheduled"]}
+crawler-priority-busy	3.6:3	15.6,3.3	queue	선점하지 못한 우선 작업 제외	{"startedPriority":2,"busy":1,"bothReady":true}	{"next":"priority"}
+crawler-priority-empty	3.6:3	15.6,3.3	queue	정기 큐가 비어 있으면 우선 작업 유지	{"startedPriority":3,"scheduled":0,"priority":1}	{"next":"priority"}
+crawler-backoff	3.7:2a	15.7,4.1	failure	일시 오류의 실행 예산 내 재시도	{"siteResponses":[503,408,200],"budget":true}	{"delaysSeconds":[2,5],"requests":3}
+crawler-recovery-full-300	3.8:6a	15.8,7.2	duration	RECOVERY FULL 300초 요청 검증	{"reason":"RECOVERY","mode":"FULL","seconds":300}	{"accepted":true}
+crawler-recovery-full-301	3.8:6a	15.8,7.2	duration	RECOVERY FULL 301초 요청 검증	{"reason":"RECOVERY","mode":"FULL","seconds":301}	{"accepted":false}
+crawler-revision-full-300	3.13:2	15.13,7.2	duration	REVISION FULL 300초 요청 검증	{"reason":"REVISION","mode":"FULL","seconds":300}	{"accepted":true}
+crawler-revision-full-301	3.13:2	15.13,7.2	duration	REVISION FULL 301초 요청 검증	{"reason":"REVISION","mode":"FULL","seconds":301}	{"accepted":false}
+crawler-send-fail	3.19:4	15.19,11.2#7	failure	결과 발행 실패 시 명령 삭제 금지	{"publishFailed":true}	{"ack":false,"resultStored":true}
+crawler-busy	3.19:1,2	15.19,11.1	claim	선점 중인 명령 보류	{"claim":"BUSY"}	{"siteRequests":0,"ack":false,"visibilityExtended":true}
+crawler-claim-lost	3.19:2	15.19,11.2#7	claim	선점 응답 유실 시 허가 없는 실행 금지	{"responseLost":true}	{"unauthorizedExecutions":0}

@@ -1,0 +1,15 @@
+# id	flow:steps	contracts	probe	condition	input	expected
+analysis-recommend	3.1:6,7,8,9,10,11	15.1,5.1,5.2,21.1	recommend	두 출처에서 공통 스키마 추천 후 샘플 저장	{"message":"analysis.execute","sources":2,"valid":2}	{"intermediates":2,"samples":2,"events":["analysis.completed"],"storedBeforeEvent":true}
+analysis-storage-fail	3.1:11	15.1,11.2#7	failure	결과 저장 실패 시 성공 처리 금지	{"resultWriteFailed":true}	{"ack":false,"successEvents":0}
+analysis-initial	3.1:5	15.1,6.1	analysisInput	초기 분석 입력 수락	{"purpose":"INITIAL"}	{"accepted":true,"purpose":"INITIAL"}
+analysis-sample-ref	3.1:11,12	15.1,6.2	workerMessage	성공한 분석 샘플의 생성 시도 경로	{"message":"analysis.completed"}	{"matches":true}
+analysis-missing-retry	3.2:3	15.2,6.1	analysisInput	기존 후보 없는 재시도 거절	{"purpose":"RETRY_SOURCE"}	{"accepted":false}
+analysis-missing-validation	3.3:2a	15.3,6.1	analysisInput	수정 후보 없는 재검증 거절	{"purpose":"REVALIDATE"}	{"accepted":false}
+analysis-navigation-exact	3.8:4,5a	15.8,16.3	repair	1~2건은 전체 일치하고 0건은 승인 샘플 일치	{"matched":[1,2,1],"available":[1,2,0],"sample":[false,false,true]}	{"canApply":true}
+analysis-navigation-mismatch	3.8:4,5b,5c	15.8,16.3	repair	한 대상이라도 불일치하면 공유 적용 보류	{"available":[3,3],"matched":[3,2]}	{"canApply":false,"reviewIndexes":[1]}
+analysis-missing-repair	3.8:3	15.8,16.3	analysisInput	복구 기준 없는 이동 복구 거절	{"purpose":"REPAIR_NAVIGATION"}	{"accepted":false}
+analysis-missing-connector	3.9:3	15.9,16.3	analysisInput	실패 대상 없는 커넥터 복구 거절	{"purpose":"REPAIR_CONNECTOR"}	{"accepted":false}
+analysis-missing-recheck	3.10:4a	15.10,16.3	analysisInput	현재 설정 없는 재확인 거절	{"purpose":"RECHECK_SOURCE"}	{"accepted":false}
+analysis-add-required	3.11:2	15.11,20.1	add	기존 필수 필드에 대응값이 없으면 자동 승인 차단	{"nullable":false,"missing":true}	{"valid":false,"schemaChanged":false}
+analysis-missing-add	3.11:1	15.11,6.1	analysisInput	기존 스키마 없는 출처 추가 거절	{"purpose":"ADD_SOURCE"}	{"accepted":false}
+analysis-heartbeat	3.19:2,3	15.19,11.2#7	claim	heartbeat 응답 유실 후 소유권 확인 불가	{"leaseLost":true}	{"acceptedWithoutLease":false}
