@@ -1,0 +1,19 @@
+plugins {
+    id 'java-library'
+    id 'com.diffplug.spotless' version '8.11.0'
+}
+
+group = 'com.weavo'
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+repositories { mavenCentral() }
+
+dependencies {
+    api platform('org.springframework.boot:spring-boot-dependencies:4.0.9')
+    api 'org.springframework.boot:spring-boot-starter-webmvc'
+    api 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') { useJUnitPlatform() }
+spotless { java { googleJavaFormat() } }

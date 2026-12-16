@@ -56,6 +56,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - if: matrix.service == 'control'
+        run: ./gradlew --no-daemon :http-api:spotlessCheck :http-api:test
       - if: matrix.service == 'data'
         run: ../ingestion/gradlew -p ../ingestion --no-daemon test --tests '*IngestionApplicationTests'
       - run: ./gradlew --no-daemon spotlessCheck test

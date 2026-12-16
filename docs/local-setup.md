@@ -84,3 +84,10 @@ PostgreSQL 인스턴스 하나에 `weavo_auth`, `weavo_control`, `weavo_data`가
 
 - 팀 내부 OpenAPI·메시지 확인 방법은 [계약 문서 안내](contracts/README.md)를 따른다. 외부 사용자에게 OpenAPI를 배포하는 기능은 추가하지 않는다.
 - 내부 HTTP는 사용자 JWT가 아닌 서비스별 전용 bearer 토큰으로 호출자와 경로 권한을 확인한다. 실토큰은 Git·로그에 기록하지 않는다. 실제 로컬 주입 변수와 서비스별 발급·회전, 운영 전송 보호는 인증 구현과 함께 구성하며 현재 환경에 이미 구현된 기능으로 간주하지 않는다.
+
+### 백엔드 연결 확인
+
+- Auth·Control·Data는 로컬 Redis 주소를 `REDIS_HOST`, `REDIS_PORT`로 설정합니다. Control·Ingestion의 local 프로필은 LocalStack 전용 SQS·S3 클라이언트를 생성합니다. 이 설정만으로 큐를 소비하지 않습니다.
+- Control·Data의 웹 API 기반은 Auth의 `/auth/v1/jwks`로 검증한 JWT의 `sub`에 사용자 UUID가 있고 `exp`가 유효한 경우를 사용합니다. 로컬 예제는 RS256을 사용합니다. Auth 발급 구현 시 이 설정과 테스트를 함께 확인합니다.
+- 각 서비스에 `WEAVO_AUTH_ORIGIN`(기본 http://localhost:8081)과 해당 호출 서비스 전용 `WEAVO_SERVICE_TOKEN`을 설정합니다. 권한 확인 요청은 Auth의 내부 access-status를 조회합니다. 탈퇴 계정은 403, 내부 인증 값이 없거나 원본 조회 실패 시 503입니다.
+- Auth는 현재 상태 확인과 공개키 경로만 열어 둡니다. 실제 발급·갱신·JWKS와 내부 API 구현, Data API 키 인증은 후속 담당 기능입니다. 내부 경로는 사용자 JWT로 열지 않습니다.
