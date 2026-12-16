@@ -8,7 +8,7 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실�
 ./gradlew spotlessCheck
 ```
 
-기본 포트는 8082이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 프로젝트 상세 조회에는 유효한 Auth 공개키와 계정 상태 API가 필요합니다.
+기본 포트는 8082이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 웹 JWT 검증에 Auth 공개키를 사용합니다. [계정 상태 확인](src/main/java/com/weavo/control/access/AccountAccess.java)은 Redis 상태가 없거나 불명확하거나 조회에 실패할 때만 Auth에 원본을 요청합니다. [프로젝트 권한 확인](src/main/java/com/weavo/control/project/application/ProjectAccess.java)은 Data 요청의 소유권·상태·범위를 검사한 뒤 같은 계정 상태 검사를 적용합니다. 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
 
 ## 첫 작업과 검증
 

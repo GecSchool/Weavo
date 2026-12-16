@@ -1,6 +1,7 @@
 package com.weavo.control.project;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -12,21 +13,29 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
+import com.weavo.http.AccountAccessKey;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -40,6 +49,16 @@ class ProjectLookupTest {
   private static final String UNAVAILABLE = "fdf9399d-61d3-42c6-b35c-bf1005c1d681";
   private static HttpServer auth;
   private static RSASSASigner signer;
+
+  @MockitoBean StringRedisTemplate redis;
+  ValueOperations<String, String> values;
+
+  @BeforeEach
+  @SuppressWarnings("unchecked")
+  void emptyCache() {
+    values = Mockito.mock(ValueOperations.class);
+    when(redis.opsForValue()).thenReturn(values);
+  }
 
   @Autowired MockMvc mvc;
   @Autowired JdbcClient db;
@@ -92,7 +111,8 @@ class ProjectLookupTest {
         });
     auth.start();
     properties.add("weavo.auth.origin", () -> "http://127.0.0.1:" + auth.getAddress().getPort());
-    properties.add("weavo.auth.service-token", () -> "test-service");
+    properties.add("weavo.data.token", () -> "test-data");
+    properties.add("weavo.service-token", () -> "test-service");
   }
 
   @AfterAll
@@ -101,8 +121,15 @@ class ProjectLookupTest {
   }
 
   private static String bearer(String owner, long seconds) throws Exception {
+    return bearer(owner, seconds, "weavo-auth", "weavo-api");
+  }
+
+  private static String bearer(String owner, long seconds, String issuer, String audience)
+      throws Exception {
     var claims =
         new JWTClaimsSet.Builder()
+            .issuer(issuer)
+            .audience(audience)
             .subject(owner)
             .expirationTime(Date.from(Instant.now().plusSeconds(seconds)))
             .build();
@@ -181,5 +208,62 @@ class ProjectLookupTest {
         .andExpect(jsonPath("$.sources[0].list_item_count").value(7))
         .andExpect(jsonPath("$.sources[0].normal_extracted_record_count").value(0))
         .andExpect(jsonPath("$.sources[0].current_issue.recheck_allowed").value(true));
+  }
+
+  @Test
+  void rejectsTokensForOtherIssuersOrAudiences() throws Exception {
+    mvc.perform(get(PATH).header("Authorization", bearer(OWNER, 120, "other", "weavo-api")))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(get(PATH).header("Authorization", bearer(OWNER, 120, "weavo-auth", "other")))
+        .andExpect(status().isUnauthorized());
+    Mockito.verifyNoInteractions(values);
+  }
+
+  @Test
+  void cacheHitSkipsAuthAndRedisFailureFallsBackToAuth() throws Exception {
+    when(values.get(AccountAccessKey.forUser(UUID.fromString(UNAVAILABLE))))
+        .thenReturn("ACTIVE", "DELETED", "UNKNOWN");
+    var token = bearer(UNAVAILABLE, 120);
+    mvc.perform(get(PATH).header("Authorization", token)).andExpect(status().isNotFound());
+    mvc.perform(get(PATH).header("Authorization", token)).andExpect(status().isForbidden());
+    mvc.perform(get(PATH).header("Authorization", token))
+        .andExpect(status().isServiceUnavailable());
+    when(values.get(AccountAccessKey.forUser(UUID.fromString(OWNER))))
+        .thenThrow(new RedisConnectionFailureException("offline"));
+    mvc.perform(get(PATH).header("Authorization", bearer(OWNER, 120))).andExpect(status().isOk());
+  }
+
+  private static MockHttpServletRequestBuilder access(String type, String scope, String id) {
+    return get("/internal/v1/projects/71c46a95-e328-47a5-92e7-a9018e5a5de6/access")
+        .header("X-Principal-Type", type)
+        .header("X-Principal-Id", id)
+        .header("X-Access-Scope", scope);
+  }
+
+  @Test
+  void onlyDataMayCheckProjectScopeAndOwner() throws Exception {
+    String key = UUID.randomUUID().toString();
+    String data = "Bearer test-data";
+    mvc.perform(access("API_KEY", "READ", key)).andExpect(status().isUnauthorized());
+    mvc.perform(access("API_KEY", "READ", key).header("Authorization", bearer(OWNER, 120)))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(access("API_KEY", "READ", key).header("Authorization", data))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.allowed").value(true));
+    mvc.perform(access("USER", "MANAGE", OWNER).header("Authorization", data))
+        .andExpect(status().isOk());
+    mvc.perform(access("USER", "READ", key).header("Authorization", data))
+        .andExpect(status().isForbidden());
+    mvc.perform(access("API_KEY", "MANAGE", key).header("Authorization", data))
+        .andExpect(status().isForbidden());
+    when(values.get(AccountAccessKey.forUser(UUID.fromString(OWNER))))
+        .thenReturn("WITHDRAWING", "ACTIVE");
+    mvc.perform(access("API_KEY", "READ", key).header("Authorization", data))
+        .andExpect(status().isForbidden());
+    db.sql("UPDATE project SET status='DELETING' WHERE owner_id=?")
+        .param(UUID.fromString(OWNER))
+        .update();
+    mvc.perform(access("API_KEY", "READ", key).header("Authorization", data))
+        .andExpect(status().isForbidden());
   }
 }

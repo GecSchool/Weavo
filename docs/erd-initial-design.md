@@ -385,7 +385,7 @@ erDiagram
 - 승인 변경 대상의 pending connector revision은 Data CHANGE_GUARD에 출처별 논리 항목으로 보관한다. BEGIN에서 승인 대상별 초기값을 기록하며 SET_CONNECTOR_REVISION CHANGE 범위는 OPEN·기존 revision을 조건부 갱신한다. 승인 출처별 쓰기와 같은 DB 트랜잭션에서 pending을 검사한다. 공개·전환 성공 때 활성 SOURCE_WRITE_GUARD에 반영하며 공개 전에도 이전 요청을 차단한다. 활성 출처의 반복 수집은 기존 활성 가드를 사용한다.
 - PROJECT_SCHEMA의 준비 change_job_id는 OPEN 작업의 소유자다. CLOSED된 미공개 v2는 기존 공개 버전을 유지하며 이전 미공개 정의·데이터를 정리하고 새 OPEN 변경의 같은 버전으로 다시 준비한다. 비공개 동일 v1 정의를 재사용할 때는 이전 변경 CLOSED 확인 후 동일 정의와 새 OPEN을 원자 검증해 소유권을 이전한다. 공개 v1은 갱신하지 않는다.
 - SCHEMA_FIELD.description·display_order와 PROJECT_DATA_STATE.schema_metadata_revision은 동일 버전의 표시 정보 갱신을 지원한다. 표시 정보만 바꾸는 UPDATE_SCHEMA_METADATA는 프로젝트 행 잠금·예상 버전/metadata revision·receipt/Outbox를 같은 Data 트랜잭션으로 처리한다.
-- 동일 프로젝트 초기 분석 확인·생성·JOB·OUTBOX는 Control PROJECT 행 잠금 아래 원자적으로 처리한다. 계정 원본 상태는 Auth ACCOUNT.account_status를 서비스 인증 내부 HTTP로 확인한다. 표시할 추천 근거는 ANALYSIS 후보 필드에 보관한다.
+- 동일 프로젝트 초기 분석 확인·생성·JOB·OUTBOX는 Control PROJECT 행 잠금 아래 원자적으로 처리한다. Control은 Auth가 기록한 Redis 상태를 확인한다. 누락·불명·장애 시 서비스 인증 내부 HTTP로 Auth ACCOUNT.account_status를 조회한다. 표시할 추천 근거는 ANALYSIS 후보 필드에 보관한다.
 
 - PROJECT.source_mapping_revision은 승인된 적용 중·활성 출처 매핑의 생성·수정·제거와 같은 Control DB 트랜잭션에서 증가한다. Data DB의 dataset_revision과는 별개다. 삭제 완료 전에는 조회용 매핑을 유지한다. schema_metadata_revision은 공개 전 null이며 최초 공개 시 0으로 초기화한다.
 

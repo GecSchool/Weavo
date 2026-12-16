@@ -8,12 +8,14 @@ import com.weavo.control.project.application.ProjectService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(ProjectController.class)
 class ProjectControllerTest {
   @MockitoBean ProjectService projects;
+  @MockitoBean StringRedisTemplate redis;
 
   @Test
   void requiresUserCredentials(@Autowired MockMvc mvc) throws Exception {

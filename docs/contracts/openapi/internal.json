@@ -1392,7 +1392,7 @@
     "/internal/v1/accounts/{user_id}/access-status": {
       "get": {
         "summary": "GET /internal/v1/accounts/{user_id}/access-status",
-        "description": "처리: user_id, access_status\n통신: Control/Data → Auth. 메시지 명세 21.3: 내부 서비스 전용 bearer 신원과 경로별 호출 권한을 검증한다.\n계정 상태는 ACTIVE·WITHDRAWING·DELETED다. 서비스 신원만 허용한다.",
+        "description": "처리: user_id, access_status\n통신: Control → Auth. 메시지 명세 21.3: 내부 서비스 전용 bearer 신원과 경로별 호출 권한을 검증한다.\nControl이 Redis에서 상태를 확인할 수 없을 때만 호출한다. 계정 상태는 ACTIVE·WITHDRAWING·DELETED다. Control 서비스 신원만 허용한다.",
         "responses": {
           "200": {
             "description": "성공",
@@ -1478,7 +1478,7 @@
             "InternalBearer": []
           }
         ],
-        "x-weavo-communication": "Control/Data → Auth"
+        "x-weavo-communication": "Control → Auth"
       }
     },
     "/internal/v1/projects/{project_id}/source-mappings": {

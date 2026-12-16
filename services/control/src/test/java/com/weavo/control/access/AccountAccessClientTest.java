@@ -1,4 +1,4 @@
-package com.weavo.http;
+package com.weavo.control.access;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -33,7 +33,7 @@ class AccountAccessClientTest {
 
   @ParameterizedTest
   @CsvSource({"ACTIVE,ACTIVE", "WITHDRAWING,BLOCKED", "DELETED,BLOCKED", "UNKNOWN,UNAVAILABLE"})
-  void checksStatusWithServiceCredentials(String status, AccountAccessClient.Access expected) {
+  void checksStatusWithServiceCredentials(String status, AccountAccess.Status expected) {
     respond(user, status);
     assertThat(new AccountAccessClient(origin, "example").lookup(user)).isEqualTo(expected);
   }
@@ -42,11 +42,10 @@ class AccountAccessClientTest {
   void rejectsUnrelatedOrMissingAccount() {
     respond(UUID.randomUUID(), "ACTIVE");
     var accounts = new AccountAccessClient(origin, "example");
-    assertThat(accounts.lookup(user)).isEqualTo(AccountAccessClient.Access.UNAVAILABLE);
-    assertThat(accounts.lookup(UUID.randomUUID()))
-        .isEqualTo(AccountAccessClient.Access.UNAVAILABLE);
+    assertThat(accounts.lookup(user)).isEqualTo(AccountAccess.Status.UNAVAILABLE);
+    assertThat(accounts.lookup(UUID.randomUUID())).isEqualTo(AccountAccess.Status.UNAVAILABLE);
     assertThat(new AccountAccessClient(origin, "").lookup(user))
-        .isEqualTo(AccountAccessClient.Access.UNAVAILABLE);
+        .isEqualTo(AccountAccess.Status.UNAVAILABLE);
   }
 
   private void respond(UUID id, String status) {

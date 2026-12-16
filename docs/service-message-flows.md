@@ -430,7 +430,7 @@ REPLACE 결과가 불확실하면 같은 job_id·payload를 재전달하고 원�
 | 11c | 웹 → Auth / POST /auth/v1/password-resets | email, reset_token, new_password | 18.3 — 인증 HTTP 형식 | 증명 소비 후 비밀번호 변경·모든 refresh 세션 폐기. 기존 access token은 만료까지 유효 |
 | 11d | Auth → 웹 / HTTP 응답 | 변경 성공 또는 오류 | 12.2, 15.14, 1.4 — 상세 형식 미정 | 성공 시 로그인, 실패 시 오류 표시 |
 | 12 | 웹 ↔ Auth / HTTP GET/PATCH /auth/v1/me | Access JWT·name | 12.2, 15.14 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 현재 계정 조회·이름 변경. 탈퇴는 15.17로 연결 |
-| 13 | Control·Data → Auth / HTTP GET /auth/v1/jwks | 공개키 조회 | 12.2, 15.14 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 공개키 캐시로 JWT 서명을 검증하며 각 요청의 계정 접근 상태는 별도 Auth 내부 API에서 확인한다(19.5). |
+| 13 | Control·Data → Auth / HTTP GET /auth/v1/jwks | 공개키 조회 | 12.2, 15.14 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 공개키 캐시로 JWT 서명을 검증하며 Control은 계정 상태를 Redis에서 확인하고 미확인 시에만 Auth 원본을 조회한다(19.5). |
 
 ### 3.15 웹과 외부 애플리케이션의 데이터 조회
 
@@ -445,7 +445,7 @@ REPLACE 결과가 불확실하면 같은 job_id·payload를 재전달하고 원�
 | 2 | Data ↔ Redis / 키 호출 시 제한 검사 | API 키의 호출 한도; 실패 시 503 | 15.15 | 키 유효성은 Data DB 원본에서 확인 |
 | 3a-요청 | Data → Control / 내부 HTTP GET /internal/v1/projects/{p}/access | 검증된 principal type·id, project_id, scope | 15.15, 20.4 | 웹 소유권 또는 프로젝트 상태 확인. 키 해시·폐기는 Data DB에서 검증 |
 | 3a-응답 | Control → Data / 내부 HTTP 응답 | 권한 또는 정형 오류 | 12.2, 15.15, 1.4 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 유효한 경우 데이터 조회 진행, 불가하면 요청 거절 |
-| 3b | Data → 소비자 / HTTP 400/401/403/410/429 | 입력·인증·권한·종료 버전·호출 한도 오류 | 12.2, 15.15, 1.4 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | DB 데이터 조회 전에 오류 반환. 429는 Retry-After 포함 |
+| 3b | Data → 소비자 / HTTP 400/401/403/410/429/503 | 입력·인증·권한·종료 버전·호출 한도 오류 | 12.2, 15.15, 1.4 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 레코드 조회 전에 오류 반환. 429는 Retry-After 포함 |
 | 4 | Data ↔ RDS / DB 조회 | 공개 schema_version·dataset_revision·커서 조건 | 11, 15.3 — 내부 처리; 전송 JSON 없음 | 직전 완료된 공개 데이터만 조회 |
 | 5a | Data → 소비자 / HTTP 409 | 커서의 dataset_revision 또는 조건 불일치 | 12.2, 15.15, 1.4 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 처음부터 다시 조회하도록 안내 |
 | 5b | Data → 소비자 / HTTP 200 | data, meta(schema_version, dataset_revision, next_cursor, has_more, returned_count) | 12.2, 15.15 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 필터·정렬·선택 필드 적용 결과 반환. 단건 없음은 404 |
@@ -476,14 +476,14 @@ Data 측 삭제 범위에는 API 키, 공개·비공개 스키마 정의와 필�
 - 설명서: 17절 「회원 탈퇴와 소유 프로젝트 정리」·그림 17.
 - 메시지 명세의 상황별 전송 표: 15.17.
 
-[확정] Auth↔Control 내부 HTTP 경로는 메시지 명세 16.5와 20.4를 따른다. 일반 로그아웃은 refresh 세션을 폐기하고 이미 발급된 access token은 짧은 잔여 유효시간을 허용한다. 탈퇴 진행 계정은 유효한 기발급 access token이 있어도 서버에서 접근을 차단한다. 계정·키 원본 상태를 확인할 수 없으면 접근을 거절한다. token 유효시간은 운영 설정이다.
+[확정] Auth↔Control 내부 HTTP 경로는 메시지 명세 16.5와 20.4를 따른다. 일반 로그아웃은 refresh 세션을 폐기하고 이미 발급된 access token은 짧은 잔여 유효시간을 허용한다. 탈퇴 진행 계정은 유효한 기발급 access token이 있어도 서버에서 접근을 차단한다. 필요한 계정·키 상태를 확인할 수 없으면 접근을 거절한다. token 유효시간은 운영 설정이다.
 
 | 순서 | 보내는 쪽 → 받는 쪽 / 통신 | 전달 내용·조건 | 형식 참조 번호 | 받은 뒤 처리·다음 단계 |
 |---|---|---|---|---|
-| 1 | 웹 → Auth / HTTP DELETE /auth/v1/me | 탈퇴 확인·인증 | 12.2, 15.17 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 계정 탈퇴 진행 상태 기록·refresh 세션 폐기. 로그인/갱신 차단 |
+| 1 | 웹 → Auth / HTTP DELETE /auth/v1/me | 탈퇴 확인·인증 | 12.2, 15.17 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 계정 캐시 차단 후 탈퇴 진행 상태 기록·refresh 세션 폐기. 로그인/갱신 차단 |
 | 2 | Auth → Control / 내부 HTTP 계정 정리 접수 | owner_id | 16.5 — 확정 HTTP 형식 | Control이 해당 소유자의 프로젝트·정리 상위 작업 생성 |
 | 3 | Control → Auth / HTTP 202 | job_id, 정리 상태 | 16.5 — 확정 HTTP 형식 | Auth는 소유자별 접수 상태를 기록. 응답 누락은 같은 소유자의 기존 작업으로 재접수 |
-| 3a | Auth → 웹 / HTTP 202 탈퇴 접수 응답 | status=ACCEPTED, job_id | 12.2, 15.17 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 정리 완료를 기다리지 않고 사용자 세션 정리. 탈퇴 진행 계정은 기존 JWT가 있어도 서버 접근 차단; 원본 계정 상태 확인 불가 시 503으로 거절 |
+| 3a | Auth → 웹 / HTTP 202 탈퇴 접수 응답 | status=ACCEPTED, job_id | 12.2, 15.17 — 상황만 명시; 이 MD에 전체 HTTP 형식 없음 | 정리 완료를 기다리지 않고 사용자 세션 정리. 탈퇴 진행 계정은 기존 JWT가 있어도 서버 접근 차단; 계정 상태를 확인할 수 없으면 503으로 거절 |
 | 4a | Control → Ingestion / SQS project-data.delete | 소유 프로젝트마다 project_id와 개별 job_id | 16.4 — 메시지 형식 | 프로젝트별 데이터 전체 삭제 실행 |
 | 4b | Ingestion → Control / SQS project-data.deleted | 원래 job_id, project_id, status, error | 16.4, 1.4 — 메시지 형식 | 15.16 정리 흐름을 소유 프로젝트마다 수행. 다른 소유자의 공유 데이터 유지 |
 | 5a | Control → Auth / 내부 HTTP 정리 완료 통지 | job_id, owner_id, status=SUCCEEDED | 16.5 — 확정 HTTP 형식 | Auth가 계정 개인정보 최종 삭제. 식별 가능한 최소 작업 원장은 재처리 가능 기간에 유지 |
@@ -589,7 +589,7 @@ Control은 프로젝트마다 승인 변경을 하나만 진행한다. 기존 da
 2. 공개 전 최초 출처 삭제: 사용자의 삭제 후보 승인 전 기존 END 확인 → SOURCE_CHANGE BEGIN(expected=null, target=1) → UPDATE_SOURCES 삭제·차단 → END 확인. 남은 대상은 새 INITIAL, 없으면 프로젝트·승인 v1 정의만 유지한다. 공개된 마지막 출처도 삭제하고 활성 스키마·빈 API는 유지한다. 형식 19.3.
 3. 취소된 v2를 다시 준비: 기존 END가 CLOSED이고 REPLACE 미커밋인지 확인 → 새 BEGIN → schema.prepare가 이전 미공개 v2와 준비 레코드를 정리하고 새 change_job_id로 동일 승인 정의를 준비 → 모든 출처 PREPARE·REPLACE. 형식 19.2.
 4. 표시 정보 변경: 승인 → dataset.apply UPDATE_SCHEMA_METADATA → Data DB의 예상 버전·metadata revision 검증 및 표시 정보·receipt·Outbox 원자 갱신 → dataset.applied → Control 완료. 형식 19.4.
-5. 탈퇴 차단: Control·Data의 JWT 요청 → Auth 내부 계정 상태 원본 조회 → ACTIVE만 허용; 키 요청은 Data→Control→Auth 소유자 확인. 장애 시 503. 형식 19.5.
+5. Control은 웹 JWT 요청과 Data의 프로젝트 권한 요청에서 Redis 계정 상태를 확인한다. 캐시 누락·불명·장애 시 Auth에 원본을 조회한다. ACTIVE만 허용하며 원본 확인도 실패하면 503으로 거절한다. 형식 19.5.
 6. source_id 조건: Data→Control 프로젝트별 출처 매핑·revision 조회 → Data DB project_source_id로 조건 적용·source_id 기준 정렬 → cursor에 mapping_revision 결합. 매핑 변경 409, 확인 실패 503. 형식 19.6.
 7. 동일 job의 REPLACE 요청은 원래 요청 envelope·job_id·payload로 재전달한다. 원래 event_id는 결과 이벤트 재발행 시에만 유지한다. 최초 분석 생성은 프로젝트 행 잠금과 JOB·Outbox 트랜잭션으로 중복을 막고 도메인 요청은 Redis 임대·간격으로 조정한다. 상세 19.7.
 
