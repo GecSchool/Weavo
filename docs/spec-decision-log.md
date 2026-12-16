@@ -421,7 +421,7 @@
 - API 키의 비밀값은 생성 시 한 번만 표시하고 서버에는 검증 가능한 해시만 저장한다.
 - API 키에는 MVP 단계에서 자동 만료일을 두지 않는다. 프로젝트 소유자는 키를 즉시 폐기할 수 있고 화면에서 마지막 사용 시각을 확인할 수 있다.
 - API 키 재발급과 자동 교체 기능은 제공하지 않는다. 키를 교체하려면 새 키를 발급해 클라이언트에 적용한 뒤 기존 키를 사용자가 직접 폐기한다.
-- API 호출은 키당 분당 60회로 제한한다.
+- 외부 API 호출은 키별 첫 요청부터 60초간 60회로 제한한다. JWT 조회에는 적용하지 않는다.
 - 호출 제한을 초과하면 `429 Too Many Requests`와 재시도 가능 시각을 나타내는 `Retry-After` 헤더를 반환한다.
 
 ### 2.21 운영 정보, 로그 및 보안
@@ -685,7 +685,7 @@ Control Service ─ 적재 작업 큐 ─ Ingestion Service ─ RDS PostgreSQL
 
 - `{p}`는 project_id, `{s}`는 프로젝트 출처의 project_source_id, `{a}`는 analysis_id, `{j}`는 job_id, `{k}`는 key_id, `{v}`는 schema_version, `{r}`은 record_id다. 공유 출처 source_id는 수집·공유를 위한 별도 내부 식별자이며 `{s}`와 혼동하지 않는다.
 - URL을 입력하면 ProjectSource의 project_source_id가 먼저 발급된다. 공유 출처 분석이 끝나면 기존 또는 신규 SharedSource의 source_id를 연결한다. 여러 프로젝트의 ProjectSource가 하나의 SharedSource를 참조할 수 있다.
-- 웹은 Bearer access JWT를 사용하고 각 API가 공개키·서명·만료 등을 검증한 뒤 프로젝트 소유권을 확인한다. 외부 Data API는 프로젝트 범위의 X-API-Key를 사용한다. 로그인·갱신 시 access_token과 csrf_token, HttpOnly Secure weavo_refresh 쿠키를 발급·회전한다. 서비스 간 내부 HTTP는 사용자 JWT와 별도의 서비스별 bearer 토큰으로 신원과 경로별 권한을 검증한다. refresh와 logout에는 X-CSRF-Token이 필요하다. 일반 로그아웃은 refresh 세션을 폐기하고 이미 발급된 access token은 짧은 잔여 유효시간을 허용한다. 탈퇴 진행 계정은 유효한 기발급 access token이 있어도 서버에서 접근을 차단한다. 계정·키 원본 상태를 확인할 수 없으면 접근을 거절한다. token 유효시간은 운영 설정이다.
+- 웹은 Bearer access JWT를 사용하고 각 API가 공개키·서명·만료 등을 검증한 뒤 프로젝트 소유권을 확인한다. 외부 Data API는 프로젝트 범위의 X-API-Key를 사용한다. 로그인·갱신 시 access_token과 csrf_token, HttpOnly Secure weavo_refresh 쿠키를 발급·회전한다. 서비스 간 내부 HTTP는 사용자 JWT와 별도의 서비스별 bearer 토큰으로 신원과 경로별 권한을 검증한다. refresh와 logout에는 X-CSRF-Token이 필요하다. 일반 로그아웃은 refresh 세션을 폐기하고 이미 발급된 access token은 짧은 잔여 유효시간을 허용한다. 탈퇴 진행 계정은 유효한 기발급 access token이 있어도 서버에서 접근을 차단한다. 필요한 계정·키 상태를 확인할 수 없으면 접근을 거절한다. token 유효시간은 운영 설정이다.
 - 회원가입과 비밀번호 초기화는 이메일로 보낸 6자리 인증번호를 사용한다. Auth는 인증번호와 검증 후 인증 완료의 임시 상태를 이메일·인증 목적에 따라 Redis에서 관리하며, 회원가입 전에도 확인할 수 있어야 한다. Redis 장애·상태 유실 시 인증 성공으로 처리하지 않는다. 가입·초기화 인증번호는 5분·최대 5회이며 일회용 인증 증명은 10분이다. 재발송 시 기존 번호와 증명은 무효화한다. DB 처리 실패 시 소비한 증명은 재사용하지 않고 재인증한다. 탈퇴하면 계정 및 소유 프로젝트·수집 데이터·API 키·출처 연결을 삭제한다. 다른 프로젝트가 사용하는 공유 출처는 유지한다. 프로젝트 정보가 들어간 공유 manifest·작업 결과와 대기/DLQ 메시지는 다른 프로젝트 처리 및 재전달 가능 기간 종료 후 정리하고, 필요한 공유 manifest는 삭제 대상 참조를 뺀 새 객체로 전환한다. 전체 정리 전에는 삭제 완료로 표시하지 않는다.
 - 비동기 요청은 job_id를 반환한다. 분석 시작은 analysis_id도 반환하며, 프로젝트 생성 후 동일 프로젝트에서 초기 분석을 다시 요청할 수 있다. 진행 중 분석이 있다면 중복 실행을 만들지 않고 기존 분석을 반환한다. 이벤트 식별자 event_id는 내부 메시지용이다.
 
@@ -864,7 +864,7 @@ Control Service ─ 적재 작업 큐 ─ Ingestion Service ─ RDS PostgreSQL
 - 재발송 시 동일 이메일·목적의 기존 번호와 증명을 원자적으로 무효화하고 새 번호를 저장해 발송한다. 공급자 접수 실패 시 해당 발송 시도 번호를 비교 후 무효화하며 이전 번호를 복원하지 않는다. 가입의 202는 공급자 접수를 확인한 결과이며 실제 메일 수신을 보장하지 않는다. 초기화는 계정 존재를 노출하지 않기 위해 존재하지 않는 계정에도 동일 202를 반환할 수 있으므로 202가 실제 발송을 보장하지 않는다. 공급자·발송 빈도 제한의 수치는 운영 설정이다.
 - access token과 CSRF token은 웹 메모리에 보관한다. refresh token은 HttpOnly·Secure 쿠키이며 Auth DB의 REFRESH_SESSION에 해시·만료·폐기 상태를 저장하고 원자적으로 회전한다. 웹 재시작 시 자격 증명 포함 GET /auth/v1/csrf로 현재 refresh 세션에 결합된 CSRF 값을 받은 뒤 refresh한다. 해당 응답은 허용된 웹 Origin에만 CORS 허용하고 캐시하지 않는다. 교차 사이트 쿠키가 필요하면 SameSite=None; Secure를 사용한다. 프론트 요청은 단일 refresh를 공유하고 다중 탭 회전 실패나 응답 유실 시 재로그인한다. 세션 발급 기록 실패는 로그인 실패다. 정확한 토큰 TTL은 운영 설정이다.
 - 탈퇴는 Auth가 탈퇴 진행 상태·refresh 폐기 후 Control 계정 정리 작업을 멱등 접수한다. 접수 응답 유실은 동일 owner_id로 재조회·재전송한다. 접수 전 확정 실패면 Auth는 진행 상태를 되돌리고 화면에 실패를 표시한다. 접수 여부가 불확실하면 접근 차단 상태를 유지하고 재확인하며 사용 가능하다고 표시하지 않는다. 소유 프로젝트 정리 완료 후 계정을 최종 삭제한다. 작업 상태·권한 확인에 필요한 비식별 최소 원장은 재처리 기간 동안 남긴다.
-- 탈퇴 계정의 JWT는 Auth의 계정 원본 상태를, API 키는 Data DB의 키 원본 상태를 최종 확인한다. 캐시 무효화가 불확실하면 원본을 조회하고 원본도 확인할 수 없으면 503으로 거절한다. 완료 후 시작된 요청을 차단하며 이미 권한 검사를 마친 요청의 취소는 보장하지 않는다.
+- Control은 Auth가 Redis에 기록한 계정 상태를 먼저 확인하고 누락·불명·조회 실패 시 Auth 원본을 조회한다. API 키는 Data DB의 키 원본 상태를 매번 확인한다. 필요한 원본을 확인할 수 없으면 503으로 거절한다. 완료 후 시작된 요청을 차단하며 이미 권한 검사를 마친 요청의 취소는 보장하지 않는다.
 
 ### 7.2 프로젝트·후보·화면 계약
 
@@ -927,13 +927,13 @@ Control은 프로젝트마다 승인 변경을 하나만 진행한다. 기존 da
 - 커넥터 복구는 공개 출처의 활성 가드 또는 승인 변경 중 출처의 pending 가드에 SET_CONNECTOR_REVISION을 보내 Data 조건부 갱신 성공 후 Control 규칙을 활성화하고 새 작업을 실행한다. 승인 변경의 BEGIN이 pending revision을 등록하고 출처별 쓰기는 커밋 때 이를 검사한다. 최초 공개·출처 추가·리비전 전환은 해당 pending revision을 활성 가드로 원자 반영한다. 상세는 메시지 명세 19.8을 따른다. 구조 변경은 사용자 승인을 다시 받는다.
 - CLOSED된 과거 변경의 준비 v2는 새 변경이 동일 버전과 정의를 재준비할 때 프로젝트 행 잠금 아래 기존 미공개 정의·필드를 폐기하고 새 change_job_id로 다시 준비한다. 이전 준비 레코드는 노출·재사용하지 않고 늦은 작업은 CLOSED로 차단한다. 공개된 v1과 데이터는 유지한다. 미공개 최초 v1의 같은 승인 정의는 기존 정의의 변경 소유권을 새 OPEN INITIAL로 이전해 참조할 수 있고 공개된 v1은 변경 소유권을 덮어쓰지 않는다.
 - 공개 스키마의 표시명·설명·순서 변경은 같은 API 버전에서 기존 dataset.apply UPDATE_SCHEMA_METADATA로 조건부 적용한다. Data DB의 schema_metadata_revision과 PROJECT_SCHEMA/SCHEMA_FIELD를 갱신하고 결과 receipt·Outbox를 같은 트랜잭션에 남긴다. Data 결과 확인 후 Control이 반영하며 구조 변경·데이터 재수집은 하지 않는다.
-- 탈퇴 계정 차단을 위해 Control·Data는 사용자 JWT 요청마다 서비스 인증된 Auth 내부 계정 상태 조회로 원본을 확인한다. API 키 요청은 Data가 Control의 프로젝트 상태 확인을 거치며 Control이 해당 소유자의 Auth 상태를 확인한다. ACTIVE만 허용하고 탈퇴 진행·삭제 계정은 차단한다. Auth 원본 조회 실패는 503이다. 비밀번호 초기화의 이미 발급된 access token은 탈퇴와 별개로 만료까지 유효하다.
+- Control·Data는 웹 JWT의 서명·만료·발급자·대상·사용자 식별자를 검증한다. 외부 레코드 조회에는 Data가 프로젝트별 X-API-Key를 검증한다. 두 경우 모두 Data는 Control에 프로젝트 권한을 확인하며 Control이 소유자 계정 상태를 한 번 확인한다. ACTIVE만 허용하고 탈퇴 진행·삭제 계정은 차단한다. Auth 원본 조회 실패는 503이다. 비밀번호 초기화의 이미 발급된 access token은 탈퇴와 별개로 만료까지 유효하다.
 - source_id 필터·정렬은 Data가 Control에서 프로젝트별 공개 출처 매핑을 조회해 project_source_id에 대응시켜 DB 조건·정렬에 적용한다. 매핑 revision을 커서에 묶고 변경 시 409, 확인 불가는 503이다. 출력용 resolve도 유지한다.
 - 동일 프로젝트의 초기 분석 생성은 프로젝트 행 잠금으로 진행 분석 확인·생성·JOB·Outbox를 한 Control DB 트랜잭션으로 처리한다. 동일 요청 경합 시 기존 analysis_id·job_id를 반환한다.
 - Analysis와 Crawler는 기존 Redis의 호스트별 임대를 공유해 동일 호스트에 한 번에 하나의 사이트 요청만 보낸다. 요청 종료와 임대 반납이 확인된 시점부터 1초 동안 같은 호스트의 새 요청을 막는다. 임대 유효성 확인 불가 시 새 요청을 멈춘다. 네트워크 요청의 강제 종료·임대 만료 유예를 구현·시험하며 장시간 정지된 프로세스의 물리적 종료가 확인되지 않은 동안 다른 요청을 허용하지 않는다. 브라우저의 대상 호스트 요청도 적용한다. 미종료 요청은 동일 PostgreSQL의 사이트 접근 전용 스키마에 기록한다. Redis 상태가 유실돼도 전송 종료가 확인될 때까지 해당 호스트의 새 요청을 보류한다.
 - AI 추천 필드는 recommendation_reason을 반환한다. 사용자 추가 필드는 null을 허용하고 화면은 추천 근거 없음을 표시한다. 공유 manifest 재작성 시 삭제 출처의 consumers, source_urls와 다른 프로젝트 전용 참조를 모두 제거한다. 상세 메시지·검증 기준은 service-message-contracts.md 19절이다.
 
-- 탈퇴 상태 확인은 Control·Data가 JWT 검증 후 Auth의 `GET /internal/v1/accounts/{user_id}/access-status`를 호출한다. `ACTIVE`만 허용하며 `WITHDRAWING`·`DELETED`는 403, 원본 확인 실패는 503이다. 프로젝트 API 키의 소유자 상태는 Control이 같은 원본으로 확인한다. 이미 인증을 통과해 실행 중인 요청의 취소는 보장하지 않는다. 상세 요청·응답은 메시지 명세 19.5절을 따른다.
+- Control은 Auth가 기록한 Redis 상태(60초)를 읽고, 없거나 해석·조회할 수 없으면 서비스 신원으로 Auth의 `GET /internal/v1/accounts/{user_id}/access-status`를 호출한다. Auth는 탈퇴 상태를 커밋하기 전에 캐시를 차단값으로 교체하며 교체 실패 시 상태 변경을 중단한다. `ACTIVE`만 허용하며 `WITHDRAWING`·`DELETED`는 403, 원본 확인 실패는 503이다. 프로젝트 API 키의 소유자 상태도 Control이 같은 절차로 확인한다. 이미 인증을 통과해 실행 중인 요청의 취소는 보장하지 않는다. 상세 요청·응답은 메시지 명세 19.5절을 따른다.
 - 승인된 v1이 미공개일 때 새 출처를 추가하면 Control은 Ingestion의 내부 준비 스키마 조회로 Data DB의 승인 정의를 읽어 기준으로 사용한다. 공개 데이터 API에는 이 정의를 노출하지 않는다. 상세는 메시지 명세 19.3절을 따른다.
 
 

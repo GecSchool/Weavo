@@ -88,6 +88,24 @@ PostgreSQL 인스턴스 하나에 `weavo_auth`, `weavo_control`, `weavo_data`가
 ### 백엔드 연결 확인
 
 - Auth·Control·Data는 로컬 Redis 주소를 `REDIS_HOST`, `REDIS_PORT`로 설정합니다. Control·Ingestion의 local 프로필은 LocalStack 전용 SQS·S3 클라이언트를 생성합니다. 이 설정만으로 큐를 소비하지 않습니다.
-- Control·Data의 웹 API 기반은 Auth의 `/auth/v1/jwks`로 검증한 JWT의 `sub`에 사용자 UUID가 있고 `exp`가 유효한 경우를 사용합니다. 로컬 예제는 RS256을 사용합니다. Auth 발급 구현 시 이 설정과 테스트를 함께 확인합니다.
-- 각 서비스에 `WEAVO_AUTH_ORIGIN`(기본 http://localhost:8081)과 해당 호출 서비스 전용 `WEAVO_SERVICE_TOKEN`을 설정합니다. 권한 확인 요청은 Auth의 내부 access-status를 조회합니다. 탈퇴 계정은 403, 내부 인증 값이 없거나 원본 조회 실패 시 503입니다.
-- Auth는 현재 상태 확인과 공개키 경로만 열어 둡니다. 실제 발급·갱신·JWKS와 내부 API 구현, Data API 키 인증은 후속 담당 기능입니다. 내부 경로는 사용자 JWT로 열지 않습니다.
+#### 인증 연결
+
+- Auth의 `WEAVO_PUBLIC_JWKS`에 서로 다른 kid를 가진 2048비트 이상 RSA **공개키**를 JWKS JSON으로 설정합니다. 개인키가 섞인 설정은 거부하며 미설정 시 공개키 요청은 503입니다. 로그인·토큰 발급은 후속 구현입니다.
+- Control과 Data는 `WEAVO_AUTH_ORIGIN`(기본 http://localhost:8081)의 공개키를 캐시합니다. JWT의 RS256 서명, exp, UUID sub, `WEAVO_JWT_ISSUER`(기본 weavo-auth), `WEAVO_JWT_AUDIENCE`(기본 weavo-api)를 검증합니다.
+- 서비스마다 별도 내부 토큰을 주입합니다. 아래 표에서 같은 행의 두 변수는 값이 같아야 합니다. 브라우저에는 전달하지 않습니다.
+
+| 호출 | 호출 측 설정 | 수신 측 설정 |
+|---|---|---|
+| Data → Control 프로젝트 권한 | Data의 `WEAVO_SERVICE_TOKEN` | Control의 `WEAVO_DATA_SERVICE_TOKEN` |
+| Control → Auth 계정 원본 | Control의 `WEAVO_SERVICE_TOKEN` | Auth의 `WEAVO_CONTROL_SERVICE_TOKEN` |
+
+- Data의 `WEAVO_CONTROL_ORIGIN` 기본값은 http://localhost:8082입니다. 사용자 요청은 JWT를, 외부 레코드 조회는 X-API-Key를 사용합니다. Data는 Control에 검증된 주체 유형과 ID, 범위만 전달합니다.
+- Auth가 기록한 Redis 계정 상태의 유효기간은 60초입니다. Control은 누락·불명·장애 때만 Auth를 호출합니다. Auth와 Control은 같은 Redis 기본 노드를 사용합니다. 상태 캐시는 백업에서 복원하지 않습니다. Redis 연결·명령 제한은 각각 `WEAVO_REDIS_CONNECT_TIMEOUT`(500ms), `WEAVO_REDIS_TIMEOUT`(750ms)입니다.
+- 테스트용 PostgreSQL 준비 후 저장소 루트에서 아래 명령을 실행합니다. 실제 Redis 검증은 `WEAVO_TEST_REDIS_PORT`가 있을 때 실행합니다. 테스트가 생성한 무작위 키만 정리합니다.
+
+```sh
+export WEAVO_TEST_REDIS_PORT=16379
+for service in shared/http-api auth control ingestion data; do
+  services/control/gradlew -p "services/$service" spotlessCheck test --rerun-tasks || break
+done
+```
