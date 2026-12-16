@@ -1,1 +1,3 @@
 rootProject.name = 'data'
+
+includeBuild('../shared/http-api')

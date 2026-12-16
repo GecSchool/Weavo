@@ -1,1 +1,5 @@
 rootProject.name = 'control'
+
+includeBuild('../shared/worker-runtime')
+
+includeBuild('../shared/http-api')

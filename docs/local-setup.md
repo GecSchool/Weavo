@@ -76,9 +76,18 @@ PostgreSQL 인스턴스 하나에 `weavo_auth`, `weavo_control`, `weavo_data`가
 3. 변경 SQL과 애플리케이션 코드를 함께 리뷰·커밋하고, 다른 개발자도 같은 파일을 적용합니다. 이미 공유 환경에 적용된 파일은 수정하지 않고 새 버전을 추가합니다. 버전 번호 충돌은 병합 전에 조정합니다.
 4. Data 개발 환경에서는 Ingestion이 `weavo_data` 마이그레이션을 적용한 뒤 Data를 실행합니다. 배포 시에도 DB 변경이 해당 버전의 Data보다 먼저 반영되도록 배포 순서를 정해야 합니다.
 
-현재는 폴더와 Flyway 연결만 준비되어 있으며 실제 테이블 생성 SQL은 설계 후 추가합니다. DB 스키마 마이그레이션과 사용자 스키마 리비전에 따른 데이터 세트 교체는 별개의 작업입니다.
+초기 테이블은 Auth·Control·Ingestion의 V1 SQL에 있습니다. 테스트 전 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 실행하면 누락된 테스트 DB만 생성합니다. 기존 개발 DB에는 테스트 데이터를 쓰지 않습니다. 네 서비스의 Gradle 테스트는 test 프로필로 각각 `weavo_auth_test`, `weavo_control_test`, `weavo_data_test`(Ingestion·Data)를 사용합니다. 별도 DB를 사용할 때는 테스트 전용 `WEAVO_TEST_DATABASE_URL`을 지정합니다. 로컬 Data 테스트 전에 Ingestion 테스트를 실행해 마이그레이션을 적용합니다.
+
+ DB 스키마 마이그레이션과 사용자 스키마 리비전에 따른 데이터 세트 교체는 별개의 작업입니다.
 
 ## 팀 내부 계약과 서비스 인증
 
 - 팀 내부 OpenAPI·메시지 확인 방법은 [계약 문서 안내](contracts/README.md)를 따른다. 외부 사용자에게 OpenAPI를 배포하는 기능은 추가하지 않는다.
 - 내부 HTTP는 사용자 JWT가 아닌 서비스별 전용 bearer 토큰으로 호출자와 경로 권한을 확인한다. 실토큰은 Git·로그에 기록하지 않는다. 실제 로컬 주입 변수와 서비스별 발급·회전, 운영 전송 보호는 인증 구현과 함께 구성하며 현재 환경에 이미 구현된 기능으로 간주하지 않는다.
+
+### 백엔드 연결 확인
+
+- Auth·Control·Data는 로컬 Redis 주소를 `REDIS_HOST`, `REDIS_PORT`로 설정합니다. Control·Ingestion의 local 프로필은 LocalStack 전용 SQS·S3 클라이언트를 생성합니다. 이 설정만으로 큐를 소비하지 않습니다.
+- Control·Data의 웹 API 기반은 Auth의 `/auth/v1/jwks`로 검증한 JWT의 `sub`에 사용자 UUID가 있고 `exp`가 유효한 경우를 사용합니다. 로컬 예제는 RS256을 사용합니다. Auth 발급 구현 시 이 설정과 테스트를 함께 확인합니다.
+- 각 서비스에 `WEAVO_AUTH_ORIGIN`(기본 http://localhost:8081)과 해당 호출 서비스 전용 `WEAVO_SERVICE_TOKEN`을 설정합니다. 권한 확인 요청은 Auth의 내부 access-status를 조회합니다. 탈퇴 계정은 403, 내부 인증 값이 없거나 원본 조회 실패 시 503입니다.
+- Auth는 현재 상태 확인과 공개키 경로만 열어 둡니다. 실제 발급·갱신·JWKS와 내부 API 구현, Data API 키 인증은 후속 담당 기능입니다. 내부 경로는 사용자 JWT로 열지 않습니다.

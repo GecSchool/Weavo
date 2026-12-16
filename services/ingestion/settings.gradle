@@ -1,1 +1,3 @@
 rootProject.name = 'ingestion'
+
+includeBuild('../shared/worker-runtime')
