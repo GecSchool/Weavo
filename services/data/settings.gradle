@@ -1,3 +1,4 @@
 rootProject.name = 'data'
 
 includeBuild('../shared/http-api')
+includeBuild('../shared/test-support')

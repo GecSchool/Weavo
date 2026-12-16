@@ -19,6 +19,7 @@ repositories {
 }
 
 dependencies {
+    testImplementation 'com.weavo:test-support'
     testImplementation 'com.weavo:field-extraction'
     implementation 'com.weavo:worker-runtime'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
@@ -54,3 +55,5 @@ tasks.register('localFlowTest', Test) {
     useJUnitPlatform { includeTags 'local-flow' }
     outputs.upToDateWhen { false }
 }
+
+apply from: '../shared/test-support/acceptance.gradle'

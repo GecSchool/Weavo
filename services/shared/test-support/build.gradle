@@ -1,0 +1,43 @@
+plugins {
+    id 'java-library'
+    id 'com.diffplug.spotless' version '8.11.0'
+}
+
+group = 'com.weavo'
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+repositories { mavenCentral() }
+
+dependencies {
+    testImplementation platform('software.amazon.awssdk:bom:2.31.77')
+    testImplementation 'software.amazon.awssdk:s3'
+    testImplementation 'software.amazon.awssdk:sqs'
+    implementation platform('org.springframework.boot:spring-boot-dependencies:4.0.9')
+    api 'org.junit.jupiter:junit-jupiter-api:6.0.3'
+    api 'tools.jackson.core:jackson-databind:3.1.7'
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.assertj:assertj-core'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+spotless { java { googleJavaFormat() } }
+
+tasks.named('processResources') {
+    from('../../../docs/s3-storage-contract.md') { into 'weavo' }
+    from('../../../docs/contracts/examples/messages') {
+        exclude 'scheduler-template.json'
+        into 'weavo/messages'
+    }
+}
+tasks.named('test') { useJUnitPlatform { excludeTags 'local-flow' } }
+
+tasks.register('localFlowTest', Test) {
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'local-flow' }
+    outputs.upToDateWhen { false }
+}
