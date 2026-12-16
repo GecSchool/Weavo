@@ -1,6 +1,6 @@
 # control 서비스
 
-Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. 저장소 루트의 로컬 환경 안내에 따라 인프라를 먼저 시작하세요.
+Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실행 안내](../../docs/local-setup.md)에 따라 인프라를 시작하고 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 한 번 실행합니다. 아래 명령은 이 서비스 디렉터리에서 실행합니다.
 
 ```bash
 ./gradlew bootRun
@@ -8,11 +8,26 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. 저장소 루
 ./gradlew spotlessCheck
 ```
 
-기본 포트는 8082이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 아직 도메인 로직과 메시지 소비자는 구현하지 않았습니다.
+기본 포트는 8082이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 프로젝트 상세 조회에는 유효한 Auth 공개키와 계정 상태 API가 필요합니다.
+
+## 첫 작업과 검증
+
+[프로젝트 조회 통합 테스트](src/test/java/com/weavo/control/project/ProjectLookupTest.java)를 실행하면 테스트에서만 RSA 키와 Auth 대역을 생성합니다. 실제 로그인 서버 없이 서명 검증, 내부 계정 확인, 소유자 범위 조회와 응답을 확인할 수 있습니다.
+
+```bash
+./gradlew test --tests '*ProjectLookupTest'
+```
+
+1. [컨트롤러](src/main/java/com/weavo/control/project/api/ProjectController.java)에서 UUID 형식, 인증 주체, 오류 응답을 확인합니다.
+2. [서비스](src/main/java/com/weavo/control/project/application/ProjectService.java)는 같은 읽기 트랜잭션에서 소유자와 삭제 상태를 검사하고 출처별 결과를 읽습니다.
+3. [저장소](src/main/java/com/weavo/control/project/infrastructure/ProjectRepository.java)와 [출처 조회](src/main/java/com/weavo/control/project/infrastructure/ProjectSourceQuery.java)를 따라가며 프로젝트 소유권, 같은 수집 회차의 적재 결과, 미측정과 실제 0건을 구분합니다.
+4. [테스트 패키지](src/test/java/com/weavo/control/project/)에서 서비스 단위, 웹 슬라이스, PostgreSQL JPA 슬라이스와 통합 테스트를 비교합니다. [테스트 데이터](src/test/resources/project.sql)는 테스트 트랜잭션에서 롤백합니다.
+
+작업 원장 작성 시 실제 수집은 `COLLECTION`, 그 하위 적재는 `INGESTION`으로 기록합니다. 재확인 대표 `ANALYSIS` 작업은 `RECHECK_SOURCE` 분석을 연결하고 후속 수집·적재가 끝나면 완료 시각을 남깁니다. 이 값들은 조회 예제에서 사용한 내부 DB 표기입니다. 실제 작업 생성 및 연동은 #15에서 함께 검증합니다.
 
 ## 코드 구조
 
-기능별 패키지를 먼저 나누고 그 안에 필요한 책임을 둡니다. 아래 `project`는 프로젝트 관리 관련 코드를 배치할 출발점이며, 빈 디렉터리만 만들어 둔 상태입니다. 실제 클래스와 하위 패키지는 구현에 맞춰 추가합니다.
+기능별 패키지를 먼저 나누고 그 안에 필요한 책임을 둡니다. 아래 `project`는 프로젝트 관리 관련 코드를 배치할 출발점이며, 프로젝트 상세 조회가 구현되어 있습니다. 실제 클래스와 하위 패키지는 구현에 맞춰 추가합니다.
 
 ```text
 src/main/java/com/weavo/control/
@@ -30,7 +45,7 @@ src/main/java/com/weavo/control/
 
 ## 파일 배치 예시
 
-아래는 **프로젝트 생성과 관리 기능을 구현할 때의 가상 예시**입니다. 이 이름의 파일이나 실제 API·메시지 수신 기능이 이미 존재한다는 뜻은 아닙니다.
+프로젝트 조회의 주요 클래스는 다음과 같습니다.
 
 ```text
 project/
@@ -42,7 +57,8 @@ project/
 ├── domain/
 │   └── Project.java
 └── infrastructure/
-    └── ProjectRepository.java
+    ├── ProjectRepository.java
+    └── ProjectSourceQuery.java
 ```
 
 HTTP 요청 → `api`의 Controller → `application`의 Service → 필요한 도메인 규칙과 저장소 → 응답 DTO 순서로 이어질 수 있습니다. 구현이 단순하면 불필요한 클래스를 만들지 않습니다. 다른 기능은 같은 서비스 패키지 아래 별도의 기능 폴더로 추가할 수 있습니다.
@@ -51,8 +67,8 @@ HTTP 요청 → `api`의 Controller → `application`의 Service → 필요한 �
 
 ## DB 스키마 변경
 
-이 서비스가 사용하는 DB의 테이블 구조는 `src/main/resources/db/migration/`의 Flyway SQL로 관리합니다. Spring 실행 시 적용되지 않은 SQL을 순서대로 실행합니다. 아직 업무용 테이블이나 마이그레이션은 없습니다.
+이 서비스가 사용하는 DB의 테이블 구조는 `src/main/resources/db/migration/`의 Flyway SQL로 관리합니다. Spring 실행 시 적용되지 않은 SQL을 순서대로 실행합니다. 초기 테이블은 V1에 정의되어 있습니다.
 
-예: 최초 테이블을 만들 때 `V1__create_control_tables.sql`을, 이후 컬럼을 추가할 때 `V2__alter_control_tables.sql`을 추가합니다. 파일 이름과 SQL은 실제 설계를 기준으로 작성합니다. 이미 공유 환경에 적용된 파일은 수정하지 않고 새 버전을 추가합니다.
+다음 변경은 새 버전의 SQL로 작성합니다. 이미 공유 환경에 적용된 파일은 수정하지 않고 새 버전을 추가합니다.
 
 `spring.jpa.hibernate.ddl-auto=none`으로 유지하며 테이블 자동 생성은 하지 않습니다. 로컬 PostgreSQL은 프로젝트 루트의 `docs/local-setup.md`를 참고하세요.

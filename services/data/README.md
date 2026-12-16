@@ -1,14 +1,19 @@
 # data 서비스
 
-Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. 저장소 루트의 로컬 환경 안내에 따라 인프라를 먼저 시작하세요.
+Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실행 안내](../../docs/local-setup.md)에 따라 인프라를 시작하고 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 한 번 실행합니다. 아래 명령은 이 서비스 디렉터리에서 실행합니다.
 
 ```bash
+../ingestion/gradlew -p ../ingestion test --tests '*IngestionApplicationTests'
 ./gradlew bootRun
 ./gradlew test
 ./gradlew spotlessCheck
 ```
 
 기본 포트는 8083이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 아직 도메인 로직과 메시지 소비자는 구현하지 않았습니다.
+
+## 첫 작업과 검증
+
+첫 명령이 테스트 DB에 마이그레이션을 적용합니다. 개발 DB에는 Ingestion을 먼저 기동합니다. [Ingestion 소유 SQL](../ingestion/src/main/resources/db/migration/V1__project_data.sql)과 [조회 계약](../../docs/contracts/openapi/data.json)을 함께 확인합니다. 조회 시 같은 트랜잭션에서 공개 버전과 레코드를 읽고 미공개 준비 데이터를 제외합니다. 웹 사용자 인증 기반이 연결되어 있으며 외부 키 검증은 Data에서 구현합니다.
 
 ## 코드 구조
 
