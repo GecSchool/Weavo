@@ -1,0 +1,20 @@
+# id	flow:steps	contracts	probe	condition	input	expected
+auth-issue-code	3.14:1,2,3	15.14,22	verification	가입용 이메일 인증번호 발급	{"purpose":"signup"}	{"digits":6,"ttlSeconds":300,"mailCalls":1}
+auth-window	3.14:4a,4b	15.14,22	codeWindow	만료 직전 네 번 오입력	{"ageSeconds":299,"failures":4}	{"allowed":true,"proofSeconds":600}
+auth-expired	3.14:4a	15.14,22	codeWindow	5분 경계에서 만료	{"ageSeconds":300,"failures":0}	{"allowed":false,"proofSeconds":600}
+auth-locked	3.14:4a	15.14,22	codeWindow	다섯 번 오입력 후 거절	{"ageSeconds":1,"failures":5}	{"allowed":false,"proofSeconds":600}
+auth-signup	3.14:5a,5b	15.14,22	signup	같은 일회용 증명 재사용 거절	{"proof":"signup","requests":2}	{"firstHttp":201,"accounts":1,"secondAccepted":false}
+auth-login	3.14:6,7	15.14,18.3	login	활성 계정 로그인	{"active":true,"validPassword":true}	{"http":200,"jwt":true,"csrf":true,"refreshCookie":true}
+auth-refresh	3.14:8a,8b	15.14,18.3	session	기존 쿠키 재사용 차단	{"operation":"refresh","reuse":true}	{"rotated":true,"oldAccepted":false}
+auth-csrf	3.14:8a	15.14,18.3	session	누락된 CSRF로 회전 금지	{"operation":"refresh","csrf":false}	{"rotated":false,"accepted":false}
+auth-logout	3.14:9a,9b	15.14,18.3	session	로그아웃 후 세션 폐기	{"operation":"logout","csrf":true}	{"http":204,"oldAccepted":false}
+auth-reset-private	3.14:10a,10b,10c	15.14,20.9	reset	계정 존재 여부 노출 금지	{"accounts":[true,false]}	{"http":[202,202],"sameBody":true}
+auth-reset	3.14:11a,11b,11c,11d	15.14,22	reset	초기화 증명 소비와 전체 세션 폐기	{"validResetProof":true,"sessions":2}	{"sessions":0,"proofReusable":false,"passwordChanged":true}
+auth-wrong-purpose	3.14:11a,11c	15.14,22	reset	가입용 증명으로 초기화 금지	{"proof":"signup"}	{"passwordChanged":false}
+auth-me	3.14:12	15.14,22	profile	본인 이름 변경과 재조회	{"name":"테스트"}	{"name":"테스트","ownerChanged":false}
+auth-csrf-read	3.14:8a	15.14,18.3	session	세션으로 CSRF 복원	{"operation":"csrf","validCookie":true}	{"csrfReturned":true}
+auth-password-invalid	3.14:5a,11c	15.14,22	reset	비밀번호 형식 실패는 증명 보존	{"invalidNewPassword":true}	{"proofConsumed":false,"passwordChanged":false}
+auth-reset-db	3.14:11c,11d	15.14,20.9	reset	증명 소비 후 저장 오류	{"dbFailureAfterConsume":true}	{"proofReusable":false,"passwordChanged":false}
+auth-confirm	3.14:4a,4b	15.14,22	verification	올바른 가입용 인증번호 확인	{"purpose":"signup","validCode":true}	{"proofIssued":true,"codeReusable":false}
+auth-withdraw	3.17:1,2,3,3a	15.17,16.5	withdraw	차단 후 Control 접수 확인	{"control":202}	{"http":202,"blockedBeforeRequest":true,"refreshSessions":0,"deleted":false}
+auth-callback	3.17:5a,6	15.17,16.5	withdraw	동일 완료 통지의 멱등 처리	{"callbacks":2}	{"erased":1,"active":false}

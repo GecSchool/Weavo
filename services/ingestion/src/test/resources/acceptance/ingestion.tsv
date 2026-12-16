@@ -1,0 +1,36 @@
+# id	flow:steps	contracts	probe	condition	input	expected
+ingestion-prepare	3.4:1a,1b	15.4,18.1	prepareSchema	필드 정의 저장과 준비 결과 기록	{"message":"schema.prepare","open":true}	{"public":false,"outbox":["schema.prepared"],"status":"SUCCEEDED"}
+ingestion-initial	3.4:6,7	15.4,8.1	writeMode	최초 APPEND 변경 종류	{"mode":"APPEND","hasChange":true}	{"change":"INITIAL"}
+ingestion-publish	3.4:7,8	15.4,8.2,10.7	ingest	최초 정상 출처의 v1 공개	{"mode":"APPEND","type":"INITIAL","normal":2,"active":null}	{"active":1,"outbox":["ingestion.completed"],"normal":2}
+ingestion-schema-order	3.4:1a	15.4,18.1	prepareSchema	필드 순서 중복 거절	{"displayOrders":[1,1]}	{"public":false,"status":"FAILED"}
+ingestion-latest	3.5:2b,3a	15.5,16.1	latest	최신 세 건과 정상 빈 대상 모두 반환	{"counts":[5,0]}	{"counts":[3,0],"newestFirst":true}
+ingestion-recurring	3.5:7	15.5,8.1	writeMode	정기 APPEND는 변경 ID 없음	{"mode":"APPEND","hasChange":false}	{"change":"NONE"}
+ingestion-dedup	3.5:7	15.5,8.1	ingest	최근 3건 밖의 이미 적재된 값 제거	{"olderMatches":1,"new":1}	{"inserted":1}
+ingestion-manifest	3.5:7	15.5,5.3	ingest	다른 시도의 스냅샷 참조 거절	{"message":"ingestion.execute","wrongAttempt":true}	{"writes":0,"success":false}
+ingestion-db-down	3.7:1c	15.7,11.2#7	ingest	원장 기록 불가 시 성공 ACK 금지	{"databaseDown":true}	{"ack":false,"published":0}
+ingestion-parser-down	3.7:1b	15.7,21.2	ingest	격리 실행기 장애를 필드 오류나 0건으로 기록 금지	{"parserUnavailable":true}	{"normal":null,"fieldFailureSidecars":0,"zeroIssues":0}
+ingestion-connector-active	3.9:4c,4d	15.9,10.6	apply	활성 연결에 revision 반영	{"message":"dataset-set-connector-active"}	{"outbox":["dataset.applied"],"activeChanged":true,"pendingChanged":false}
+ingestion-connector-pending	3.9:4c,4d	15.9,19.1	apply	미공개 변경 대상만 revision 반영	{"message":"dataset-set-connector-change","open":true}	{"outbox":["dataset.applied"],"activeChanged":false,"pendingChanged":true}
+ingestion-failure-sidecar	3.9:1b	15.9,16.3	ingest	필드 오류 근거는 프로젝트와 필드 범위만 포함	{"fieldFailure":true,"technicalFailure":false}	{"fieldFailureSidecars":1,"crossProjectEvidence":false}
+ingestion-change-end	3.10:2	15.10,10.5,10.7	apply	사용자 확인으로 변경 종료 후 성공한 공개 추가 유지	{"message":"dataset-end-change"}	{"state":"CLOSED","committedAppendsRetained":true}
+ingestion-empty	3.10:1b,2	15.10,10.7	ingest	적재 재추출 정상 건수 0인 경우	{"mode":"APPEND","normal":0}	{"normal":0,"removed":0,"zeroIssues":1}
+ingestion-addition	3.11:5,6	15.11,8.1	writeMode	공개 출처 추가의 변경 종류	{"mode":"APPROVED_SOURCE_APPEND","hasChange":true}	{"change":"SOURCE_CHANGE"}
+ingestion-addition-missing	3.11:5	15.11,8.1	writeMode	출처 추가의 변경 ID 필수	{"mode":"APPROVED_SOURCE_APPEND","hasChange":false}	{"rejected":true}
+ingestion-change-open	3.11:3	15.11,10.5	apply	변경 시작과 대상 등록	{"message":"dataset-begin-change"}	{"state":"OPEN","outbox":["dataset.applied"]}
+ingestion-delete-last	3.12:5,6,7	15.12,19.3	apply	마지막 출처 삭제 후 스키마 유지	{"last":true,"published":true,"operation":"UPDATE_SOURCES"}	{"sources":0,"schemaRetained":true,"outbox":["dataset.applied"]}
+ingestion-delete-before-public	3.12:5,6	15.12,19.3	apply	최초 공개 전 삭제 시 새 API 공개 금지	{"published":false,"operation":"UPDATE_SOURCES"}	{"public":false,"outbox":["dataset.applied"]}
+ingestion-source-update	3.12:5	15.12,10.3	apply	선택된 연결의 행만 삭제	{"message":"dataset-update-sources"}	{"unrelatedRemoved":0,"outbox":["dataset.applied"]}
+ingestion-revision	3.13:4,5	15.13,8.1	writeMode	PREPARE에는 스키마 변경 필요	{"mode":"PREPARE","hasChange":true}	{"change":"SCHEMA_REVISION"}
+ingestion-revision-missing	3.13:4	15.13,8.1	writeMode	PREPARE에 변경 식별자 누락	{"mode":"PREPARE","hasChange":false}	{"rejected":true}
+ingestion-replace	3.13:6,7	15.13,10.1,10.2	apply	전체 준비 성공 시 버전 교체	{"message":"dataset.apply","allPrepared":true}	{"outbox":["dataset.applied"],"active":2,"switches":1}
+ingestion-metadata	3.13:7	15.13,19.4	apply	표시 정보만 갱신	{"message":"dataset-update-metadata"}	{"outbox":["dataset.applied"],"schemaVersionChanged":false}
+ingestion-closed-change	3.13:1a	15.13,19.2	prepareSchema	종료한 변경의 지연 요청 차단	{"message":"schema.prepare","closed":true}	{"writes":0,"publicChanged":false}
+ingestion-schema-stale	3.13:1a	15.13,19.2	prepareSchema	동일 버전 재준비 시 닫힌 변경의 늦은 명령 차단	{"closedJob":"A","current":"B","incoming":"A"}	{"replaced":false}
+ingestion-mixed-prepare	3.13:5,6	15.13,18.4	apply	다른 변경의 준비 결과 사용 금지	{"operation":"REPLACE","mismatchedPreparedJob":true}	{"switches":0}
+ingestion-resolve	3.15:4	15.15,18.2	resolve	요청 프로젝트의 공개 스키마만 조회	{"requestedProjects":["A"],"exists":["A","B"]}	{"returnedProjects":["A"]}
+ingestion-delete	3.16:4,5a	15.16,16.4	deleteProject	준비 데이터와 공개 데이터 정리	{"message":"project-data.delete","prepared":2,"public":3}	{"public":0,"prepared":0,"outbox":["project-data.deleted"]}
+ingestion-receipt	3.19:9	15.19,11	ingest	같은 적재 요청 재전달	{"message":"ingestion.execute","deliveries":2}	{"writes":1,"sameResultEvent":true}
+ingestion-late-write	3.19:11	15.19,18.4	ingest	삭제 이후 도착한 적재 차단	{"message":"ingestion.execute","deleted":true}	{"writes":0,"recreated":false}
+ingestion-hash-conflict	3.19:9	15.19,11	ingest	동일 작업 다른 본문은 기존 성공 재사용 금지	{"sameJob":true,"hashChanged":true}	{"newWrites":0,"replayedSuccess":false}
+ingestion-replay	3.19:9,11	15.19,10.8	apply	REPLACE 재전달은 기존 결과 재발행	{"message":"dataset.apply","deliveries":2}	{"switches":1,"sameResultEvent":true}
+ingestion-delayed	3.19:11	15.19,18.4	ingest	폐쇄한 리비전에 대한 지연 쓰기	{"mode":"PREPARE","closed":true}	{"writes":0}

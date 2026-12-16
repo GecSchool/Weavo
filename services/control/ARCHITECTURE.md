@@ -1,0 +1,110 @@
+# Control 개발 순서
+
+[전체 흐름](../../docs/backend-architecture.md) · [HTTP](../../docs/contracts/openapi/control.json) · [내부 호출](../../docs/contracts/openapi/internal.json) · [큐](../../docs/contracts/asyncapi/control.json) · [프로젝트·작업 SQL](src/main/resources/db/migration/V1__projects_and_jobs.sql)
+
+**현재** [ProjectLookupTest](src/test/java/com/weavo/control/project/ProjectLookupTest.java)에서 시작한다. [ProjectController.find](src/main/java/com/weavo/control/project/api/ProjectController.java) → [ProjectService.find](src/main/java/com/weavo/control/project/application/ProjectService.java) → ProjectRepository·ProjectSourceQuery 순으로 읽는다. JWT를 검증한 뒤 AccountStatusFilter가 계정 상태를 확인한다. Redis 상태를 신뢰할 수 없으면 Auth 원본을 확인하고, 확인할 수 없으면 503으로 닫는다. Data의 내부 요청은 [ProjectAccess.check](src/main/java/com/weavo/control/project/application/ProjectAccess.java)에서 별도로 검사한다. 이 두 조회가 작업 생성·처리까지 수행하지는 않는다.
+
+## 목표 클래스와 HTTP 진입점
+
+**프로젝트 조회와 후보 승인**
+
+```mermaid
+classDiagram
+    direction LR
+    ProjectController --> ProjectService
+    ProjectService --> ProjectRepository
+    ProjectService --> ProjectSourceQuery
+    ProjectAccessController --> ProjectAccess
+    ProjectAccess --> AccountAccess
+    AnalysisService --> CandidateService
+    CandidateService --> SampleReader
+    ChangeService --> CandidateService
+    ChangeService --> JobService
+    ProjectService : +find(projectId, userId)
+    CandidateService : +patch(command)
+    ChangeService : +approve(command)
+```
+
+**공유 수집과 복구**  두 그림의 JobService는 같은 작업 원장을 사용한다.
+
+```mermaid
+classDiagram
+    direction LR
+    ScheduleService --> CollectionService
+    CollectionService --> LatestRecordCoverage
+    CollectionService --> JobService
+    RecoveryService --> JobService
+    RecoveryService --> IssueService
+    JobService --> OutboxRepository
+    JobService : +claim(command)
+    CollectionService : +accept(result)
+    LatestRecordCoverage : +verify(sourceId, requested, returnedSourceId, returned)
+```
+
+| 메서드와 경로 | 책임 위치 | 상태 | 입력 → 결과 |
+|---|---|---|---|
+| `GET /control/v1/projects` | `ProjectService.list` | 예정 | 소유자 → 상태와 진행 중 분석·작업 ID |
+| `POST /control/v1/projects` | `ProjectCreationService.create` | 예정 | 키·이름·목적·URL 목록·이메일 설정 → 201 project_id |
+| `GET /control/v1/projects/{p}` | `ProjectController.find` | 연결 | 소유자·프로젝트 → 설정과 출처별 상태 |
+| `PATCH /control/v1/projects/{p}` | `ProjectService.update` | 예정 | 이름·알림만 변경 |
+| `DELETE /control/v1/projects/{p}` | `ProjectDeletionService.start` | 예정 | confirm=true → 202 정리 job_id |
+| `GET /control/v1/projects/{p}/sources` | `SourceQuery.list` | 예정 | 프로젝트 → 연결별 ID·URL·진행 상태 |
+| `POST /control/v1/projects/{p}/sources` | `CandidateService.addSource` | 예정 | 분석 ID·예상 revision·URL → 201 새 연결·revision·작업 |
+| `DELETE /control/v1/projects/{p}/sources/{s}` | `CandidateService.markRemoval` | 예정 | 분석 ID·예상 revision → 삭제 후보와 새 revision |
+| `POST /control/v1/projects/{p}/analyses` | `AnalysisService.start` | 예정 | mode·연결 목록 → 202 분석과 작업 ID |
+| `GET /control/v1/projects/{p}/analyses/{a}` | `CandidateQuery.find` | 예정 | 분석 ID → 진행률·후보·검증·샘플·삭제 영향 |
+| `POST /control/v1/projects/{p}/analyses/{a}/sources/{s}/retry` | `AnalysisService.retry` | 예정 | 분석·연결 → 202 해당 출처 작업 ID |
+| `PATCH /control/v1/projects/{p}/analyses/{a}/candidate` | `CandidateService.patch` | 예정 | 예상 revision·부분 수정 → 승계 200 또는 재검증 202 |
+| `POST /control/v1/projects/{p}/analyses/{a}/approve` | `ChangeService.approve` | 예정 | candidate_revision → 202 적용 작업 |
+| `POST /control/v1/projects/{p}/sources/{s}/recheck` | `RecoveryService.recheck` | 예정 | 열린 0건 문제 → 202 분석·작업 ID |
+| `GET /control/v1/projects/{p}/schema` | `SchemaQuery.find` | 예정 | 프로젝트 → 활성 스키마·API 버전 |
+| `POST /control/v1/projects/{p}/analyses/{a}/cancel` | `CandidateService.cancel` | 예정 | 예상 revision → 승인 전 취소 204 |
+| `POST /control/v1/projects/{p}/collect` | `CollectionService.requestProject` | 예정 | 프로젝트 전체 → 대표 작업 또는 409 |
+| `POST /control/v1/projects/{p}/sources/{s}/collect` | `CollectionService.requestSource` | 예정 | 연결 하나 → 수동 요청 작업 |
+| `GET /control/v1/projects/{p}/jobs` | `JobQuery.list` | 예정 | 프로젝트·선택 연결 → 최근 최대 5건 |
+| `GET /control/v1/jobs/{j}` | `JobQuery.find` | 예정 | 작업 ID·프로젝트 ID → 소유 범위 내 결과 |
+| `GET /internal/v1/projects/{p}/access` | `ProjectAccessController.check` | 연결 | Data의 주체·범위 → 접근 결정 |
+| `POST /internal/v1/project-sources:resolve` | `SourceQuery.resolve` | 예정 | Data의 연결 목록 → 출처 ID 대응 |
+| `POST /internal/v1/jobs/{job_id}/attempts:claim` | `JobService.claim` | 예정 | Analysis·Crawler → 실행 가능한 시도 선점 판정 |
+| `POST /internal/v1/jobs/{job_id}/attempts/{attempt_id}:heartbeat` | `JobService.heartbeat` | 예정 | 활성 시도만 임대 갱신 |
+| `POST /internal/v1/account-deletions` | `AccountDeletionService.accept` | 예정 | Auth의 소유자 → 중복 접수에도 같은 정리 작업 |
+| `GET /internal/v1/projects/{project_id}/source-mappings` | `SourceQuery.mappings` | 예정 | Data의 프로젝트 → 공개 대상 연결 매핑과 revision |
+
+## 구현 단위와 완료 조건
+
+### 1. project · source
+
+- 인증 주체에서 owner_id를 얻는다. 생성할 때 소유자와 Idempotency-Key, 본문 해시를 잠그거나 유일 제약으로 직렬화한다. `project_creation`, `project`, URL별 `project_source`를 함께 커밋한다. 최소 24시간 같은 요청은 같은 ID, 다른 본문은 409다. 생성 직후 분석을 자동 발행하지 않는다.
+- `project_source_id`는 프로젝트의 연결이고 `source_id`는 공유 목록이다. 분석 전에는 후자가 없을 수 있다. 목록 URL과 목록 이동 규칙이 일치해야 `shared_source`를 공유한다. 상세 이동·선택자·파싱은 `field_connector`에 둔다. 추가·삭제는 승인 전 후보에만 반영한다.
+- 내부 읽기는 호출 서비스 신원과 프로젝트 범위를 검사한다. 출처 매핑에 활성 연결과 승인된 APPLYING 연결은 포함하고 미승인 후보·삭제 연결은 제외한다. 실제 레코드 공개는 Data가 결정한다.
+
+### 2. job · analysis
+
+- `job`과 `outbox`에 작업과 명령을 같이 저장한다. 발행기는 커밋 후 재시도한다. Analysis·Crawler만 선점·갱신한다. 임대 만료 시 미완료 작업은 같은 job_id로 재전달하고 이전 attempt 결과는 거절한다. Ingestion 쓰기는 별도의 receipt 계약을 쓴다.
+- AnalysisService.start는 최초 중복 요청의 대상 일치 여부를 검사한다. accept는 요청과 현재 `analysis` 상태를 대조하고 S3 중간 결과와 샘플 본문을 확인한다. 채택 시 추천 근거·표본 수·필드 순서를 저장하고 `source_validation`에 실제 샘플 revision과 참조를 남긴다. 사용자에게는 샘플값만 반환한다.
+- CandidateService.patch는 field_id·연결별로 병합한다. 생략은 보존, 제외 목록은 전체 교체, 이동 규칙은 출처별 교체다. 표시만 바뀌면 검증 승계 사유를 남기고, 추출이 바뀌면 영향 출처만 REVALIDATE한다. 같은 연결의 진행 중 retry는 같은 작업을 반환한다. 취소·승인 뒤 늦은 결과는 채택하지 않는다.
+- ChangeService.approve는 잠금 아래 현재 revision·검증·필수 매핑·삭제 영향·이전 변경 종료를 확인한다. revision 충돌은 409, 검증 미충족은 422다. 삭제 영향 조회 장애는 0건이 아니다. 버전을 바꾸는 동안 일반 쓰기 발행을 보류하고 기존 쓰기 종료를 기다린다. Data의 실제 전환 확인과 Control의 커넥터 활성화가 끝나야 재개한다. 구조·출처·표시·커넥터 변경별 쓰기 순서는 [Ingestion 변경 표](../ingestion/ARCHITECTURE.md)를 따른다.
+
+### 3. collection · schedule
+
+- 출처별 12시간 일정과 즉시 최초 작업을 분리한다. 고정 일정 이름과 예정 시각을 사용하고 등록 응답 유실은 실제 설정을 조회한다. 같은 출처·예정 시각 재수신을 한 회차로 처리한다. 정기와 우선 큐를 구분한다.
+- 수집 직전 Ingestion의 최신값 응답을 [LatestRecordCoverage.verify](src/main/java/com/weavo/control/collection/domain/LatestRecordCoverage.java)로 대조한다. 대상별 배열이 비면 FULL, 대상 자체가 빠지면 요청 전체를 보류한다. 이 규칙은 **대상 집합만** 검사한다. 최신 0~3건의 형식·활성 버전·커넥터와 연결 소유는 호출부가 다시 검사한다.
+- 최초 FULL은 최대 600초, 정기는 300초, 그 외 FULL 포함은 300초, 나머지 순수 증분은 60초다. 리비전은 전부 FULL이다. Crawler가 항목 순서로 최신값을 일대일 비교한다. 3건 중 2건 일치 시 한 구간 더, 기준 1~2건은 모두 확인한 구간에서 끝낸다. 모든 참여자의 종료 여부를 확인한다.
+- 수동 요청마다 대표 job을 만들고 `job_execution_link`로 실제 수집·연결에 합류한다. 참여하지 않은 대상은 다음 회차로 넘긴다. `job_project_result`에 대상별 건수·오류를 기록한다. snapshot_ref와 대상별 can_ingest를 확인하고 같은 수집·연결에 적재 자식은 한 번만 생성한다. 새 후보가 있는 NO_CHANGE도 포함한다. 필요한 모든 적재가 끝나야 집계하고 같은 출처의 다음 작업을 연다.
+- 작업 목록은 프로젝트 최근 작업과 출처별 실제 수집 회차를 구분한다. 적재 자식을 새 수집으로 세지 않는다. 열린 `source_issue`는 최근 5회 밖에 있어도 조회한다.
+
+### 4. recovery · deletion
+
+- `received_event`의 중복 제거와 현재 작업·대상·시도 검사를 함께 한다. JobService는 DLQ와 기한 초과도 확인해 최종 상태를 기록한다. 수신 기록과 시도별 result.json은 재전달·DLQ 재처리 가능 기간까지 보존한다. S3 정리 시 실제 실행 종료와 참조를 확인하고 새 참조 등록과 삭제 확정을 직렬화한다. 문제 관찰과 최종 결과가 같은 문제를 두 번 열거나 메일을 중복 발송하지 않게 한다. 발송 실패는 수집 결과를 되돌리지 않는다. 차단은 우회하지 않고, 파서 실행기 장애는 기술 재시도, 잘못된 규칙은 복구로 보낸다.
+- 공유 이동 실패는 출처 단위, 필드 실패는 해당 연결 단위다. 기존 적재가 끝난 후 DB 최신 최대 3건을 **모두** 대조한다. 0건이면 승인 샘플을 사용한다. 기준이 없거나 검증에 실패하면 자동 적용하지 않는다. 복구 검증은 최초 포함 최대 3회다. 공유 규칙은 모든 영향 프로젝트가 통과해야 바꾼다. 하나라도 스키마 변경이 필요하면 공유 적용을 보류하고 PROJECT_SCHEMA_REVIEW_REQUIRED가 표시된 프로젝트만 별도 분석·승인을 거친다. 복구 성공도 필요한 재수집·적재까지 확인한다.
+- 목록 또는 정상 추출 0건이면 문제 표시와 설정된 이메일 알림을 먼저 처리한다. 자동 복구 중에는 OPEN을 유지한다. 사용자 조치가 필요해지면 진행분을 확인해 END_CHANGE(ABANDONED)를 요청한다. 응답 유실·ALREADY_APPLIED는 실제 적용 결과를 재확인한다. 재확인은 접수할 수 있지만 이전 변경 종료 확인까지 실행과 새 승인을 보류한다.
+- 재확인이 통과하면 신규 변경 ID를 쓴다. 미공개 v1은 INITIAL, 공개 v1의 실패한 최초 연결은 SOURCE_CHANGE와 APPROVED_SOURCE_APPEND, 중단된 버전 교체는 여전히 유효한 승인 정의로 SCHEMA_REVISION 전체를 다시 준비한다. 기존 연결의 단순 규칙 복구는 일반 재수집으로 돌아간다([명세 10.7](../../docs/service-message-contracts.md)).
+- 프로젝트 삭제는 접근·새 작업 차단 → 데이터 삭제 결과 확인 → 공유 객체의 잔여 참여자 보존과 일정 정리 → 작업 종결까지 추적한다. 삭제 중·실패 상태는 최소 정보만 보인다. 탈퇴는 소유 프로젝트 정리 후 Auth에 완료를 통지하고 응답이 유실되면 다시 통지한다.
+
+**저장 설계 확인**  V1의 작업·Outbox 필드만으로 일정 슬롯 중복 방지, 동일 회차·연결의 적재 단일 생성, 승인 변경과 종료 통지 재처리가 자동 보장되지는 않는다. 각 기능 PR에서 재시작 후 복원할 키·원본·상태와 유일 제약 또는 잠금 방식을 정한다. 원본 명령을 재사용한다면 재전달 기간 동안 보존한다. 추가 열이나 제약은 새 Flyway 버전에 둔다.
+
+**검증 순서**  [대상 대조 테스트](src/test/java/com/weavo/control/collection/domain/LatestRecordCoverageTest.java) → 동일 키 동시 생성 → 후보 편집 도중 이전 결과 도착 → 같은 회차의 두 프로젝트 중 하나만 적재 → 같은 event_id 재전달과 임대 만료 → 삭제 도중 지연 쓰기를 확인한다. [메시지 10.5~10.8, 19~23절](../../docs/service-message-contracts.md)을 함께 본다.
+
+## 흐름 테스트
+
+[담당 시나리오](src/test/resources/acceptance/control.tsv)에서 하나를 골라 [테스트 실행과 연결 방법](../../docs/backend-flow-tests.md)을 따른다.

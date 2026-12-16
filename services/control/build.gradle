@@ -19,6 +19,7 @@ repositories {
 }
 
 dependencies {
+    testImplementation 'com.weavo:test-support'
     implementation 'com.weavo:http-api'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'com.weavo:worker-runtime'
@@ -46,3 +47,5 @@ spotless {
         googleJavaFormat()
     }
 }
+
+apply from: '../shared/test-support/acceptance.gradle'

@@ -1,5 +1,7 @@
 # auth 서비스
 
+[전체 흐름과 담당 서비스](../../docs/backend-architecture.md) → [이 서비스의 구현 순서·클래스·HTTP 목록](ARCHITECTURE.md)
+
 Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실행 안내](../../docs/local-setup.md)에 따라 인프라를 시작하고 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 한 번 실행합니다. 아래 명령은 이 서비스 디렉터리에서 실행합니다.
 
 ```bash
@@ -12,7 +14,7 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실�
 
 ## 첫 작업과 검증
 
-[계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [인증번호 단위 테스트](src/test/java/com/weavo/auth/example/EmailVerificationCodeTest.java)를 먼저 확인합니다. 이메일 인증 및 일회용 증명은 Redis에 저장합니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. [AccountStatusService](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)는 계정 행 잠금 아래 상태를 Redis에 최대 60초 기록합니다. 탈퇴 API 구현 시 같은 트랜잭션 안에서 `beginWithdrawal`을 호출해 허용 상태를 먼저 차단하고 refresh 세션을 폐기합니다. 정리 접수·재시도와 확정 실패 시 상태 복구는 별도 구현합니다. SQL로 상태만 직접 바꾸면 캐시가 남습니다. 공개키와 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
+[계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [인증번호 단위 테스트](src/test/java/com/weavo/auth/example/EmailVerificationCodeTest.java)를 먼저 확인합니다. 이메일 인증은 `verification`에서 시작합니다. 인증번호와 일회용 증명을 Redis에 저장하는 처리는 후속 구현입니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. [AccountStatusService](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)는 계정 행 잠금 아래 상태를 Redis에 최대 60초 기록합니다. 탈퇴 API 구현 시 같은 트랜잭션 안에서 `beginWithdrawal`을 호출해 허용 상태를 먼저 차단하고 refresh 세션을 폐기합니다. 정리 접수·재시도와 확정 실패 시 상태 복구는 별도 구현합니다. SQL로 상태만 직접 바꾸면 캐시가 남습니다. 공개키와 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
 
 ## 코드 구조
 
@@ -34,7 +36,7 @@ src/main/java/com/weavo/auth/
 
 ## 파일 배치 예시
 
-아래는 **이메일 인증·계정 관리 기능을 구현할 때의 가상 예시**입니다. 이 이름의 파일이나 실제 API·메시지 수신 기능이 이미 존재한다는 뜻은 아닙니다.
+아래는 **계정 관리 기능을 구현할 때의 가상 예시**입니다. 이 이름의 파일이나 실제 API·메시지 수신 기능이 이미 존재한다는 뜻은 아닙니다.
 
 ```text
 account/

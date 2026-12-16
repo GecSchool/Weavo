@@ -1,3 +1,4 @@
 rootProject.name = 'auth'
 
 includeBuild('../shared/http-api')
+includeBuild('../shared/test-support')

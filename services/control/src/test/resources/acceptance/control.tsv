@@ -1,0 +1,115 @@
+# id	flow:steps	contracts	probe	condition	input	expected
+control-create	3.1:1,2,2a	15.1,18.3	createProject	키가 같은 생성 재전송은 출처까지 한 번만 저장	{"urls":["https://a.example","https://b.example"],"sameKey":true,"requests":2}	{"projects":1,"sources":2,"sameProject":true,"analysisJobs":0}
+control-create-conflict	3.1:1	15.1,18.3	createProject	동일 키에 다른 본문 거절	{"sameKey":true,"changedBody":true}	{"http":409,"projects":1}
+control-initial	3.1:3,4,5	15.1,6.1	startAnalysis	같은 분석 진행 중 재요청	{"sources":2,"requests":2}	{"http":202,"sameJob":true,"outbox":["analysis.execute"],"purpose":"INITIAL"}
+control-partial	3.1:12,13,14,15a	15.1,6.2,16.2	analysisResult	성공 출처 샘플만 조회하고 실패 출처 표시	{"succeeded":1,"failed":1,"currentRevision":1}	{"sampleReads":1,"failedSources":1,"canEdit":true}
+control-all-failed	3.1:12,15b	15.1,6.2	analysisResult	전부 실패하면 승인 차단	{"succeeded":0,"failed":2,"purpose":"INITIAL"}	{"canApprove":false,"collections":0}
+control-sample-mismatch	3.1:11,12,14	15.1,21.1	analysisResult	S3 본문 시도 불일치	{"message":"analysis.completed","sampleAttemptMatches":false}	{"canApprove":false,"adopted":false}
+control-retry	3.2:1,2,3	15.2,20.9	retrySource	같은 실패 출처의 진행 중 요청 병합	{"failed":["A","B"],"retry":["A","A"]}	{"http":202,"sameJob":true,"outbox":["analysis.execute"],"targets":["A"]}
+control-retry-merge	3.2:4,5a	15.2,20.9	retryResult	성공한 재시도는 사용자 수정을 유지	{"current":2,"requested":2,"success":true,"edited":"공지"}	{"displayName":"공지","merged":true}
+control-retry-fail	3.2:5b	15.2,20.9	retryResult	재시도 실패 출처 제외 가능	{"message":"analysis-failed","current":2,"requested":2}	{"excluded":false,"canExclude":true}
+control-retry-late	3.2:5c	15.2,20.9	retryResult	지연된 결과 무시	{"current":3,"requested":2,"success":true}	{"revision":3,"merged":false}
+control-exclude	3.2:6,7,8	15.2,19.9	excludeSource	실패 출처 제외 후 포함 대상만 검증	{"exclude":"B","remaining":["A"],"requiresValidation":true}	{"validationTargets":["A"],"excluded":["B"],"outbox":["analysis.execute"]}
+control-edit	3.3:1,2a,3,4,5	15.3,19.9,21.1	editCandidate	선택자 변경 후 샘플 재검증	{"expected":1,"current":1,"change":"selector"}	{"revision":2,"outbox":["analysis.execute"],"purpose":"REVALIDATE","canApprove":false}
+control-display	3.3:2b	15.3,11.2	editCandidate	검증 승계 가능한 표시 이름 변경	{"expected":1,"current":1,"change":"display_name","validated":1}	{"revision":2,"validated":2,"outbox":[],"sameSample":true}
+control-edit-conflict	3.3:1	15.3,19.9	editCandidate	이전 리비전 갱신 차단	{"expected":1,"current":2}	{"http":409,"outbox":[]}
+control-approve-stale	3.3:6,7a	15.3,19.9	approve	현재 후보 검증 전 승인 거절	{"current":2,"validated":1}	{"approved":false,"outbox":[]}
+control-approve	3.3:6,7b	15.3,10.5	approve	현재 후보 승인과 최초 변경 시작	{"current":2,"validated":2,"initial":true}	{"approved":true,"approvedSampleRevision":2,"outbox":["dataset.apply"],"operation":"BEGIN_CHANGE"}
+control-candidate-invalid	3.3:1	15.3,19.9	editCandidate	필드 구성이 유효하지 않은 요청	{"invalid":true,"expected":1,"current":1}	{"http":422,"outbox":[]}
+control-cancel	3.3:6	15.3,19.9	cancel	승인 전 취소와 지연 결과 무시	{"approved":false,"lateSample":true}	{"cancelled":true,"adopted":false}
+control-initial-open	3.4:1,1-BEGIN,1-OPEN,1a	15.4,10.5,18.1	beginResult	OPEN 확인 후에만 최초 스키마 준비	{"type":"INITIAL","open":true}	{"outbox":["schema.prepare"],"public":false}
+control-initial-collect	3.4:1b,2	15.4,18.1,7.2	schemaResult	준비 성공 시 출처별 최초 수집	{"message":"schema.prepared","sources":2,"initial":true}	{"outbox":["collection.execute","collection.execute"],"secondsPerSource":600,"mode":"FULL"}
+control-prepare-failed	3.4:1b	15.4,18.1	schemaResult	준비 실패 시 수집하지 않음	{"prepared":false}	{"collections":0,"public":false}
+control-ingest-targets	3.4:4,5,6	15.4,7.3,8.1	collectionResult	채택 결과의 적재 가능 대상만 요청	{"canIngest":[true,false],"reason":"INITIAL"}	{"outbox":["ingestion.execute"],"mode":"APPEND","sameSnapshot":true}
+control-initial-summary	3.4:8,9	15.4,10.5,23	summary	최초 일부 실패 시 성공 출처 유지	{"success":1,"failed":1,"initial":true}	{"publishedSources":1,"failedSources":1,"completeSuccess":false}
+control-schema-check	3.4:1b	15.4,18.2	schemaResult	준비 상태가 불확실하면 준비된 버전 확인	{"preparedQuery":false}	{"collections":0}
+control-initial-all-failed	3.4:8,9	15.4,10.7	summary	최초 수집 모든 출처 실패 시 미공개	{"initial":true,"success":0,"failed":2}	{"publishedSources":0,"public":false}
+control-schedule	3.5:1,2a,2b	15.5,7.1	trigger	동일 예정 시각 신호 중복 제거	{"message":"collection.schedule.triggered","deliveries":2,"active":true}	{"latestReads":1,"jobs":1}
+control-latest-valid	3.5:2b,3a	15.5,16.1	latestTargets	응답 대상 순서 무관	{"requested":[[1,2],[2,3]],"returned":[[2,3],[1,2]]}	{"valid":true}
+control-latest-missing	3.5:3b	15.5,16.1	latestTargets	일부 대상 누락	{"requested":[[1,2],[2,3]],"returned":[[1,2]]}	{"valid":false}
+control-latest-repeat	3.5:3b	15.5,16.1	latestTargets	중복 응답	{"requested":[[1,2]],"returned":[[1,2],[1,2]]}	{"valid":false}
+control-latest-invalid	3.5:3b	15.5,16.1	latestTargets	다른 공유 출처 응답	{"requested":[[1,2]],"returned":[[1,2]],"wrongSource":true}	{"valid":false}
+control-latest-error	3.5:3b	15.5,16.1	dispatch	조회 실패를 빈 값으로 대체하지 않음	{"latestHttp":503}	{"outbox":[]}
+control-scheduled	3.5:4	15.5,7.2	dispatch	정기 수집 큐와 대상별 비교	{"latest":[3,0],"reason":"SCHEDULED"}	{"queue":"collection-scheduled-jobs","seconds":300,"modes":["INCREMENTAL","FULL"]}
+control-no-change	3.5:6a,6b,7	15.5,7.3,8.1	collectionResult	NO_CHANGE 전에 새 후보가 있으면 적재 전달	{"canIngest":[true],"stopReason":"NO_CHANGE","newBeforeStop":1}	{"outbox":["ingestion.execute"],"mode":"APPEND"}
+control-scheduled-summary	3.5:8	15.5,23	summary	연결된 적재 종료 전 완료 방지	{"children":["SUCCEEDED","RUNNING"]}	{"finished":false}
+control-no-candidates	3.5:6a,6b	15.5,7.3	collectionResult	전부 기존값이면 적재 생략	{"canIngest":[false],"stopReason":"NO_CHANGE","newBeforeStop":0}	{"outbox":[],"zeroIssue":false}
+control-skip-summary	3.5:6b	15.5,7.3	collectionResult	필수 null 제외 수와 정상 추출 수 구분	{"message":"collection-completed-null-skips"}	{"skipped":2,"normal":40,"outbox":["ingestion.execute"]}
+control-collection-result	3.5:6a,6b	15.5,7.3	collectionResult	스냅샷을 포함한 정상 수집 결과	{"message":"collection.completed"}	{"outbox":["ingestion.execute"],"sameSnapshot":true}
+control-manual-project	3.6:1a,2a,5	15.6,23	manual	프로젝트 수동 요청이 참여 중인 작업에 연결	{"scope":"project","participating":true}	{"http":202,"newCollections":0,"linked":true}
+control-manual-source	3.6:1b,2b	15.6,23	manual	현재 작업 미참여 대상은 적재 종료 후 예약	{"scope":"source","participating":false,"busy":true}	{"reserved":true,"interruptions":0,"immediateCollections":0}
+control-manual-queue	3.6:2c,3	15.6,7.2,16.1	dispatch	대기 수동 작업은 우선 큐로 발행	{"reason":"MANUAL","latest":[2]}	{"queue":"collection-priority-jobs","reason":"MANUAL","seconds":60}
+control-manual-scope	3.6:4a,4b,4c,5	15.6,8.1,8.2,23	summary	공유 수집에서 요청자 결과만 표시	{"requested":"A","success":["B"],"failed":["A"]}	{"shown":["A"],"completeSuccess":false}
+control-recent	3.6:4c,5	15.6,22,23	summary	같은 회차에 수동 요청과 적재가 있어도 최근 5회만 조회	{"runs":6,"sameRunRequests":2,"unmeasured":true}	{"shown":5,"duplicated":false,"unmeasuredCount":null}
+control-ingest-result	3.6:4c	15.6,8.2	summary	APPEND 결과 채택	{"message":"ingestion.completed"}	{"normal":40,"datasetRevision":18}
+control-manual-empty	3.6:1a	15.6,19.9	manual	프로젝트에 활성 출처 없음	{"activeSources":0}	{"http":409,"code":"NO_ACTIVE_SOURCES","jobs":0}
+control-transient	3.7:1a,3a,4	15.7,9.1,16.2	failure	일시 오류와 스냅샷 미확보	{"retryable":true,"budget":true,"snapshot":false}	{"retryCollection":true,"repair":false}
+control-blocked	3.7:1a,2b,5	15.7,9.1	failure	접근 차단은 재방문과 자동 복구 금지	{"blocked":true,"revision":true}	{"retryCollection":false,"repair":false,"replace":false}
+control-read-again	3.7:1b,3b	15.7,8.2	failure	유효 스냅샷이 있으면 적재만 다시 실행	{"message":"ingestion-failed","snapshot":true,"retryable":true}	{"retryCollection":false,"sameSnapshot":true}
+control-navigation	3.8:1,2a,2b,3	15.8,16.3	repair	공유 이동 실패에 영향받은 전체 프로젝트 검증	{"affected":["A","B"],"latest":[2,0],"approvedSample":[false,true]}	{"purpose":"REPAIR_NAVIGATION","targets":["A","B"],"sampleReads":1}
+control-navigation-recover	3.8:5a,6a,6b,7a,7b,8	15.8,20.3	repairResult	재수집 후 적재까지 성공해야 복구 완료	{"allMatched":true,"ingested":false}	{"navigationUpdated":true,"recollect":true,"resolved":false}
+control-navigation-review	3.8:5b,5c	15.8,16.3	repairResult	공유 복구 실패 시 영향 프로젝트만 별도 검토	{"affected":["A","B"],"mismatch":["B"]}	{"navigationUpdated":false,"review":["B"]}
+control-missing-baseline	3.8:2a,2b,5c	15.8,16.3	repair	저장값과 승인 샘플이 모두 없을 때	{"latest":[0],"approvedSample":[false]}	{"automaticSuccess":false,"reviewRequired":true}
+control-connector	3.9:1a,1b,2a,2b,3	15.9,9.1,16.3	repair	부분 적재 완료 후 대상별 최신값으로 복구	{"message":"job.issue.detected","partialIngested":true}	{"purpose":"REPAIR_CONNECTOR","targets":1,"latestAfterIngest":true}
+control-connector-wait	3.9:1a,2a	15.9,20.3	repair	부분 적재 완료 전 복구 보류	{"message":"job.issue.detected","partialIngested":false}	{"outbox":[]}
+control-connector-sync	3.9:4a,4c,4d,5a	15.9,10.6	repairResult	Data 반영 전 활성 리비전 유지	{"connectorMatched":true,"synced":false}	{"operation":"SET_CONNECTOR_REVISION","recollect":false,"activeChanged":false}
+control-connector-review	3.9:4b,5b,6a,6b,7	15.9,19.8	repairResult	스키마 변경 필요 시 해당 프로젝트 승인 대기	{"schemaChange":true,"affected":["A"],"shared":["A","B"]}	{"review":["A"],"activeChanged":false}
+control-connector-result	3.9:4d,5a	15.9,10.6	repairResult	revision 동기화 후 재수집	{"message":"dataset-set-connector-active-result"}	{"recollect":true,"activeChanged":true}
+control-zero-list	3.10:1a,2,6	15.10,10.7,16.3	zero	빈 목록은 기존 데이터 유지와 사용자 확인	{"message":"collection-empty-list","email":true}	{"issues":1,"emails":1,"removed":0,"automaticRepair":false}
+control-zero-values	3.10:1b,2,6	15.10,10.7,16.3	zero	모두 필수값 누락이면 오류 표시	{"message":"collection-empty-extraction-null-skips","email":false}	{"issues":1,"emails":0,"removed":0}
+control-recheck-wait	3.10:3a	15.10,10.7	recheck	END 미확인 중 재확인 요청 접수 후 대기	{"endConfirmed":false}	{"waiting":true,"outbox":[]}
+control-recheck	3.10:3a,4a,5a	15.10,10.7	recheck	종료 확인과 재검증 통과 후 새 변경으로 재개	{"endConfirmed":true,"validated":true,"published":false}	{"newChange":true,"type":"INITIAL","operation":"BEGIN_CHANGE"}
+control-recheck-published	3.10:5a	15.10,10.7	recheck	최초 일부 공개 후 재개	{"endConfirmed":true,"validated":true,"published":true}	{"newChange":true,"type":"SOURCE_CHANGE"}
+control-zero-delete	3.10:3b	15.10,10.7	recheck	재확인 대신 삭제 선택 시 승인 대기	{"choice":"delete","endConfirmed":false}	{"canEdit":true,"canApprove":false,"outbox":[]}
+control-end-result	3.10:2	15.10,10.5	change	변경 종료 응답 채택	{"message":"dataset-end-result"}	{"state":"CLOSED","committedAppends":1}
+control-add	3.11:1,2	15.11,20.9	addSource	기존 후보에 출처 추가	{"expected":2,"current":2,"url":"https://a.example"}	{"revision":3,"purpose":"ADD_SOURCE","outbox":["analysis.execute"],"activeChanged":false}
+control-add-collect	3.11:3,4,5	15.11,10.5	addition	승인한 출처만 최초 수집 후 공개 프로젝트에 추가	{"approved":true,"published":true,"count":1}	{"reason":"INITIAL","mode":"APPROVED_SOURCE_APPEND","collectionCount":1}
+control-add-failed	3.11:6,7	15.11,10.7	addition	출처 추가 실패 시 기존 연결 유지	{"published":true,"failed":true}	{"activeChanged":false,"newSourceActive":false}
+control-schema	3.11:1,2	15.11,19.9	schema	출처 추가의 기준 스키마 조회	{"active":2,"pending":3}	{"schemaVersion":2}
+control-delete-preview	3.12:1,2,3a,4	15.12,16.1	preview	최종 승인 전 삭제 영향만 표시	{"deleted":["A"],"impact":4}	{"removed":0,"displayCount":4,"outbox":[]}
+control-delete-unavailable	3.12:3b,3c	15.12,16.1	preview	삭제 영향 조회 실패를 0건과 구분하고 재조회	{"responses":[503,200],"impact":3}	{"firstCount":null,"retryCount":3,"removed":0}
+control-delete-open	3.12:4-BEGIN,4-OPEN,5	15.12,10.3,10.5	beginResult	삭제만 있으면 재수집 없이 적용	{"type":"SOURCE_CHANGE","open":true,"deleteOnly":true}	{"operation":"UPDATE_SOURCES","collections":0}
+control-source-result	3.12:6	15.12,10.4	change	연결 삭제 적용 결과	{"message":"dataset-update-sources-result"}	{"datasetRevision":20,"activeSources":1}
+control-revision	3.13:1,1a,1b,2,3,4	15.13,18.1,18.4	schemaResult	스키마 버전 변경은 전체 출처 재수집과 비공개 준비	{"type":"SCHEMA_REVISION","sources":2,"prepared":true}	{"collections":2,"reason":"REVISION","secondsPerSource":300,"writeMode":"PREPARE"}
+control-revision-fail	3.13:5,6	15.13,10.7	change	일부 실패 시 전체 교체 보류	{"prepared":[true,false]}	{"replace":false,"oldApiVisible":true}
+control-mixed	3.13:5,6	15.13,10.5	change	동일 스키마의 추가 실패 시 삭제 보류	{"adding":2,"success":1,"deleting":1}	{"deletions":0,"successfulAdditions":1}
+control-metadata-result	3.13:7	15.13,19.4	change	표시 정보 갱신 후 재수집 금지	{"message":"dataset-update-metadata-result"}	{"schemaVersionChanged":false,"collections":0}
+control-replace-result	3.13:7	15.13,10.2	change	버전 교체 완료 반영	{"message":"dataset.applied"}	{"active":2}
+control-guard	3.13:5,6	15.13,19.8	change	진행 중 대상의 커넥터 revision 불일치 차단	{"expectedConnector":3,"receivedConnector":2}	{"replace":false}
+control-revise-user	3.13:5,6	15.13,10.7	change	리비전 0건은 사용자 확인과 전체 교체 보류	{"normalCounts":[5,0],"requiresReview":true}	{"replace":false,"oldApiVisible":true,"operation":"END_CHANGE","disposition":"ABANDONED"}
+control-resolve	3.15:4	15.15,18.2	sourceMap	승인 전 후보의 출처 매핑 차단	{"approved":false}	{"returned":false}
+control-resolve-approved	3.15:4	15.15,18.2	sourceMap	적용 중인 승인 연결도 매핑 조회에 포함	{"approved":true,"applying":true}	{"returned":true}
+control-access	3.15:3a-요청,3a-응답	15.15,20.4	authorize	비소유 웹 사용자의 권한 요청	{"scope":"READ","principal":"USER","owner":false}	{"http":403}
+control-bad-token	3.15:3a-요청	15.15,20.4	authorize	내부 HTTP로 사용자 자격증명 전달 시 거절	{"credential":"user"}	{"allowed":false}
+control-delete	3.16:1,2,3,4	15.16,16.4	deleteProject	삭제 접수 시 새 수집 차단	{"active":true}	{"http":202,"outbox":["project-data.delete"],"collectAllowed":false}
+control-delete-failed	3.16:5b	15.16,16.4	deleteResult	데이터 삭제 실패 시 완료 표시 금지	{"message":"project-data-delete-failed"}	{"deleted":false,"retryableStateRetained":true}
+control-shared-delete	3.16:5a,6,7	15.16,16.4	deleteResult	다른 공유 프로젝트 자원 유지	{"message":"project-data.deleted","remaining":1}	{"deleted":true,"scheduleRemoved":false,"sharedSnapshotRemoved":false}
+control-retention	3.16:6	15.16,20.5	cleanup	재전달 기간에는 공유 객체 보존	{"withinRedriveWindow":true,"shared":true}	{"deletedObjects":0}
+control-withdraw	3.17:4a,4b,5a,5b,6	15.17,16.5	withdraw	정리 완료 통지 유실 후 재전송	{"owned":2,"callbackLost":true}	{"deletions":2,"callbacks":2,"sameCleanup":true}
+control-account-blocked	3.17:1	15.17,19.5	account	탈퇴 진행 중인 원본 상태	{"state":"WITHDRAWING"}	{"decision":"BLOCKED"}
+control-account-unknown	3.17:1	15.17,19.5	account	미정의 원본 상태	{"state":"UNKNOWN"}	{"decision":"UNAVAILABLE"}
+control-settings	3.18:1,2	15.18,22,23	settings	이름과 알림만 수정하고 작업 상태 표시	{"emailEnabled":false,"name":"공지"}	{"emailEnabled":false,"name":"공지","purposeChanged":false}
+control-notify	3.18:7,8	15.18,20.5	notify	메일 발송 실패로 적재 롤백 금지	{"enabled":true,"mailFailed":true}	{"ingested":true,"ingestionRetries":0}
+control-schedule-change	3.18:9,10	15.18,7.1	schedule	최초 수집과 일정 등록 분리	{"firstConnection":true}	{"scheduled":true,"immediateInitial":true}
+control-projects	3.18:1	15.18,22	settings	다른 소유자의 프로젝트 제외	{"owned":2,"notOwned":1}	{"listed":2,"foreign":0}
+control-lease	3.19:1,2,3,4,5	15.19,11.2#1	race	A 만료 후 B 선점 및 A 결과 선도착	{"active":"B","arrivals":["A","B"]}	{"accepted":["B"],"outboxCount":1}
+control-delay	3.19:7	15.19,11.2#2	race	결과 지연 중 임대 만료 후 시작 기한 이내	{"leaseExpired":true,"withinDeadline":true,"lateResult":true}	{"sameJobRequeued":true,"lateAccepted":false}
+control-deadline	3.19:7	15.19,11.1	race	시작 기한 경과 후 재발행 금지	{"leaseExpired":true,"withinDeadline":false}	{"requeues":0,"finished":true}
+control-duplicate	3.19:5,6	15.19,11.2#3	race	채택 후 ACK 유실과 임대 만료	{"redelivery":true,"leaseExpired":true,"acceptedBefore":true}	{"receipts":1,"outboxCount":1,"requeues":0}
+control-revision-race	3.19:10	15.19,11.2#4	race	취소한 분석 결과의 샘플 적용 금지	{"cancelled":true,"lateResult":true}	{"accepted":false,"sampleChanged":false}
+control-late-issue	3.19:5	15.19,11.2#5	race	완료 후 0건 이벤트가 도착해도 한 번만 통보	{"order":["collection.completed","job.issue.detected"],"normal":0,"email":true}	{"issues":1,"emails":1}
+control-dlq	3.19:8	15.19,11.2#6	race	DLQ 사본과 정상 실행 공존	{"dlq":true,"activeAttempt":true}	{"finished":false,"requeues":0}
+control-commit-fail	3.19:5,6	15.19,11.2#7	race	결과 반영 도중 DB 롤백 후 재전달	{"crashBeforeCommit":true,"redelivery":true}	{"receipts":1,"outboxCount":1,"ackBeforeCommit":false}
+control-reconcile	3.19:5,6	15.19,10.8	change	교체 커밋 불명 시 원본 명령 재전달	{"operation":"REPLACE","outcomeUnknown":true}	{"sameEnvelope":true,"newChange":false}
+control-already-applied	3.19:5	15.19,10.8	change	종료 응답에 ALREADY_APPLIED가 온 경우 재조정	{"alreadyApplied":true,"alreadyReceived":true}	{"reconciledOnce":true,"duplicateFollowUps":0}
+control-heartbeat	3.19:2	15.19,11.1	lease	소유권이 바뀐 뒤 이전 heartbeat 거절	{"current":"B","heartbeat":"A"}	{"extended":false}
+control-claim	3.19:1,2	15.19,11.1	lease	동시에 두 실행이 선점을 요청	{"concurrentAttempts":2}	{"owners":1,"busy":1}
+control-schema-reconcile	3.19:5,6	15.19,10.8	change	이미 반영된 결과 확인 중 추가 후속 발행 금지	{"adopted":true,"replaying":true}	{"duplicateFollowUps":0}
+control-existing-schedule	3.20:1,2a	15.20,7.1	schedule	이미 등록된 일정 재사용	{"activeConnections":2,"exists":true}	{"creates":0,"initialRequests":1}
+control-register	3.20:2b,3a,4,5,6	15.20,7.1	schedule	새 출처의 미래 일정과 고정 출처 신호	{"exists":false}	{"creates":1,"intervalHours":12,"queue":"collection-schedule-requests"}
+control-uncertain	3.20:3b	15.20,7.1	schedule	등록 응답 유실 후 실제 상태 확인	{"createTimeout":true,"existsAfter":true}	{"creates":1,"getSchedule":1}
+control-schedule-update	3.20:7a,7b	15.20,7.1	schedule	기존 설정을 유지하며 일정 변경	{"update":true}	{"unrelatedOptionsPreserved":true}
+control-last-schedule	3.20:7c,8	15.20,7.1	schedule	마지막 연결 해제 후 지연 신호 무시	{"remaining":0,"lateTrigger":true}	{"scheduleRemoved":true,"jobs":0}
+control-schedule-removed	3.20:7c,8	15.20,7.1	trigger	마지막 프로젝트 삭제 후 늦은 신호	{"message":"collection.schedule.triggered","active":false}	{"latestReads":0,"jobs":0}
+control-slot	3.20:6	15.20,7.1	trigger	다음 주기는 다른 논리 작업	{"intervalHours":12,"slots":2,"previousFinished":true}	{"jobs":2}
+control-schedule-failure	3.20:4,5	15.20,7.1	schedule	정기 신호 전달 실패 시 Scheduler 재시도 정책 적용	{"sendFailed":true,"retryBudget":true}	{"schedulerRetry":true,"collections":0}

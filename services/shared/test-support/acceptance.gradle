@@ -1,0 +1,18 @@
+['acceptanceTest', 'acceptanceReport'].each { taskName ->
+    tasks.register(taskName, Test) {
+        group = 'verification'
+        description = taskName == 'acceptanceTest' ?
+            'Require an adapter for every selected acceptance case.' :
+            'Run connected scenarios and report missing adapters as skipped.'
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        useJUnitPlatform()
+        systemProperty 'spring.profiles.active', 'test'
+        systemProperty 'weavo.acceptance', taskName == 'acceptanceTest'
+        systemProperty 'weavo.report', taskName == 'acceptanceReport'
+        systemProperty 'weavo.scenario', providers.gradleProperty('scenario').getOrElse('')
+        filter { includeTestsMatching "*.${project.name.capitalize()}FlowTest" }
+        testLogging { exceptionFormat = 'full' }
+        outputs.upToDateWhen { false }
+    }
+}

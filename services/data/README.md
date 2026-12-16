@@ -1,5 +1,7 @@
 # data 서비스
 
+[전체 흐름과 담당 서비스](../../docs/backend-architecture.md) → [이 서비스의 구현 순서·클래스·HTTP 목록](ARCHITECTURE.md)
+
 Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실행 안내](../../docs/local-setup.md)에 따라 인프라를 시작하고 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 한 번 실행합니다. 아래 명령은 이 서비스 디렉터리에서 실행합니다.
 
 ```bash
@@ -9,7 +11,7 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실�
 ./gradlew spotlessCheck
 ```
 
-기본 포트는 8083이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 아직 도메인 로직과 메시지 소비자는 구현하지 않았습니다.
+기본 포트는 8083이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 인증·권한 확인과 사용자 필드 연산자 규칙을 제공합니다. Data는 HTTP로 요청을 받습니다.
 
 ## 첫 작업과 검증
 
@@ -19,7 +21,7 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실�
 
 ## 코드 구조
 
-기능별 패키지를 먼저 나누고 그 안에 필요한 책임을 둡니다. 아래 `record`는 데이터 조회 관련 코드를 배치할 출발점이며, 빈 디렉터리만 만들어 둔 상태입니다. 실제 클래스와 하위 패키지는 구현에 맞춰 추가합니다.
+기능별 패키지를 먼저 나누고 그 안에 필요한 책임을 둡니다. 아래 `record`는 데이터 조회 관련 코드를 배치할 출발점이며, `domain/FieldFilter.java`에서 사용자 필드 타입별 허용 연산을 확인할 수 있습니다. 실제 클래스와 하위 패키지는 구현에 맞춰 추가합니다.
 
 ```text
 src/main/java/com/weavo/data/
@@ -49,7 +51,7 @@ record/
 ├── domain/
 │   └── Record.java
 └── infrastructure/
-    └── RecordRepository.java
+    └── RecordQuery.java
 ```
 
 HTTP 요청 → `api`의 Controller → `application`의 Service → 필요한 도메인 규칙과 저장소 → 응답 DTO 순서로 이어질 수 있습니다. 구현이 단순하면 불필요한 클래스를 만들지 않습니다. 다른 기능은 같은 서비스 패키지 아래 별도의 기능 폴더로 추가할 수 있습니다.

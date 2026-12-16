@@ -15,6 +15,7 @@ java {
 repositories { mavenCentral() }
 
 dependencies {
+    testImplementation 'com.weavo:test-support'
     implementation 'com.weavo:worker-runtime'
     implementation 'com.weavo:site-access'
     implementation 'com.weavo:field-extraction'
@@ -54,3 +55,5 @@ tasks.register('browserSmokeTest', Test) {
         includeTestsMatching '*FixedCollectionBrowserTest'
     }
 }
+
+apply from: '../shared/test-support/acceptance.gradle'
