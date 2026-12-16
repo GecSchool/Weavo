@@ -76,7 +76,9 @@ PostgreSQL 인스턴스 하나에 `weavo_auth`, `weavo_control`, `weavo_data`가
 3. 변경 SQL과 애플리케이션 코드를 함께 리뷰·커밋하고, 다른 개발자도 같은 파일을 적용합니다. 이미 공유 환경에 적용된 파일은 수정하지 않고 새 버전을 추가합니다. 버전 번호 충돌은 병합 전에 조정합니다.
 4. Data 개발 환경에서는 Ingestion이 `weavo_data` 마이그레이션을 적용한 뒤 Data를 실행합니다. 배포 시에도 DB 변경이 해당 버전의 Data보다 먼저 반영되도록 배포 순서를 정해야 합니다.
 
-현재는 폴더와 Flyway 연결만 준비되어 있으며 실제 테이블 생성 SQL은 설계 후 추가합니다. DB 스키마 마이그레이션과 사용자 스키마 리비전에 따른 데이터 세트 교체는 별개의 작업입니다.
+초기 테이블은 Auth·Control·Ingestion의 V1 SQL에 있습니다. 테스트 전 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 실행하면 누락된 테스트 DB만 생성합니다. 기존 개발 DB에는 테스트 데이터를 쓰지 않습니다. 네 서비스의 Gradle 테스트는 test 프로필로 각각 `weavo_auth_test`, `weavo_control_test`, `weavo_data_test`(Ingestion·Data)를 사용합니다. 별도 DB를 사용할 때는 테스트 전용 `WEAVO_TEST_DATABASE_URL`을 지정합니다. 로컬 Data 테스트 전에 Ingestion 테스트를 실행해 마이그레이션을 적용합니다.
+
+ DB 스키마 마이그레이션과 사용자 스키마 리비전에 따른 데이터 세트 교체는 별개의 작업입니다.
 
 ## 팀 내부 계약과 서비스 인증
 

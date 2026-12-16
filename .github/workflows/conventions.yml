@@ -39,7 +39,7 @@ jobs:
           --health-cmd "pg_isready -U weavo -d weavo_test"
           --health-interval 10s --health-timeout 5s --health-retries 5
     env:
-      DATABASE_URL: jdbc:postgresql://localhost:5432/weavo_test
+      WEAVO_TEST_DATABASE_URL: jdbc:postgresql://localhost:5432/weavo_test
       DATABASE_USER: weavo
       DATABASE_PASSWORD: weavo-test
     strategy:
@@ -56,6 +56,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - if: matrix.service == 'data'
+        run: ../ingestion/gradlew -p ../ingestion --no-daemon test --tests '*IngestionApplicationTests'
       - run: ./gradlew --no-daemon spotlessCheck test
 
   field-extraction:
