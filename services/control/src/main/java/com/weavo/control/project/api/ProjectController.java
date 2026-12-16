@@ -1,0 +1,35 @@
+package com.weavo.control.project.api;
+
+import com.weavo.control.project.application.ProjectService;
+import com.weavo.http.ApiError;
+import jakarta.validation.constraints.Pattern;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class ProjectController {
+  private final ProjectService projects;
+
+  public ProjectController(ProjectService projects) {
+    this.projects = projects;
+  }
+
+  @GetMapping("/control/v1/projects/{p}")
+  public ResponseEntity<?> find(
+      @PathVariable("p")
+          @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+          String id,
+      @AuthenticationPrincipal Jwt token) {
+    var project = projects.find(UUID.fromString(id), UUID.fromString(token.getSubject()));
+    if (project.isEmpty()) {
+      return ResponseEntity.status(404)
+          .body(ApiError.of("PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.", false));
+    }
+    return ResponseEntity.ok(ProjectResponse.from(project.get()));
+  }
+}

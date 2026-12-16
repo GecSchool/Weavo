@@ -1,3 +1,4 @@
 rootProject.name = 'ingestion'
 
 includeBuild('../shared/worker-runtime')
+includeBuild('../shared/field-extraction')

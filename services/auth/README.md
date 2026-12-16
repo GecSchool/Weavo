@@ -1,6 +1,6 @@
 # auth 서비스
 
-Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. 저장소 루트의 로컬 환경 안내에 따라 인프라를 먼저 시작하세요.
+Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실행 안내](../../docs/local-setup.md)에 따라 인프라를 시작하고 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 한 번 실행합니다. 아래 명령은 이 서비스 디렉터리에서 실행합니다.
 
 ```bash
 ./gradlew bootRun
@@ -9,6 +9,10 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. 저장소 루
 ```
 
 기본 포트는 8081이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 아직 도메인 로직과 메시지 소비자는 구현하지 않았습니다.
+
+## 첫 작업과 검증
+
+[계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [인증번호 단위 테스트](src/test/java/com/weavo/auth/example/EmailVerificationCodeTest.java)를 먼저 확인합니다. 이메일 인증 및 일회용 증명은 Redis에 저장합니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. Control의 ProjectLookupTest가 기대하는 공개키와 내부 계정 조회 응답도 함께 확인합니다.
 
 ## 코드 구조
 
@@ -51,8 +55,8 @@ HTTP 요청 → `api`의 Controller → `application`의 Service → 필요한 �
 
 ## DB 스키마 변경
 
-이 서비스가 사용하는 DB의 테이블 구조는 `src/main/resources/db/migration/`의 Flyway SQL로 관리합니다. Spring 실행 시 적용되지 않은 SQL을 순서대로 실행합니다. 아직 업무용 테이블이나 마이그레이션은 없습니다.
+이 서비스가 사용하는 DB의 테이블 구조는 `src/main/resources/db/migration/`의 Flyway SQL로 관리합니다. Spring 실행 시 적용되지 않은 SQL을 순서대로 실행합니다. 초기 테이블은 V1에 정의되어 있습니다.
 
-예: 최초 테이블을 만들 때 `V1__create_auth_tables.sql`을, 이후 컬럼을 추가할 때 `V2__alter_auth_tables.sql`을 추가합니다. 파일 이름과 SQL은 실제 설계를 기준으로 작성합니다. 이미 공유 환경에 적용된 파일은 수정하지 않고 새 버전을 추가합니다.
+다음 변경은 새 버전의 SQL로 작성합니다. 이미 공유 환경에 적용된 파일은 수정하지 않고 새 버전을 추가합니다.
 
 `spring.jpa.hibernate.ddl-auto=none`으로 유지하며 테이블 자동 생성은 하지 않습니다. 로컬 PostgreSQL은 프로젝트 루트의 `docs/local-setup.md`를 참고하세요.

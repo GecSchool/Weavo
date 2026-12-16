@@ -1,0 +1,185 @@
+package com.weavo.control.project;
+
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+@Sql("/project.sql")
+class ProjectLookupTest {
+  private static final String OWNER = "fbc389d7-9e3a-4fd3-a2f2-6b120be15dbe";
+  private static final String PATH = "/control/v1/projects/71c46a95-e328-47a5-92e7-a9018e5a5de6";
+  private static final String WITHDRAWN = "9bf2a106-01e2-4ed2-87a0-671ce2c2e718";
+  private static final String UNAVAILABLE = "fdf9399d-61d3-42c6-b35c-bf1005c1d681";
+  private static HttpServer auth;
+  private static RSASSASigner signer;
+
+  @Autowired MockMvc mvc;
+  @Autowired JdbcClient db;
+
+  @DynamicPropertySource
+  static void authStub(DynamicPropertyRegistry properties) throws Exception {
+    var key = new RSAKeyGenerator(2048).keyID("test").generate();
+    signer = new RSASSASigner(key);
+    auth = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    auth.createContext(
+        "/auth/v1/jwks",
+        exchange -> {
+          try (exchange) {
+            var body =
+                ("""
+                {"keys":[%s]}
+                """)
+                    .formatted(key.toPublicJWK().toJSONString())
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+          }
+        });
+    auth.createContext(
+        "/internal/v1/accounts/",
+        exchange -> {
+          try (exchange) {
+            var user = exchange.getRequestURI().getPath().split("/")[4];
+            if (!"Bearer test-service"
+                .equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+              exchange.sendResponseHeaders(401, -1);
+              return;
+            }
+            if (UNAVAILABLE.equals(user)) {
+              exchange.sendResponseHeaders(503, -1);
+              return;
+            }
+            String state = WITHDRAWN.equals(user) ? "WITHDRAWING" : "ACTIVE";
+            var body =
+                ("""
+                {"user_id":"%s","access_status":"%s"}
+                """)
+                    .formatted(user, state)
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+          }
+        });
+    auth.start();
+    properties.add("weavo.auth.origin", () -> "http://127.0.0.1:" + auth.getAddress().getPort());
+    properties.add("weavo.auth.service-token", () -> "test-service");
+  }
+
+  @AfterAll
+  static void stop() {
+    if (auth != null) auth.stop(0);
+  }
+
+  private static String bearer(String owner, long seconds) throws Exception {
+    var claims =
+        new JWTClaimsSet.Builder()
+            .subject(owner)
+            .expirationTime(Date.from(Instant.now().plusSeconds(seconds)))
+            .build();
+    var jwt =
+        new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(), claims);
+    jwt.sign(signer);
+    return "Bearer " + jwt.serialize();
+  }
+
+  @Test
+  void returnsOnlyOwnerSettingsAndUnmeasuredCounts() throws Exception {
+    mvc.perform(get(PATH).header("Authorization", bearer(OWNER, 120)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email_enabled").value(true))
+        .andExpect(jsonPath("$.purpose").value("학교 공지 모아보기"))
+        .andExpect(jsonPath("$.current_analysis_id").value(nullValue()))
+        .andExpect(jsonPath("$.sources[0].list_url").value("https://school.example/notices"))
+        .andExpect(jsonPath("$.sources[0].list_item_count").value(nullValue()))
+        .andExpect(jsonPath("$.owner_id").doesNotExist());
+  }
+
+  @Test
+  void hidesOtherOwnersAndDeletingProjects() throws Exception {
+    mvc.perform(get(PATH).header("Authorization", bearer(UUID.randomUUID().toString(), 120)))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.code").value("PROJECT_NOT_FOUND"));
+    db.sql("UPDATE project SET status='DELETING' WHERE owner_id=?")
+        .param(UUID.fromString(OWNER))
+        .update();
+    mvc.perform(get(PATH).header("Authorization", bearer(OWNER, 120)))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void rejectsExpiredTokensAndInvalidProjectIds() throws Exception {
+    mvc.perform(get(PATH).header("Authorization", bearer(OWNER, -120)))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(get("/control/v1/projects/123").header("Authorization", bearer(OWNER, 120)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+  }
+
+  @Test
+  void deniesWithdrawnAccountsAndFailsClosedOnOutage() throws Exception {
+    mvc.perform(get(PATH).header("Authorization", bearer(WITHDRAWN, 120)))
+        .andExpect(status().isForbidden());
+    mvc.perform(get(PATH).header("Authorization", bearer(UNAVAILABLE, 120)))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.error.retryable").value(true));
+  }
+
+  @Test
+  void preservesZeroIngestionCountAndOpenIssue() throws Exception {
+    db.sql(
+            """
+            INSERT INTO job(job_id, parent_job_id, job_type, status) VALUES
+            ('6a2f36b6-0524-4bdb-b66a-c6cf27aafdfc',NULL,'COLLECTION','SUCCEEDED'),
+            ('15df5777-5768-45da-809d-240d36d300cc','6a2f36b6-0524-4bdb-b66a-c6cf27aafdfc','INGESTION','FAILED')
+            """)
+        .update();
+    db.sql(
+            """
+            INSERT INTO job_project_result(job_id, project_source_id, status, list_item_count, normal_extracted_record_count) VALUES
+            ('6a2f36b6-0524-4bdb-b66a-c6cf27aafdfc','95f7d7de-ec00-4fbe-b430-fa3a79763c18','SUCCEEDED',7,6),
+            ('15df5777-5768-45da-809d-240d36d300cc','95f7d7de-ec00-4fbe-b430-fa3a79763c18','FAILED',NULL,0)
+            """)
+        .update();
+    db.sql(
+            """
+            INSERT INTO source_issue(issue_id,project_id,project_source_id,code,recheck_allowed,occurred_at)
+            VALUES(gen_random_uuid(),'71c46a95-e328-47a5-92e7-a9018e5a5de6','95f7d7de-ec00-4fbe-b430-fa3a79763c18','EMPTY',true,now())
+            """)
+        .update();
+    mvc.perform(get(PATH).header("Authorization", bearer(OWNER, 120)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sources[0].list_item_count").value(7))
+        .andExpect(jsonPath("$.sources[0].normal_extracted_record_count").value(0))
+        .andExpect(jsonPath("$.sources[0].current_issue.recheck_allowed").value(true));
+  }
+}
