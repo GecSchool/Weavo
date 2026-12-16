@@ -18,7 +18,11 @@ public class Project {
   protected Project() {}
 
   public boolean isAccessibleBy(UUID userId) {
-    return ownerId.equals(userId) && !"DELETING".equals(status) && !"DELETE_FAILED".equals(status);
+    return ownerId.equals(userId) && isAccessible(status);
+  }
+
+  public static boolean isAccessible(String status) {
+    return !"DELETING".equals(status) && !"DELETE_FAILED".equals(status);
   }
 
   public UUID id() {
