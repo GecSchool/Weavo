@@ -1,5 +1,7 @@
 # control 서비스
 
+[전체 흐름과 담당 서비스](../../docs/backend-architecture.md) → [이 서비스의 구현 순서·클래스·HTTP 목록](ARCHITECTURE.md)
+
 Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실행 안내](../../docs/local-setup.md)에 따라 인프라를 시작하고 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 한 번 실행합니다. 아래 명령은 이 서비스 디렉터리에서 실행합니다.
 
 ```bash
@@ -27,7 +29,7 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실�
 
 ## 코드 구조
 
-기능별 패키지를 먼저 나누고 그 안에 필요한 책임을 둡니다. 아래 `project`는 프로젝트 관리 관련 코드를 배치할 출발점이며, 프로젝트 상세 조회가 구현되어 있습니다. 실제 클래스와 하위 패키지는 구현에 맞춰 추가합니다.
+기능별 패키지를 먼저 나누고 그 안에 필요한 책임을 둡니다. 아래 `project`에는 프로젝트 상세 조회가 있고, `collection`에는 최신값 응답의 대상 대조 규칙이 있습니다. 실제 클래스와 하위 패키지는 구현에 맞춰 추가합니다.
 
 ```text
 src/main/java/com/weavo/control/
