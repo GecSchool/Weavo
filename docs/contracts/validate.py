@@ -74,6 +74,122 @@ def source_examples(source, heading):
     return result
 
 
+def verify_architecture(inventory, internal, flows, docs=DOCS):
+    """Check ownership and coverage, not the behavior of an HTTP handler."""
+    services = docs.parent / "services"
+    guide = docs / "backend-architecture.md"
+    overview = guide.read_text(encoding="utf-8")
+    flow_rows = re.findall(r"^\| (3\.\d+ [^|]+?) \|", overview, re.M)
+    titles = re.findall(r"^### (3\.\d+ .+)$", flows, re.M)
+    if not titles or flow_rows != titles:
+        raise AssertionError("백엔드 지도와 전달 흐름 3절의 제목·순서 불일치")
+
+    messages = re.findall(r"^\| `([\w.-]+)` \| ([\w/]+) → (\w+) \| ([\d.]+) \|", overview, re.M)
+    expected = [(m["name"], m["producer"], m["consumer"], m["section"]) for m in inventory["messages"]]
+    if sorted(messages) != sorted(expected):
+        raise AssertionError(f"백엔드 지도 메시지·방향·절 누락 또는 중복: {set(expected) ^ set(messages)}")
+
+    owners = {"auth": "auth", "control": "control", "api": "data"}
+    expected_routes = set()
+    for item in inventory["http"]:
+        method, path = item["method"], item["path"]
+        if path == "/internal/v1/parser:execute":
+            if f"`{method} {path}`" not in overview:
+                raise AssertionError("백엔드 지도에서 파서 호출 누락")
+            continue
+        if path.startswith("/internal/"):
+            direction = internal[path][method.lower()]["x-weavo-communication"]
+            owner = direction.split("→")[-1].strip().lower()
+        else:
+            owner = owners[path.split("/")[1]]
+        expected_routes.add((owner, method, path))
+
+    actual = []
+    documents = [guide, docs / "backend-flow-tests.md"]
+    for service in ("auth", "control", "ingestion", "data"):
+        directory = services / service
+        document = directory / "ARCHITECTURE.md"
+        documents.append(document)
+        rows = re.findall(
+            r"^\| `([A-Z]+) (/\S+)` \| `(\w+)\.(\w+)` \| (연결|예정) \| .+ \|$",
+            document.read_text(encoding="utf-8"), re.M,
+        )
+        for method, path, name, entry, status in rows:
+            actual.append((service, method, path))
+            if status == "연결":
+                files = (directory / "src/main/java").rglob(f"{name}.java")
+                if not any(re.search(rf"\b{entry}\s*\(", f.read_text(encoding="utf-8")) for f in files):
+                    raise AssertionError(f"{service} 연결 표시 확인 필요: {name}.{entry}")
+    if set(actual) != expected_routes or len(actual) != len(set(actual)):
+        raise AssertionError(f"서비스 설계서 HTTP 소유·누락·중복 확인: {set(actual) ^ expected_routes}")
+    for document in documents:
+        for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", document.read_text(encoding="utf-8")):
+            if not urlparse(link).scheme and not (document.parent / unquote(link)).exists():
+                raise AssertionError(f"설계서 링크 오류: {document} → {link}")
+
+
+def verify_scenarios(inventory, flows, source, primary, variants):
+    """Require traceability, not business implementation, for each documented branch."""
+    expected_steps = set()
+    current = None
+    for line in flows.splitlines():
+        heading = re.match(r"^### (3\.\d+) ", line)
+        if heading:
+            current = heading[1]
+        elif line.startswith("## "):
+            current = None
+        step = re.match(r"^\| (\d[^|]*) \|", line)
+        if current and step:
+            expected_steps.add((current, step[1].strip()))
+    steps, ids, references, messages = set(), set(), set(), set()
+    sections = set(re.findall(r"^#{2,3} (\d+(?:\.\d+)?)\b", source, re.M))
+    services = DOCS.parent / "services"
+    for service in ("auth", "control", "ingestion", "data", "crawler", "analysis"):
+        file = services / service / "src/test/resources/acceptance" / f"{service}.tsv"
+        for row in file.read_text(encoding="utf-8").splitlines():
+            if not row or row.startswith("#"):
+                continue
+            key, target, refs, probe, title, given, expected = row.split("\t")
+            if key in ids or not key.startswith(service + "-") or not title or not probe:
+                raise AssertionError(f"Invalid scenario: {key}")
+            ids.add(key)
+            flow, numbers = target.split(":")
+            steps.update((flow, number) for number in numbers.split(","))
+            if refs.split(",")[0] != "15." + flow.split(".")[1]:
+                raise AssertionError(f"Wrong transfer flow: {key}")
+            for ref in refs.split(","):
+                if ref.split("#")[0] not in sections:
+                    raise AssertionError(f"Unknown contract {ref} in {key}")
+                references.add(ref)
+            inputs, outputs = json.loads(given), json.loads(expected)
+            if not isinstance(inputs, dict) or not isinstance(outputs, dict) or not outputs:
+                raise AssertionError(f"Missing condition or assertions: {key}")
+            if "message" in inputs:
+                messages.add(inputs["message"])
+            for field in ("events", "outbox"):
+                unknown = set(outputs.get(field, [])) - primary.keys()
+                if unknown:
+                    raise AssertionError(f"Invalid message types in {key}: {unknown}")
+    if steps != expected_steps or not steps:
+        raise AssertionError(f"Scenario step mismatch: {sorted(steps ^ expected_steps)}")
+    payloads = (set(primary) | set(variants)) - {"scheduler-template"}
+    if messages != payloads:
+        raise AssertionError(f"Scenario fixture mismatch: {messages ^ payloads}")
+    for ref in {f"11.2#{i}" for i in range(1, 8)} | {"10.5", "10.6", "10.7", "10.8"}:
+        if ref not in references:
+            raise AssertionError(f"Missing scenario for {ref}")
+    routes = set()
+    for row in (ROOT / "acceptance-http.tsv").read_text(encoding="utf-8").splitlines():
+        method, path, case = row.split("\t")
+        if case not in ids or (method, path) in routes:
+            raise AssertionError(f"Invalid HTTP mapping {row}")
+        routes.add((method, path))
+    planned = {(entry["method"], entry["path"]) for entry in inventory["http"]}
+    if routes != planned:
+        raise AssertionError(f"HTTP scenarios mismatch: {routes ^ planned}")
+    print(f"INDEX: {len(ids)} scenarios, {len(steps)} documented steps, {len(messages)} message fixtures and {len(routes)} HTTP routes. No runtime coverage implied.")
+
+
 def main():
     inventory = read(ROOT / "inventory.json")
     source = (DOCS / "service-message-contracts.md").read_text(encoding="utf-8")
@@ -126,14 +242,33 @@ def main():
     command_template = source_examples(source, "3.1")[0]
     event_template = source_examples(source, "3.2")[0]
     event_names = {"analysis.completed", "collection.completed", "schema.prepared", "ingestion.completed", "job.issue.detected", "dataset.applied", "project-data.deleted"}
-    for name in primary:
+    # Include variants. Reject wrong routing, missing payload and each missing
+    # required envelope field even when the payload itself is valid.
+    samples = {name: name for name in primary}
+    samples.update({name: item[2] for name, item in variants.items() if name != "scheduler-template"})
+    for fixture, name in samples.items():
+        value = read(ROOT / "examples/messages" / f"{fixture}.json")
         if name == "collection.schedule.triggered":
-            continue
-        is_event = name in event_names
-        wrapper = copy.deepcopy(event_template if is_event else command_template)
-        wrapper["event_type" if is_event else "command_type"] = name
-        wrapper["payload"] = read(ROOT / "examples/messages" / f"{name}.json")
-        validate_instance(SCHEMAS / "messages" / f"{name}.envelope.schema.json", wrapper, name + " envelope")
+            path = SCHEMAS / "messages" / f"{name}.schema.json"
+            wrapped = value
+            type_field = "event_type"
+            required = ("format_version", "event_type", "payload")
+        else:
+            path = SCHEMAS / "messages" / f"{name}.envelope.schema.json"
+            is_event = name in event_names
+            wrapped = copy.deepcopy(event_template if is_event else command_template)
+            type_field = "event_type" if is_event else "command_type"
+            wrapped[type_field] = name
+            wrapped["payload"] = value
+            required = ("format_version", type_field, "job_id", "payload")
+            required += ("event_id", "occurred_at") if is_event else ("parent_job_id", "requested_at", "expires_at")
+        validate_instance(path, wrapped, fixture)
+        for field in required:
+            invalid = dict(wrapped)
+            del invalid[field]
+            expect_rejected(path, invalid, f"{fixture} missing {field}")
+        expect_rejected(path, {**wrapped, type_field: "wrong.route"}, f"{fixture} wrong type")
+        expect_rejected(path, {**wrapped, "payload": {}}, f"{fixture} missing payload fields")
 
     for name, (section, index, schema_name) in variants.items():
         path = ROOT / "examples/messages" / f"{name}.json"
@@ -461,6 +596,9 @@ def main():
 
     # 20개 기능 흐름과 상세 메시지 흐름의 제목·명시된 메시지 종류를 대조한다.
     flows = (DOCS / "service-message-flows.md").read_text(encoding="utf-8")
+    verify_architecture(inventory, internal, flows)
+    verify_scenarios(inventory, flows, source, primary, variants)
+
     def exact_section(text, number):
         match = re.search(r"^### " + re.escape(number) + r" (.+)$", text, re.M)
         if not match:
@@ -498,7 +636,7 @@ def main():
     queues = {ch["address"] for ch in crawler["channels"].values() if "collection_execute" in ch["messages"]}
     if queues != {"collection-priority-jobs", "collection-scheduled-jobs"}:
         raise AssertionError(f"Crawler collection queues mismatch: {queues}")
-    print(f"PASS: {schema_count} Draft7 schemas; {len(primary)+len(variants)} source examples; 13 full envelopes; negative cases; API contract checks; {len(operations)} HTTP operations; 20 flow pairs; 4 service message inventories")
+    print(f"PASS: {schema_count} Draft7 schemas; {len(primary)+len(variants)} source examples; 30 complete messages; negative cases; API contract checks; {len(operations)} HTTP operations; 20 flow pairs; 4 service message inventories; architecture coverage")
     print("Scope: structural checks and source examples only; domain rules, service implementation and runtime interactions are not certified.")
 
 
