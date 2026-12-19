@@ -6,10 +6,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.weavo.control.analysis.InitialAnalysisProbe;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
 import com.weavo.control.job.WorkerJobProbe;
 import com.weavo.control.job.application.JobLedger;
+import com.weavo.control.project.application.ProjectCreationService;
 import com.weavo.testing.FlowSuite;
 import com.weavo.testing.HttpStub;
 import java.util.List;
@@ -32,6 +34,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(properties = "WEAVO_ANALYSIS_SERVICE_TOKEN=analysis-test")
 @AutoConfigureMockMvc
 class ControlFlowTest {
+  @Autowired ProjectCreationService projects;
   @Autowired JobLedger ledger;
   @Autowired com.weavo.control.job.infrastructure.OutboxPublisher outbox;
   @Autowired MockMvc mvc;
@@ -47,6 +50,19 @@ class ControlFlowTest {
     return FlowSuite.tests(
         "control",
         Map.of(
+            "startAnalysis",
+            input -> {
+              var owner = UUID.randomUUID();
+              var token =
+                  Jwt.withTokenValue("analysis-flow")
+                      .header("alg", "RS256")
+                      .subject(owner.toString())
+                      .build();
+              when(decoder.decode("analysis-flow")).thenReturn(token);
+              when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
+              return new InitialAnalysisProbe(projects, db, mvc, json, transactions)
+                  .observe(input, owner);
+            },
             "control-deadline",
             input -> workers.deadline(input, outbox),
             "control-claim",
