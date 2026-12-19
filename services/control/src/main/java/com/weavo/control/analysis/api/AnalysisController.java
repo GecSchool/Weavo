@@ -1,0 +1,70 @@
+package com.weavo.control.analysis.api;
+
+import com.weavo.control.analysis.application.InitialAnalysisService;
+import com.weavo.http.ApiError;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+public class AnalysisController {
+  private static final String ID =
+      "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+
+  record Request(
+      @NotNull @Pattern(regexp = "initial|schema_revision|source_attachment") String mode,
+      @NotNull List<@NotNull @Pattern(regexp = ID) String> projectSourceIds) {}
+
+  private final InitialAnalysisService analyses;
+
+  public AnalysisController(InitialAnalysisService analyses) {
+    this.analyses = analyses;
+  }
+
+  @PostMapping("/control/v1/projects/{p}/analyses")
+  public ResponseEntity<?> start(
+      @PathVariable("p") @Pattern(regexp = ID) String project,
+      @Valid @RequestBody Request request,
+      @AuthenticationPrincipal Jwt principal) {
+    if (!request.mode().equals("initial"))
+      return ResponseEntity.status(501)
+          .body(ApiError.of("MODE_NOT_IMPLEMENTED", "이 분석 모드는 아직 지원하지 않습니다.", false));
+    if (request.projectSourceIds().isEmpty())
+      return ResponseEntity.badRequest()
+          .body(ApiError.of("INVALID_REQUEST", "분석할 출처를 선택해 주세요.", false));
+    var ids = request.projectSourceIds().stream().map(UUID::fromString).collect(Collectors.toSet());
+    return switch (analyses.start(
+        UUID.fromString(principal.getSubject()), UUID.fromString(project), ids)) {
+      case InitialAnalysisService.Accepted accepted -> ResponseEntity.accepted().body(accepted);
+      case InitialAnalysisService.InProgress current ->
+          ResponseEntity.status(409)
+              .body(
+                  new ApiError(
+                      new ApiError.Detail(
+                          "ANALYSIS_IN_PROGRESS",
+                          "다른 출처 집합의 분석이 진행 중입니다.",
+                          Map.of("analysis_id", current.analysisId(), "job_id", current.jobId()),
+                          false)));
+      case InitialAnalysisService.Rejection reason ->
+          switch (reason) {
+            case PROJECT_NOT_FOUND ->
+                ResponseEntity.status(404)
+                    .body(ApiError.of("PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.", false));
+            case INVALID_SOURCES ->
+                ResponseEntity.badRequest()
+                    .body(ApiError.of("INVALID_REQUEST", "프로젝트의 분석 가능한 출처를 확인해 주세요.", false));
+            case INVALID_STATE ->
+                ResponseEntity.status(409)
+                    .body(ApiError.of("INVALID_PROJECT_STATE", "최초 분석을 시작할 수 없는 상태입니다.", false));
+          };
+    };
+  }
+}

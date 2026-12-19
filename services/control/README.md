@@ -80,3 +80,7 @@ HTTP 요청 → `api`의 Controller → `application`의 Service → 필요한 �
 생산 유스케이스에서 `JobLedger.enqueue`를 호출하면 호출자의 트랜잭션에서 작업과 원본 명령을 함께 저장합니다. 커밋 후 Control이 분석·우선 수집·정기 수집 큐로 발행합니다. 실패하거나 선점되지 않은 작업은 같은 명령으로 재발행합니다. 활성 시도는 실행 종료 기한까지 갱신할 수 있습니다. 시작 기한이 지났고 유효한 시도가 없으면 실패로 종료합니다.
 
 Control의 `WEAVO_ANALYSIS_SERVICE_TOKEN`과 `WEAVO_CRAWLER_SERVICE_TOKEN`은 각각 해당 워커의 `WEAVO_SERVICE_TOKEN`과 맞춥니다. 두 서비스는 서로 다른 값을 사용합니다. 임대 길이(`weavo.jobs.lease-seconds`, 기본 30초)는 워커 heartbeat 간격보다 길게 설정합니다. 미선점 명령의 재발행 간격은 `weavo.jobs.redelivery-seconds`(기본 60초)입니다.
+
+## 최초 분석 요청
+
+소유 프로젝트의 `POST /control/v1/projects/{p}/analyses`에 `mode=initial`과 출처 연결 ID 목록을 보냅니다. 응답은 202와 `analysis_id`, `job_id`입니다. 순서가 달라도 같은 출처 집합의 진행 중 요청은 같은 ID로 응답합니다. 집합이 다르면 409의 `error.details`에 현재 두 ID를 반환합니다. 시작 대기 기한은 `weavo.analysis.start-window-seconds`(기본 600초), 최초 분석 실행 예산은 300초입니다.
