@@ -48,7 +48,7 @@ classDiagram
 | `GET /control/v1/projects/{p}` | `ProjectController.find` | 연결 | 소유자·프로젝트 → 설정과 출처별 상태 |
 | `PATCH /control/v1/projects/{p}` | `ProjectService.update` | 예정 | 이름·알림만 변경 |
 | `DELETE /control/v1/projects/{p}` | `ProjectDeletionService.start` | 예정 | confirm=true → 202 정리 job_id |
-| `GET /control/v1/projects/{p}/sources` | `SourceQuery.list` | 예정 | 프로젝트 → 연결별 ID·URL·진행 상태 |
+| `GET /control/v1/projects/{p}/sources` | `ProjectController.sources` | 연결 | 프로젝트 → 연결별 ID·URL·진행 상태 |
 | `POST /control/v1/projects/{p}/sources` | `CandidateService.addSource` | 예정 | 분석 ID·예상 revision·URL → 201 새 연결·revision·작업 |
 | `DELETE /control/v1/projects/{p}/sources/{s}` | `CandidateService.markRemoval` | 예정 | 분석 ID·예상 revision → 삭제 후보와 새 revision |
 | `POST /control/v1/projects/{p}/analyses` | `AnalysisService.start` | 예정 | mode·연결 목록 → 202 분석과 작업 ID |
