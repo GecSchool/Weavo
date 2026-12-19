@@ -21,6 +21,7 @@ repositories {
 dependencies {
     testImplementation 'com.weavo:test-support'
     implementation 'com.weavo:http-api'
+    implementation 'com.weavo:site-access'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'com.weavo:worker-runtime'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'

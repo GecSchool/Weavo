@@ -1,6 +1,7 @@
 package com.weavo.control.project.infrastructure;
 
 import com.weavo.control.project.domain.Project;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
@@ -11,6 +12,8 @@ public interface ProjectRepository extends Repository<Project, UUID> {
 
     String getStatus();
   }
+
+  List<Project> findAllByOwnerIdOrderByProjectId(UUID ownerId);
 
   Optional<AccessInfo> findAccessByProjectId(UUID projectId);
 

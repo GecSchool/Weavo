@@ -13,7 +13,7 @@
 | 맡은 서비스 | 가장 먼저 읽을 코드 | 다음에 구현할 한 단위 |
 |---|---|---|
 | [Auth](../services/auth/ARCHITECTURE.md) | AccountStatusService → VerificationWindowTest | 가입 번호 발송과 확인을 Redis에서 한 발급 건으로 처리 |
-| [Control](../services/control/ARCHITECTURE.md) | ProjectLookupTest → ProjectController → ProjectService | 프로젝트 목록·생성 및 출처 ID 조회 |
+| [Control](../services/control/ARCHITECTURE.md) | ProjectLookupTest → ProjectController → ProjectService | 프로젝트 출처 ID 조회 및 최초 분석 요청 |
 | [Ingestion](../services/ingestion/ARCHITECTURE.md) | NoticeSnapshotExampleTest → WriteModeTest | 저장된 스키마·최신값을 반환하는 내부 조회부터 연결 |
 | [Data](../services/data/ARCHITECTURE.md) | DataSecurityTest → DataAccessFilter → FieldFilterTest | 소유자의 키 관리와 공개 레코드 단건 조회 |
 
