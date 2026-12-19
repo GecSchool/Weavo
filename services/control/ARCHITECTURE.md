@@ -65,8 +65,8 @@ classDiagram
 | `GET /control/v1/jobs/{j}` | `JobQuery.find` | 예정 | 작업 ID·프로젝트 ID → 소유 범위 내 결과 |
 | `GET /internal/v1/projects/{p}/access` | `ProjectAccessController.check` | 연결 | Data의 주체·범위 → 접근 결정 |
 | `POST /internal/v1/project-sources:resolve` | `SourceQuery.resolve` | 예정 | Data의 연결 목록 → 출처 ID 대응 |
-| `POST /internal/v1/jobs/{job_id}/attempts:claim` | `JobService.claim` | 예정 | Analysis·Crawler → 실행 가능한 시도 선점 판정 |
-| `POST /internal/v1/jobs/{job_id}/attempts/{attempt_id}:heartbeat` | `JobService.heartbeat` | 예정 | 활성 시도만 임대 갱신 |
+| `POST /internal/v1/jobs/{job_id}/attempts:claim` | `WorkerAttemptController.claim` | 연결 | Analysis·Crawler → 실행 가능한 시도 선점 판정 |
+| `POST /internal/v1/jobs/{job_id}/attempts/{attempt_id}:heartbeat` | `WorkerAttemptController.heartbeat` | 연결 | 활성 시도만 임대 갱신 |
 | `POST /internal/v1/account-deletions` | `AccountDeletionService.accept` | 예정 | Auth의 소유자 → 중복 접수에도 같은 정리 작업 |
 | `GET /internal/v1/projects/{project_id}/source-mappings` | `SourceQuery.mappings` | 예정 | Data의 프로젝트 → 공개 대상 연결 매핑과 revision |
 
