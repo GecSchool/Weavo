@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class ProjectController {
+  private static final String UUID_V4 =
+      "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
   private final ProjectService projects;
 
   public ProjectController(ProjectService projects) {
@@ -29,15 +31,24 @@ public class ProjectController {
 
   @GetMapping("/control/v1/projects/{p}")
   public ResponseEntity<?> find(
-      @PathVariable("p")
-          @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
-          String id,
-      @AuthenticationPrincipal Jwt token) {
+      @PathVariable("p") @Pattern(regexp = UUID_V4) String id, @AuthenticationPrincipal Jwt token) {
     var project = projects.find(UUID.fromString(id), UUID.fromString(token.getSubject()));
     if (project.isEmpty()) {
-      return ResponseEntity.status(404)
-          .body(ApiError.of("PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.", false));
+      return notFound();
     }
     return ResponseEntity.ok(ProjectResponse.from(project.get()));
+  }
+
+  @GetMapping("/control/v1/projects/{p}/sources")
+  public ResponseEntity<?> sources(
+      @PathVariable("p") @Pattern(regexp = UUID_V4) String id, @AuthenticationPrincipal Jwt token) {
+    var project = projects.find(UUID.fromString(id), UUID.fromString(token.getSubject()));
+    if (project.isEmpty()) return notFound();
+    return ResponseEntity.ok(Map.of("sources", project.get().sources()));
+  }
+
+  private static ResponseEntity<ApiError> notFound() {
+    return ResponseEntity.status(404)
+        .body(ApiError.of("PROJECT_NOT_FOUND", "프로젝트를 찾을 수 없습니다.", false));
   }
 }

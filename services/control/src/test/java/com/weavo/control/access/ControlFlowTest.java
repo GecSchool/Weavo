@@ -1,6 +1,8 @@
 package com.weavo.control.access;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -123,12 +125,31 @@ class ControlFlowTest {
             .query(Integer.class)
             .single();
     if (conflict) return Map.of("http", second.getStatus(), "projects", projects);
-    var sources =
+    var projectId =
+        UUID.fromString(
+            json.readTree(first.getContentAsByteArray()).get("project_id").stringValue());
+    var response =
+        mvc.perform(
+                get("/control/v1/projects/{p}/sources", projectId)
+                    .header("Authorization", "Bearer flow"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    var sources = json.readTree(response.getContentAsByteArray()).get("sources");
+    var stored =
         db.sql(
-                "SELECT count(*) FROM project_source JOIN project USING(project_id) WHERE owner_id=?")
-            .param(owner)
-            .query(Integer.class)
-            .single();
+                "SELECT project_source_id, submitted_list_url FROM project_source WHERE project_id=? ORDER BY project_source_id")
+            .param(projectId)
+            .query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2)))
+            .list();
+    var observed = new java.util.ArrayList<Map.Entry<String, String>>();
+    for (var source : sources) {
+      observed.add(
+          Map.entry(
+              source.get("project_source_id").stringValue(), source.get("list_url").stringValue()));
+      assertThat(source.get("status").stringValue()).isEqualTo("PENDING");
+    }
+    assertThat(observed).containsExactlyInAnyOrderElementsOf(stored);
     var jobs =
         db.sql(
                 "SELECT count(*) FROM job JOIN project USING(project_id) WHERE owner_id=? AND job_type='ANALYSIS'")
@@ -139,7 +160,7 @@ class ControlFlowTest {
         "projects",
         projects,
         "sources",
-        sources,
+        sources.size(),
         "analysisJobs",
         jobs,
         "sameProject",

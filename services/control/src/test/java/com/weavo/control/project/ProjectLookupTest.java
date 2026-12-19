@@ -184,6 +184,19 @@ class ProjectLookupTest {
   }
 
   @Test
+  void hidesSourcesOfOtherOwnersAndDeletingProjects() throws Exception {
+    var path = PATH + "/sources";
+    mvc.perform(get(path).header("Authorization", bearer(UUID.randomUUID().toString(), 120)))
+        .andExpect(status().isNotFound());
+    db.sql("UPDATE project SET status='DELETING' WHERE owner_id=?")
+        .param(UUID.fromString(OWNER))
+        .update();
+    mvc.perform(get(path).header("Authorization", bearer(OWNER, 120)))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error.code").value("PROJECT_NOT_FOUND"));
+  }
+
+  @Test
   void hidesOtherOwnersAndDeletingProjects() throws Exception {
     mvc.perform(get(PATH).header("Authorization", bearer(UUID.randomUUID().toString(), 120)))
         .andExpect(status().isNotFound())
