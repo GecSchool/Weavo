@@ -1,0 +1,283 @@
+@media (prefers-reduced-motion: no-preference) {
+  .heroIntro,
+  .reveal,
+  .cardReveal,
+  .revealSequence {
+    --landing-enter-duration: calc(var(--duration-ui-fast) * 4);
+    --landing-enter-ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --landing-enter-distance: var(--spacing-4);
+  }
+
+  .heroIntro {
+    --landing-title-duration: calc(var(--duration-ui-fast) * 14 / 3);
+    --landing-title-stagger: calc(var(--duration-ui-fast) * 2 / 3);
+    --landing-hero-fade: calc(var(--duration-ui-fast) * 8 / 3);
+    --landing-preview-start: calc(var(--duration-ui-fast) * 2.8);
+  }
+
+  .headlineLine {
+    animation: revealHeadline var(--landing-title-duration)
+      var(--landing-enter-ease) both;
+  }
+
+  .heroIntro h1 > span:nth-of-type(2) .headlineLine {
+    animation-delay: var(--landing-title-stagger);
+  }
+
+  .heroLead,
+  .heroActions,
+  .heroScopeNote {
+    animation: fadeIn var(--landing-hero-fade) ease var(--landing-hero-delay)
+      both;
+  }
+
+  .heroLead {
+    --landing-hero-delay: calc(var(--duration-ui-fast) * 28 / 15);
+  }
+
+  .heroActions {
+    --landing-hero-delay: calc(var(--duration-ui-fast) * 32 / 15);
+  }
+
+  .heroScopeNote {
+    --landing-hero-delay: calc(var(--duration-ui-fast) * 38 / 15);
+  }
+
+  .heroPreview {
+    --landing-enter-distance: calc(var(--spacing) * 5);
+    animation: riseIn calc(var(--duration-ui-fast) * 5)
+      var(--landing-enter-ease) var(--landing-preview-start) both;
+  }
+
+  .heroPreview .heroRow {
+    --landing-row-start: calc(
+      var(--landing-preview-start) + var(--duration-ui-fast) * 0.8
+    );
+    --landing-row-stagger: calc(var(--duration-ui-fast) / 3);
+    animation: fadeIn calc(var(--duration-ui-fast) * 2)
+      var(--landing-enter-ease) both;
+    animation-delay: calc(
+      var(--landing-row-start) + var(--landing-row-stagger) *
+        var(--landing-row-index)
+    );
+  }
+
+  @media (min-width: 1025px) {
+    .workflowOnScroll[data-reveal="pending"] {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .workflowOnScroll[data-reveal="pending"] * {
+      animation-play-state: paused;
+    }
+
+    .workflowOnScroll[data-reveal="visible"] {
+      animation: fadeIn calc(var(--duration-ui-fast) * 4) ease-out both;
+    }
+  }
+
+  .reveal[data-reveal="pending"]:not(:focus-within),
+  .cardReveal[data-reveal="pending"]:not(:focus-within),
+  .revealSequence[data-reveal="pending"]:not(:focus-within) .stepItem {
+    opacity: 0;
+  }
+
+  .reveal[data-reveal="visible"],
+  .cardReveal[data-reveal="visible"] {
+    animation: riseIn var(--landing-enter-duration) var(--landing-enter-ease)
+      var(--landing-enter-delay, 0ms) both;
+  }
+
+  .sectionIntro {
+    --landing-enter-distance: var(--spacing-2);
+    --landing-enter-duration: calc(var(--duration-ui-fast) * 8);
+    --landing-enter-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+
+  .cardReveal {
+    --landing-enter-duration: calc(var(--duration-ui-fast) * 11 / 3);
+  }
+
+  .workflowCard {
+    --landing-enter-duration: calc(var(--duration-ui-fast) * 5.5);
+    --landing-sequence-lead: calc(
+      var(--duration-ui-fast) + var(--landing-enter-delay, 0ms)
+    );
+  }
+
+  .workflowCardNext {
+    --landing-enter-delay: calc(var(--duration-ui-fast) * 0.8);
+  }
+
+  .workflowCardLast {
+    --landing-enter-delay: calc(var(--duration-ui-fast) * 1.6);
+  }
+
+  .enterLater {
+    --landing-enter-delay: calc(var(--duration-ui-fast) * 8 / 15);
+  }
+
+  .closingReveal {
+    --landing-closing-rise: calc(var(--spacing) * 11);
+    --landing-closing-inset: inset(
+      var(--spacing-6) 7% 0 round var(--landing-closing-radius)
+        var(--landing-closing-radius) 0 0
+    );
+  }
+
+  .closingReveal[data-reveal="pending"]:not(:focus-within) {
+    clip-path: var(--landing-closing-inset);
+    transform: translateY(var(--landing-closing-rise));
+  }
+
+  .closingReveal[data-reveal="visible"] {
+    animation: openClosingSurface calc(var(--duration-ui-fast) * 5)
+      cubic-bezier(0.22, 0.72, 0.26, 1);
+  }
+
+  .closingSequence {
+    --landing-sequence-lead: var(--duration-ui-fast);
+    --landing-sequence-stagger: calc(var(--duration-ui-fast) * 0.8);
+    --landing-enter-distance: var(--spacing-6);
+  }
+
+  .revealSequence[data-reveal="visible"] .stepItem {
+    --landing-step-lead: var(--landing-sequence-lead, var(--duration-ui-fast));
+    --landing-step-stagger: var(
+      --landing-sequence-stagger,
+      calc(var(--duration-ui-fast) * 1.2)
+    );
+    animation: revealStep var(--landing-enter-duration)
+      var(--landing-enter-ease) both;
+    animation-delay: calc(
+      var(--landing-step-lead) + var(--landing-step-stagger) *
+        var(--landing-step-index, 0) + var(--landing-step-offset, 0ms)
+    );
+  }
+
+  .stepItemNext {
+    --landing-step-index: 1;
+  }
+
+  .stepItemLater {
+    --landing-step-index: 2;
+  }
+
+  .sampleAfterFields {
+    --landing-step-offset: calc(var(--duration-ui-fast) * 0.8);
+  }
+
+  .sourceEntry {
+    --landing-step-x: calc(-1 * var(--spacing-4));
+    --landing-step-y: 0px;
+  }
+
+  .collectionRow {
+    --landing-step-y: var(--spacing-3);
+  }
+
+  .collectionCount {
+    --landing-step-offset: calc(var(--duration-ui-fast) * 0.65);
+    --landing-step-x: calc(-1 * var(--spacing-2));
+    --landing-step-y: 0px;
+  }
+
+  .collectionBadge {
+    --landing-step-offset: calc(var(--duration-ui-fast) * 1.35);
+    --landing-step-y: var(--spacing-2);
+    --landing-step-scale: 0.86;
+  }
+
+  .filterRows {
+    animation: fadeIn calc(var(--duration-ui-fast) * 3) ease-out both;
+  }
+
+  .wordmark {
+    --landing-wordmark-travel: calc(var(--spacing) * 58);
+    --landing-wordmark-rest: 0px;
+    --landing-wordmark-scale-change: 0.36;
+    transform-origin: left top;
+    transform: translateY(
+        calc(
+          var(--landing-wordmark-rest) + var(--landing-wordmark-travel) *
+            var(--landing-wordmark-offset, 0)
+        )
+      )
+      scale(
+        calc(
+          1 - var(--landing-wordmark-scale-change) *
+            var(--landing-wordmark-scroll-remaining, 0)
+        )
+      );
+  }
+
+  @media (max-width: 720px) {
+    .wordmark {
+      --landing-wordmark-travel: calc(var(--spacing) * 39);
+      --landing-wordmark-rest: 0px;
+    }
+  }
+}
+
+@keyframes openClosingSurface {
+  from {
+    clip-path: var(--landing-closing-inset);
+    transform: translateY(var(--landing-closing-rise));
+  }
+
+  to {
+    transform: translateY(0);
+    clip-path: inset(
+      0 round var(--landing-closing-radius) var(--landing-closing-radius) 0 0
+    );
+  }
+}
+
+@keyframes revealHeadline {
+  from {
+    transform: translateY(105%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    transform: translateY(var(--landing-enter-distance));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes revealStep {
+  from {
+    opacity: 0;
+    transform: translate(
+        var(--landing-step-x, 0px),
+        var(--landing-step-y, var(--landing-enter-distance))
+      )
+      scale(var(--landing-step-scale, 1));
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
