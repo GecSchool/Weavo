@@ -14,6 +14,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import com.weavo.http.AccountAccessKey;
+import jakarta.persistence.EntityManager;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -62,6 +63,7 @@ class ProjectLookupTest {
 
   @Autowired MockMvc mvc;
   @Autowired JdbcClient db;
+  @Autowired EntityManager entities;
 
   @DynamicPropertySource
   static void authStub(DynamicPropertyRegistry properties) throws Exception {
@@ -149,6 +151,36 @@ class ProjectLookupTest {
         .andExpect(jsonPath("$.sources[0].list_url").value("https://school.example/notices"))
         .andExpect(jsonPath("$.sources[0].list_item_count").value(nullValue()))
         .andExpect(jsonPath("$.owner_id").doesNotExist());
+  }
+
+  @Test
+  void listsOnlyOwnedProjectsAndLimitsDeletionDetails() throws Exception {
+    var list = "/control/v1/projects";
+    var token = bearer(OWNER, 120);
+    mvc.perform(get(list).header("Authorization", token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.projects.length()").value(1))
+        .andExpect(jsonPath("$.projects[0].purpose").value("학교 공지 모아보기"))
+        .andExpect(jsonPath("$.projects[0].current_job_id").value(nullValue()));
+    mvc.perform(get(list).header("Authorization", bearer(UUID.randomUUID().toString(), 120)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.projects").isEmpty());
+    for (var state : java.util.List.of("DELETING", "DELETE_FAILED")) {
+      db.sql("UPDATE project SET status=? WHERE owner_id=?")
+          .param(state)
+          .param(UUID.fromString(OWNER))
+          .update();
+      // JDBC fixture updates bypass the persistence context shared by this test transaction.
+      entities.clear();
+      mvc.perform(get(list).header("Authorization", token))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.projects[0].length()").value(3))
+          .andExpect(jsonPath("$.projects[0].status").value(state))
+          .andExpect(jsonPath("$.projects[0].name").value("공지"))
+          .andExpect(
+              jsonPath("$.projects[0].project_id")
+                  .value(PATH.substring(PATH.lastIndexOf('/') + 1)));
+    }
   }
 
   @Test

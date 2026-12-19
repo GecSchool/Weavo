@@ -2,7 +2,7 @@
 
 [전체 흐름](../../docs/backend-architecture.md) · [HTTP](../../docs/contracts/openapi/control.json) · [내부 호출](../../docs/contracts/openapi/internal.json) · [큐](../../docs/contracts/asyncapi/control.json) · [프로젝트·작업 SQL](src/main/resources/db/migration/V1__projects_and_jobs.sql)
 
-**현재** [ProjectLookupTest](src/test/java/com/weavo/control/project/ProjectLookupTest.java)에서 시작한다. [ProjectController.find](src/main/java/com/weavo/control/project/api/ProjectController.java) → [ProjectService.find](src/main/java/com/weavo/control/project/application/ProjectService.java) → ProjectRepository·ProjectSourceQuery 순으로 읽는다. JWT를 검증한 뒤 AccountStatusFilter가 계정 상태를 확인한다. Redis 상태를 신뢰할 수 없으면 Auth 원본을 확인하고, 확인할 수 없으면 503으로 닫는다. Data의 내부 요청은 [ProjectAccess.check](src/main/java/com/weavo/control/project/application/ProjectAccess.java)에서 별도로 검사한다. 이 두 조회가 작업 생성·처리까지 수행하지는 않는다.
+**현재** [ProjectLookupTest](src/test/java/com/weavo/control/project/ProjectLookupTest.java)에서 시작한다. [ProjectController.find](src/main/java/com/weavo/control/project/api/ProjectController.java) → [ProjectService.find](src/main/java/com/weavo/control/project/application/ProjectService.java) → ProjectRepository·ProjectSourceQuery 순으로 읽는다. JWT를 검증한 뒤 AccountStatusFilter가 계정 상태를 확인한다. Redis 상태를 신뢰할 수 없으면 Auth 원본을 확인하고, 확인할 수 없으면 503으로 닫는다. Data의 내부 요청은 [ProjectAccess.check](src/main/java/com/weavo/control/project/application/ProjectAccess.java)에서 별도로 검사한다. 프로젝트 생성은 프로젝트와 URL별 연결을 같은 트랜잭션에서 저장한다. 분석은 별도 요청에서 시작한다.
 
 ## 목표 클래스와 HTTP 진입점
 
@@ -43,8 +43,8 @@ classDiagram
 
 | 메서드와 경로 | 책임 위치 | 상태 | 입력 → 결과 |
 |---|---|---|---|
-| `GET /control/v1/projects` | `ProjectService.list` | 예정 | 소유자 → 상태와 진행 중 분석·작업 ID |
-| `POST /control/v1/projects` | `ProjectCreationService.create` | 예정 | 키·이름·목적·URL 목록·이메일 설정 → 201 project_id |
+| `GET /control/v1/projects` | `ProjectController.list` | 연결 | 소유자 → 상태와 진행 중 분석·작업 ID |
+| `POST /control/v1/projects` | `ProjectCreationController.create` | 연결 | 키·이름·목적·URL 목록·이메일 설정 → 201 project_id |
 | `GET /control/v1/projects/{p}` | `ProjectController.find` | 연결 | 소유자·프로젝트 → 설정과 출처별 상태 |
 | `PATCH /control/v1/projects/{p}` | `ProjectService.update` | 예정 | 이름·알림만 변경 |
 | `DELETE /control/v1/projects/{p}` | `ProjectDeletionService.start` | 예정 | confirm=true → 202 정리 job_id |

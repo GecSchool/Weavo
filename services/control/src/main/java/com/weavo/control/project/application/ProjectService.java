@@ -1,7 +1,9 @@
 package com.weavo.control.project.application;
 
+import com.weavo.control.project.domain.Project;
 import com.weavo.control.project.infrastructure.ProjectRepository;
 import com.weavo.control.project.infrastructure.ProjectSourceQuery;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -16,6 +18,11 @@ public class ProjectService {
   public ProjectService(ProjectRepository projects, ProjectSourceQuery sources) {
     this.projects = projects;
     this.sources = sources;
+  }
+
+  @Transactional(readOnly = true)
+  public List<Project> list(UUID ownerId) {
+    return projects.findAllByOwnerIdOrderByProjectId(ownerId);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

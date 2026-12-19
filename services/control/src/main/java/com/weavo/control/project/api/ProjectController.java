@@ -3,6 +3,8 @@ package com.weavo.control.project.api;
 import com.weavo.control.project.application.ProjectService;
 import com.weavo.http.ApiError;
 import jakarta.validation.constraints.Pattern;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,6 +19,12 @@ public class ProjectController {
 
   public ProjectController(ProjectService projects) {
     this.projects = projects;
+  }
+
+  @GetMapping("/control/v1/projects")
+  public Map<String, List<ProjectSummary>> list(@AuthenticationPrincipal Jwt token) {
+    var owned = projects.list(UUID.fromString(token.getSubject()));
+    return Map.of("projects", owned.stream().map(ProjectSummary::from).toList());
   }
 
   @GetMapping("/control/v1/projects/{p}")

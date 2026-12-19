@@ -1,5 +1,9 @@
 package com.weavo.control.access;
 
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
 import com.weavo.testing.FlowSuite;
@@ -9,14 +13,35 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
+@SpringBootTest
+@AutoConfigureMockMvc
 class ControlFlowTest {
+  @Autowired MockMvc mvc;
+  @Autowired JdbcClient db;
+  @Autowired ObjectMapper json;
+  @Autowired TransactionTemplate transactions;
+  @MockitoBean JwtDecoder decoder;
+  @MockitoBean AccountAccess accounts;
+
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
     return FlowSuite.tests(
         "control",
         Map.of(
+            "createProject",
+            this::observeCreation,
             "latestTargets",
             input -> {
               var source = UUID.randomUUID();
@@ -51,6 +76,77 @@ class ControlFlowTest {
                     new AccountAccessClient(stub.origin(), "test-service").lookup(user).name());
               }
             }));
+  }
+
+  private Object observeCreation(JsonNode input) {
+    return transactions.execute(tx -> {
+      tx.setRollbackOnly();
+      try {
+        return replayCreation(input);
+      } catch (Exception e) {
+        throw new AssertionError("프로젝트 생성 검증 실패", e);
+      }
+    });
+  }
+
+  private Object replayCreation(JsonNode input) throws Exception {
+    var owner = UUID.randomUUID();
+    var key = UUID.randomUUID().toString();
+    var jwt = Jwt.withTokenValue("flow").header("alg", "RS256").subject(owner.toString()).build();
+    when(decoder.decode("flow")).thenReturn(jwt);
+    when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
+    var urls =
+        input.has("urls") ? input.get("urls") : json.valueToTree(List.of("https://a.example"));
+    var body =
+        json.createObjectNode()
+            .put("name", "공지")
+            .put("purpose", "학교 공지")
+            .put("email_enabled", true);
+    body.set("source_urls", urls);
+    var request =
+        post("/control/v1/projects")
+            .header("Authorization", "Bearer flow")
+            .header("Idempotency-Key", key)
+            .contentType("application/json");
+    var first =
+        mvc.perform(request.content(json.writeValueAsBytes(body)))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse();
+    boolean conflict = input.path("changedBody").asBoolean(false);
+    if (conflict) body.put("name", "수정");
+    var second =
+        mvc.perform(request.content(json.writeValueAsBytes(body))).andReturn().getResponse();
+    var projects =
+        db.sql("SELECT count(*) FROM project WHERE owner_id=?")
+            .param(owner)
+            .query(Integer.class)
+            .single();
+    if (conflict) return Map.of("http", second.getStatus(), "projects", projects);
+    var sources =
+        db.sql(
+                "SELECT count(*) FROM project_source JOIN project USING(project_id) WHERE owner_id=?")
+            .param(owner)
+            .query(Integer.class)
+            .single();
+    var jobs =
+        db.sql(
+                "SELECT count(*) FROM job JOIN project USING(project_id) WHERE owner_id=? AND job_type='ANALYSIS'")
+            .param(owner)
+            .query(Integer.class)
+            .single();
+    return Map.of(
+        "projects",
+        projects,
+        "sources",
+        sources,
+        "analysisJobs",
+        jobs,
+        "sameProject",
+        second.getStatus() == 201
+            && json.readTree(first.getContentAsByteArray())
+                .get("project_id")
+                .equals(json.readTree(second.getContentAsByteArray()).get("project_id")));
   }
 
   private List<Target> targets(JsonNode values) {
