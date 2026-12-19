@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
+import com.weavo.control.job.WorkerJobProbe;
+import com.weavo.control.job.application.JobLedger;
 import com.weavo.testing.FlowSuite;
 import com.weavo.testing.HttpStub;
 import java.util.List;
@@ -27,9 +29,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest
+@SpringBootTest(properties = "WEAVO_ANALYSIS_SERVICE_TOKEN=analysis-test")
 @AutoConfigureMockMvc
 class ControlFlowTest {
+  @Autowired JobLedger ledger;
+  @Autowired com.weavo.control.job.infrastructure.OutboxPublisher outbox;
   @Autowired MockMvc mvc;
   @Autowired JdbcClient db;
   @Autowired ObjectMapper json;
@@ -39,9 +43,16 @@ class ControlFlowTest {
 
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
+    var workers = new WorkerJobProbe(ledger, db, mvc, json);
     return FlowSuite.tests(
         "control",
         Map.of(
+            "control-deadline",
+            input -> workers.deadline(input, outbox),
+            "control-claim",
+            workers::claimRace,
+            "control-heartbeat",
+            workers::staleHeartbeat,
             "createProject",
             this::observeCreation,
             "latestTargets",

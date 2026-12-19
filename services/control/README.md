@@ -74,3 +74,9 @@ HTTP 요청 → `api`의 Controller → `application`의 Service → 필요한 �
 다음 변경은 새 버전의 SQL로 작성합니다. 이미 공유 환경에 적용된 파일은 수정하지 않고 새 버전을 추가합니다.
 
 `spring.jpa.hibernate.ddl-auto=none`으로 유지하며 테이블 자동 생성은 하지 않습니다. 로컬 PostgreSQL은 프로젝트 루트의 `docs/local-setup.md`를 참고하세요.
+
+## 워커 작업 원장
+
+생산 유스케이스에서 `JobLedger.enqueue`를 호출하면 호출자의 트랜잭션에서 작업과 원본 명령을 함께 저장합니다. 커밋 후 Control이 분석·우선 수집·정기 수집 큐로 발행합니다. 실패하거나 선점되지 않은 작업은 같은 명령으로 재발행합니다. 활성 시도는 실행 종료 기한까지 갱신할 수 있습니다. 시작 기한이 지났고 유효한 시도가 없으면 실패로 종료합니다.
+
+Control의 `WEAVO_ANALYSIS_SERVICE_TOKEN`과 `WEAVO_CRAWLER_SERVICE_TOKEN`은 각각 해당 워커의 `WEAVO_SERVICE_TOKEN`과 맞춥니다. 두 서비스는 서로 다른 값을 사용합니다. 임대 길이(`weavo.jobs.lease-seconds`, 기본 30초)는 워커 heartbeat 간격보다 길게 설정합니다. 미선점 명령의 재발행 간격은 `weavo.jobs.redelivery-seconds`(기본 60초)입니다.
