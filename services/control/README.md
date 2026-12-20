@@ -87,6 +87,8 @@ Control의 `WEAVO_ANALYSIS_SERVICE_TOKEN`과 `WEAVO_CRAWLER_SERVICE_TOKEN`은 �
 
 ## 최초 분석 결과 조회
 
-Control은 `control-results`의 `analysis.completed` 중 `INITIAL` 결과를 처리합니다. 현재 작업·시도·리비전과 S3 샘플을 확인한 뒤 후보와 출처별 결과를 함께 기록합니다. 동일 이벤트를 다시 받아도 결과는 한 번만 반영됩니다. 다른 메시지 종류의 소비자는 후속 기능에서 연결하며, 이 처리기는 해당 메시지를 삭제하지 않습니다.
+Control은 `control-results`의 `analysis.completed` 중 `INITIAL`, `RETRY_SOURCE`, `REVALIDATE` 결과를 처리합니다. 현재 작업·시도·리비전과 S3 샘플을 확인한 뒤 후보와 출처별 결과를 함께 기록합니다. 동일 이벤트를 다시 받아도 결과는 한 번만 반영됩니다. 다른 메시지 종류의 소비자는 후속 기능에서 연결하며, 이 처리기는 해당 메시지를 삭제하지 않습니다.
 
 프로젝트 소유자는 `GET /control/v1/projects/{projectId}/analyses/{analysisId}`로 진행 상태, 후보 필드, 출처 규칙과 검증 샘플을 조회합니다. 테스트에서 큐 폴링을 끄려면 `weavo.analysis.results-enabled=false`를 사용합니다.
+
+최초 분석 후보에서 실패 출처는 `POST .../analyses/{a}/sources/{s}/retry`로 재시도합니다. 같은 출처와 revision의 진행 중 요청은 같은 작업 ID를 반환합니다. `PATCH .../analyses/{a}/candidate`는 예상 revision을 검사하고 영향 출처만 재검증합니다. 표시 변경은 이전 검증·샘플을 승계합니다. `POST .../analyses/{a}/cancel`은 승인 전 후보와 진행 중인 분석 작업을 취소하고 프로젝트를 초안으로 되돌립니다.

@@ -79,16 +79,18 @@ public class AnalysisCandidateQuery {
       candidate.set("excluded_project_source_ids", s.candidate.get("excluded_project_source_ids"));
     }
     var rows = view.putArray("sources");
+    boolean pending = false;
     boolean passed = !s.sources.isEmpty();
     for (var r : s.sources) {
       String source = r.get("project_source_id").stringValue(),
           validation = r.get("validation_status").stringValue();
-      passed &=
-          "PASSED".equals(validation)
-              || s.candidate
-                  .path("excluded_project_source_ids")
-                  .valueStream()
-                  .anyMatch(n -> source.equals(n.stringValue()));
+      boolean excluded =
+          s.candidate
+              .path("excluded_project_source_ids")
+              .valueStream()
+              .anyMatch(n -> source.equals(n.stringValue()));
+      pending |= !excluded && "PENDING".equals(validation);
+      passed &= excluded || "PASSED".equals(validation);
       var row = rows.addObject().put("project_source_id", source);
       row.set("status", r.get("result_status"));
       row.set("sample_revision", r.get("sample_revision"));
@@ -106,14 +108,18 @@ public class AnalysisCandidateQuery {
                 r.get("sample_revision").intValue());
         row.set(
             "samples",
-            samples.read(scope, r.get("sample_ref"), fieldIds, "PASSED".equals(validation)));
+            samples.read(
+                scope,
+                r.get("sample_ref"),
+                excluded ? Set.of() : fieldIds,
+                !excluded && "PASSED".equals(validation)));
       }
     }
     view.put(
         "validation_status",
         switch (s.status) {
           case "RUNNING" -> "PENDING";
-          case "READY" -> passed ? "PASSED" : "FAILED";
+          case "READY" -> pending ? "PENDING" : passed ? "PASSED" : "FAILED";
           default -> "FAILED";
         });
     return view;
