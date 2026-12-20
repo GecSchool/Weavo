@@ -2,7 +2,7 @@
 
 [전체 흐름](../../docs/backend-architecture.md) · [내부 조회](../../docs/contracts/openapi/internal.json) · [큐](../../docs/contracts/asyncapi/ingestion.json) · [Data DB SQL](src/main/resources/db/migration/V1__project_data.sql) · [메시지 8, 10, 16, 18~21절](../../docs/service-message-contracts.md)
 
-**현재** Flyway와 로컬 AWS 연결, [공지 샘플 실습](EXAMPLE.md)이 있다. 실습은 두 필드를 고정한 테스트 코드다. 내부 HTTP 조회 4개는 구현했다. 실제 큐 소비와 공개 데이터 쓰기는 구현할 부분이다. 추출 라이브러리는 현재 테스트 의존성이므로 운영 추출기를 붙이는 단계에서 main 의존성으로 옮긴다.
+**현재** Flyway와 로컬 AWS 연결, [공지 샘플 실습](EXAMPLE.md)이 있다. 실습은 두 필드를 고정한 테스트 코드다. 내부 HTTP 조회 4개와 큐 수신·중복 처리·결과 발행, `dataset.apply`의 BEGIN_CHANGE·END_CHANGE는 구현했다. 나머지 명령은 구현할 부분이며 그때까지 수신을 확정하지 않는다. 추출 라이브러리는 현재 테스트 의존성이므로 운영 추출기를 붙이는 단계에서 main 의존성으로 옮긴다.
 
 ## 목표 클래스와 내부 HTTP
 
