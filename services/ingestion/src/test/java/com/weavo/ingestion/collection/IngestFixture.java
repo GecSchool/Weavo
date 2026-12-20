@@ -9,6 +9,7 @@ import com.weavo.ingestion.collection.application.IngestionService;
 import com.weavo.ingestion.collection.infrastructure.RecordWriter;
 import com.weavo.ingestion.dataset.ChangeFixture;
 import com.weavo.ingestion.dataset.DatasetService;
+import com.weavo.ingestion.dataset.ProjectDeletionService;
 import com.weavo.ingestion.job.CommandHandler;
 import com.weavo.ingestion.job.ReceiptService;
 import com.weavo.ingestion.schema.SchemaService;
@@ -79,7 +80,8 @@ public final class IngestFixture implements AutoCloseable {
         new CommandHandler(
             services.datasets(),
             services.schemas(),
-            new IngestionService(services.receipts(), services.writer(), store, parser));
+            new IngestionService(services.receipts(), services.writer(), store, parser),
+            new ProjectDeletionService(services.db(), services.receipts()));
   }
 
   /** v1이 공개되고 이 출처가 활성인 프로젝트. */

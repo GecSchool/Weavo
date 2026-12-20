@@ -113,6 +113,7 @@ public final class ChangeFixture implements AutoCloseable {
     for (String table :
         List.of(
             "ingestion_receipt",
+            "api_key",
             "record",
             "source_write_guard",
             "change_guard",
