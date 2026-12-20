@@ -2,7 +2,7 @@
 
 [전체 흐름](../../docs/backend-architecture.md) · [내부 조회](../../docs/contracts/openapi/internal.json) · [큐](../../docs/contracts/asyncapi/ingestion.json) · [Data DB SQL](src/main/resources/db/migration/V1__project_data.sql) · [메시지 8, 10, 16, 18~21절](../../docs/service-message-contracts.md)
 
-**현재** Flyway와 로컬 AWS 연결, [공지 샘플 실습](EXAMPLE.md)이 있다. 실습은 두 필드를 고정한 테스트 코드다. 실제 큐 소비, 공개 데이터 쓰기, 내부 HTTP 조회는 구현할 부분이다. 추출 라이브러리는 현재 테스트 의존성이므로 운영 추출기를 붙이는 단계에서 main 의존성으로 옮긴다.
+**현재** Flyway와 로컬 AWS 연결, [공지 샘플 실습](EXAMPLE.md)이 있다. 실습은 두 필드를 고정한 테스트 코드다. 내부 HTTP 조회 4개는 구현했다. 실제 큐 소비와 공개 데이터 쓰기는 구현할 부분이다. 추출 라이브러리는 현재 테스트 의존성이므로 운영 추출기를 붙이는 단계에서 main 의존성으로 옮긴다.
 
 ## 목표 클래스와 내부 HTTP
 
@@ -30,12 +30,12 @@ classDiagram
 
 | 메서드와 경로 | 책임 위치 | 상태 | 입력 → 결과 |
 |---|---|---|---|
-| `POST /internal/v1/project-sources/latest-records:query` | `RecordQuery.latest` | 예정 | 공유 출처와 연결 쌍 → 대상별 최신 0~3건·버전 |
-| `POST /internal/v1/project-schemas:query` | `SchemaQuery.active` | 예정 | 프로젝트 목록 → 공개 상태와 활성 정의 |
-| `POST /internal/source-data/deletion-preview` | `DeletionPreviewQuery.find` | 예정 | 삭제 대상 → 영향 건수와 경고 판단 자료 |
-| `GET /internal/v1/projects/{project_id}/schemas/{schema_version}/prepared` | `SchemaQuery.prepared` | 예정 | 승인 상태의 프로젝트·버전 → 준비된 정의 또는 404 |
+| `POST /internal/v1/project-sources/latest-records:query` | `RecordQuery.latest` | 연결 | 공유 출처와 연결 쌍 → 대상별 최신 0~3건·버전 |
+| `POST /internal/v1/project-schemas:query` | `SchemaQuery.active` | 연결 | 프로젝트 목록 → 공개 상태와 활성 정의 |
+| `POST /internal/source-data/deletion-preview` | `DeletionPreviewQuery.find` | 연결 | 삭제 대상 → 영향 건수와 경고 판단 자료 |
+| `GET /internal/v1/projects/{project_id}/schemas/{schema_version}/prepared` | `SchemaQuery.prepared` | 연결 | 승인 상태의 프로젝트·버전 → 준비된 정의 또는 404 |
 
-호출자는 Control이다. 서비스 자격증명과 허용 경로를 확인한다. 최신값은 공개 버전·프로젝트·연결별로 prepare_job_id가 없는 레코드를 record_id 내림차순으로 읽는다. 어느 대상이든 조회 실패하면 전체 오류로 반환한다. 정상 0건은 해당 대상의 빈 배열이다. 미공개 프로젝트의 활성 조회는 is_public=false와 null 정의를 반환한다. 준비 정의 조회와 삭제 영향 조회의 장애를 ‘없음’으로 처리하지 않는다.
+호출자는 Control이다. `WEAVO_CONTROL_SERVICE_TOKEN`으로 서비스 자격증명을 확인한다. 최신값 대상에 공개 전이거나 삭제 중인 프로젝트가 있으면 409 `PROJECT_NOT_PUBLISHED`를 반환한다. 최신값은 공개 버전·프로젝트·연결별로 prepare_job_id가 없는 레코드를 record_id 내림차순으로 읽는다. 어느 대상이든 조회 실패하면 전체 오류로 반환한다. 정상 0건은 해당 대상의 빈 배열이다. 미공개 프로젝트의 활성 조회는 is_public=false와 null 정의를 반환한다. 준비 정의 조회와 삭제 영향 조회의 장애를 ‘없음’으로 처리하지 않는다.
 
 ## 첫 작업부터 적재까지
 
