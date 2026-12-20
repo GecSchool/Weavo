@@ -1,0 +1,64 @@
+package com.weavo.control.analysis.infrastructure;
+
+import com.weavo.control.analysis.application.InitialAnalysisResults;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.sqs.SqsClient;
+import tools.jackson.databind.ObjectMapper;
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(
+    name = "weavo.analysis.results-enabled",
+    havingValue = "true",
+    matchIfMissing = true)
+@EnableScheduling
+public class AnalysisResultListener {
+  private static final Logger LOG = LoggerFactory.getLogger(AnalysisResultListener.class);
+  private final SqsClient sqs;
+  private final String queue;
+  private final ObjectMapper json;
+  private final InitialAnalysisResults results;
+
+  public AnalysisResultListener(
+      SqsClient sqs,
+      @Value("${weavo.aws.result-queue:${WEAVO_RESULT_QUEUE:control-results}}") String queue,
+      ObjectMapper json,
+      InitialAnalysisResults results) {
+    this.sqs = sqs;
+    this.queue = queue;
+    this.json = json;
+    this.results = results;
+  }
+
+  @Bean
+  @Profile("!local & !test")
+  static S3Client analysisS3Client() {
+    return S3Client.create();
+  }
+
+  @Scheduled(fixedDelayString = "${weavo.analysis.result-poll-ms:1000}")
+  public void poll() {
+    var url = sqs.getQueueUrl(b -> b.queueName(queue)).queueUrl();
+    for (var message :
+        sqs.receiveMessage(b -> b.queueUrl(url).maxNumberOfMessages(10)).messages()) {
+      try {
+        var outcome = results.receive(json.readTree(message.body()));
+        if (outcome != InitialAnalysisResults.Outcome.UNHANDLED)
+          sqs.deleteMessage(b -> b.queueUrl(url).receiptHandle(message.receiptHandle()));
+      } catch (RuntimeException failure) {
+        LOG.warn(
+            "Analysis result not acknowledged: message={}, cause={}",
+            message.messageId(),
+            failure.getClass().getSimpleName());
+      }
+    }
+  }
+}
