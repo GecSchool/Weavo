@@ -142,6 +142,24 @@ class ProjectLookupTest {
   }
 
   @Test
+  void analysisLookupRequiresOwnerAndReturnsRunningState() throws Exception {
+    UUID analysis = UUID.randomUUID();
+    db.sql(
+            "INSERT INTO analysis(analysis_id,project_id,mode,current_revision,status) VALUES (?,?,'INITIAL',1,'RUNNING')")
+        .params(analysis, UUID.fromString(PATH.substring(PATH.lastIndexOf('/') + 1)))
+        .update();
+    String url = PATH + "/analyses/" + analysis;
+    mvc.perform(get(url)).andExpect(status().isUnauthorized());
+    mvc.perform(get(url).header("Authorization", bearer(UUID.randomUUID().toString(), 120)))
+        .andExpect(status().isNotFound());
+    mvc.perform(get(url).header("Authorization", bearer(OWNER, 120)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("RUNNING"))
+        .andExpect(jsonPath("$.validation_status").value("PENDING"))
+        .andExpect(jsonPath("$.candidate").value(nullValue()));
+  }
+
+  @Test
   void returnsOnlyOwnerSettingsAndUnmeasuredCounts() throws Exception {
     mvc.perform(get(PATH).header("Authorization", bearer(OWNER, 120)))
         .andExpect(status().isOk())

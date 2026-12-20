@@ -84,3 +84,9 @@ Control의 `WEAVO_ANALYSIS_SERVICE_TOKEN`과 `WEAVO_CRAWLER_SERVICE_TOKEN`은 �
 ## 최초 분석 요청
 
 소유 프로젝트의 `POST /control/v1/projects/{p}/analyses`에 `mode=initial`과 출처 연결 ID 목록을 보냅니다. 응답은 202와 `analysis_id`, `job_id`입니다. 순서가 달라도 같은 출처 집합의 진행 중 요청은 같은 ID로 응답합니다. 집합이 다르면 409의 `error.details`에 현재 두 ID를 반환합니다. 시작 대기 기한은 `weavo.analysis.start-window-seconds`(기본 600초), 최초 분석 실행 예산은 300초입니다.
+
+## 최초 분석 결과 조회
+
+Control은 `control-results`의 `analysis.completed` 중 `INITIAL` 결과를 처리합니다. 현재 작업·시도·리비전과 S3 샘플을 확인한 뒤 후보와 출처별 결과를 함께 기록합니다. 동일 이벤트를 다시 받아도 결과는 한 번만 반영됩니다. 다른 메시지 종류의 소비자는 후속 기능에서 연결하며, 이 처리기는 해당 메시지를 삭제하지 않습니다.
+
+프로젝트 소유자는 `GET /control/v1/projects/{projectId}/analyses/{analysisId}`로 진행 상태, 후보 필드, 출처 규칙과 검증 샘플을 조회합니다. 테스트에서 큐 폴링을 끄려면 `weavo.analysis.results-enabled=false`를 사용합니다.

@@ -52,7 +52,7 @@ classDiagram
 | `POST /control/v1/projects/{p}/sources` | `CandidateService.addSource` | 예정 | 분석 ID·예상 revision·URL → 201 새 연결·revision·작업 |
 | `DELETE /control/v1/projects/{p}/sources/{s}` | `CandidateService.markRemoval` | 예정 | 분석 ID·예상 revision → 삭제 후보와 새 revision |
 | `POST /control/v1/projects/{p}/analyses` | `AnalysisController.start` | 연결 | initial·연결 목록 → 202 분석과 작업 ID (schema_revision·source_attachment 예정) |
-| `GET /control/v1/projects/{p}/analyses/{a}` | `CandidateQuery.find` | 예정 | 분석 ID → 진행률·후보·검증·샘플·삭제 영향 |
+| `GET /control/v1/projects/{p}/analyses/{a}` | `AnalysisCandidateController.find` | 연결 | 분석 ID → 진행률·후보·검증·샘플·삭제 영향 |
 | `POST /control/v1/projects/{p}/analyses/{a}/sources/{s}/retry` | `AnalysisService.retry` | 예정 | 분석·연결 → 202 해당 출처 작업 ID |
 | `PATCH /control/v1/projects/{p}/analyses/{a}/candidate` | `CandidateService.patch` | 예정 | 예상 revision·부분 수정 → 승계 200 또는 재검증 202 |
 | `POST /control/v1/projects/{p}/analyses/{a}/approve` | `ChangeService.approve` | 예정 | candidate_revision → 202 적용 작업 |

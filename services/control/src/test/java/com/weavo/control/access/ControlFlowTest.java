@@ -34,6 +34,10 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(properties = "WEAVO_ANALYSIS_SERVICE_TOKEN=analysis-test")
 @AutoConfigureMockMvc
 class ControlFlowTest {
+  @Autowired com.weavo.control.analysis.application.InitialAnalysisResults results;
+  @Autowired com.weavo.control.analysis.application.AnalysisCandidateQuery candidate;
+  @Autowired com.weavo.control.job.application.WorkerLeases leases;
+  @MockitoBean com.weavo.control.analysis.infrastructure.AnalysisObjects objects;
   @Autowired ProjectCreationService projects;
   @Autowired JobLedger ledger;
   @Autowired com.weavo.control.job.infrastructure.OutboxPublisher outbox;
@@ -47,9 +51,16 @@ class ControlFlowTest {
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
     var workers = new WorkerJobProbe(ledger, db, mvc, json);
+    var probe =
+        new com.weavo.control.analysis.AnalysisResultProbe(
+            db, ledger, leases, results, candidate, objects, transactions);
     return FlowSuite.tests(
         "control",
         Map.of(
+            "analysisResult",
+            probe::observe,
+            "control-revision-race",
+            probe::observe,
             "startAnalysis",
             input -> {
               var owner = UUID.randomUUID();
