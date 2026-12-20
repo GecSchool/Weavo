@@ -93,6 +93,14 @@ public class OutboxPublisher {
               "UPDATE job SET status='FAILED',completed_at=clock_timestamp(),active_attempt_id=NULL,lease_expires_at=NULL WHERE job_id=?")
           .param(command.job())
           .update();
+      db.sql(
+              """
+              UPDATE source_validation SET validation_status='UNVERIFIABLE',result_status='FAILED',
+                result_error='{"code":"TECHNICAL_FAILURE","message":"검증 작업이 만료되었습니다.","details":{}}'::jsonb
+              WHERE result_job_id=? AND validation_status='PENDING'
+              """)
+          .param(command.job())
+          .update();
     } else {
       // Longer than the sender's combined SDK timeouts. Recover even if the process exits mid-send.
       db.sql(

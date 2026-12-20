@@ -38,6 +38,7 @@ class ControlFlowTest {
   @Autowired com.weavo.control.analysis.application.AnalysisCandidateQuery candidate;
   @Autowired com.weavo.control.job.application.WorkerLeases leases;
   @MockitoBean com.weavo.control.analysis.infrastructure.AnalysisObjects objects;
+  @Autowired com.weavo.control.analysis.application.CandidateEditResults editResults;
   @Autowired ProjectCreationService projects;
   @Autowired JobLedger ledger;
   @Autowired com.weavo.control.job.infrastructure.OutboxPublisher outbox;
@@ -54,68 +55,85 @@ class ControlFlowTest {
     var probe =
         new com.weavo.control.analysis.AnalysisResultProbe(
             db, ledger, leases, results, candidate, objects, transactions);
-    return FlowSuite.tests(
-        "control",
-        Map.of(
-            "analysisResult",
-            probe::observe,
-            "control-revision-race",
-            probe::observe,
-            "startAnalysis",
-            input -> {
-              var owner = UUID.randomUUID();
-              var token =
-                  Jwt.withTokenValue("analysis-flow")
-                      .header("alg", "RS256")
-                      .subject(owner.toString())
-                      .build();
-              when(decoder.decode("analysis-flow")).thenReturn(token);
-              when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
-              return new InitialAnalysisProbe(projects, db, mvc, json, transactions)
-                  .observe(input, owner);
-            },
-            "control-deadline",
-            input -> workers.deadline(input, outbox),
-            "control-claim",
-            workers::claimRace,
-            "control-heartbeat",
-            workers::staleHeartbeat,
-            "createProject",
-            this::observeCreation,
-            "latestTargets",
-            input -> {
-              var source = UUID.randomUUID();
-              var requested = targets(input.path("requested"));
-              var returned = targets(input.path("returned"));
-              try {
-                LatestRecordCoverage.verify(
-                    source,
-                    requested,
-                    input.path("wrongSource").asBoolean(false) ? UUID.randomUUID() : source,
-                    returned);
-                return Map.of("valid", true);
-              } catch (IllegalArgumentException invalid) {
-                return Map.of("valid", false);
-              }
-            },
-            "account",
-            input -> {
-              var user = UUID.randomUUID();
-              try (var stub = new HttpStub()) {
-                stub.expect(
-                    "GET",
-                    "/internal/v1/accounts/" + user + "/access-status",
-                    200,
-                    "{\"user_id\":\""
-                        + user
-                        + "\",\"access_status\":\""
-                        + input.path("state").stringValue()
-                        + "\"}");
-                return Map.of(
-                    "decision",
-                    new AccountAccessClient(stub.origin(), "test-service").lookup(user).name());
-              }
-            }));
+    var bindings =
+        new java.util.HashMap<String, FlowSuite.Probe>(
+            Map.<String, FlowSuite.Probe>of(
+                "analysisResult",
+                probe::observe,
+                "control-revision-race",
+                probe::observe,
+                "startAnalysis",
+                input -> {
+                  var owner = UUID.randomUUID();
+                  var token =
+                      Jwt.withTokenValue("analysis-flow")
+                          .header("alg", "RS256")
+                          .subject(owner.toString())
+                          .build();
+                  when(decoder.decode("analysis-flow")).thenReturn(token);
+                  when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
+                  return new InitialAnalysisProbe(projects, db, mvc, json, transactions)
+                      .observe(input, owner);
+                },
+                "control-deadline",
+                input -> workers.deadline(input, outbox),
+                "control-claim",
+                workers::claimRace,
+                "control-heartbeat",
+                workers::staleHeartbeat,
+                "createProject",
+                this::observeCreation,
+                "latestTargets",
+                input -> {
+                  var source = UUID.randomUUID();
+                  var requested = targets(input.path("requested"));
+                  var returned = targets(input.path("returned"));
+                  try {
+                    LatestRecordCoverage.verify(
+                        source,
+                        requested,
+                        input.path("wrongSource").asBoolean(false) ? UUID.randomUUID() : source,
+                        returned);
+                    return Map.of("valid", true);
+                  } catch (IllegalArgumentException invalid) {
+                    return Map.of("valid", false);
+                  }
+                },
+                "account",
+                input -> {
+                  var user = UUID.randomUUID();
+                  try (var stub = new HttpStub()) {
+                    stub.expect(
+                        "GET",
+                        "/internal/v1/accounts/" + user + "/access-status",
+                        200,
+                        "{\"user_id\":\""
+                            + user
+                            + "\",\"access_status\":\""
+                            + input.path("state").stringValue()
+                            + "\"}");
+                    return Map.of(
+                        "decision",
+                        new AccountAccessClient(stub.origin(), "test-service").lookup(user).name());
+                  }
+                }));
+    FlowSuite.Probe edit =
+        input -> {
+          var owner = UUID.randomUUID();
+          var token =
+              Jwt.withTokenValue("candidate-edit")
+                  .header("alg", "RS256")
+                  .subject(owner.toString())
+                  .build();
+          when(decoder.decode("candidate-edit")).thenReturn(token);
+          when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
+          return new com.weavo.control.analysis.CandidateEditProbe(
+                  db, mvc, json, transactions, editResults, objects, leases, owner)
+              .observe(input);
+        };
+    for (String binding : List.of("retrySource", "retryResult", "editCandidate", "cancel"))
+      bindings.put(binding, edit);
+    return FlowSuite.tests("control", bindings);
   }
 
   private Object observeCreation(JsonNode input) {
