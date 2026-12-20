@@ -3,7 +3,9 @@ package com.weavo.ingestion.collection.domain;
 import com.weavo.ingestion.dataset.ChangeProbe;
 import com.weavo.ingestion.job.CommandHandler;
 import com.weavo.ingestion.query.QueryProbe;
+import com.weavo.ingestion.schema.SchemaProbe;
 import com.weavo.testing.FlowSuite;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DynamicTest;
@@ -14,6 +16,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = "weavo.control.token=control-test")
@@ -29,29 +32,30 @@ class IngestionFlowTest {
   List<DynamicTest> contractFlows() throws Exception {
     var queries = new QueryProbe(db, mvc, json, transactions);
     var changes = new ChangeProbe(db, handler);
-    return FlowSuite.tests(
-        "ingestion",
-        Map.of(
-            "ingestion-change-open",
-            changes::open,
-            "ingestion-change-end",
-            changes::end,
-            "latest",
-            queries::latest,
-            "resolve",
-            queries::resolve,
-            "writeMode",
-            input -> {
-              var mode = WriteMode.valueOf(input.path("mode").stringValue());
-              try {
-                return Map.of(
-                    "change",
-                    mode.requiredChange(input.path("hasChange").booleanValue())
-                        .map(Enum::name)
-                        .orElse("NONE"));
-              } catch (IllegalArgumentException missing) {
-                return Map.of("rejected", true);
-              }
-            }));
+    var schemas = new SchemaProbe(db, handler);
+    var probes = new HashMap<String, FlowSuite.Probe>();
+    probes.put("writeMode", IngestionFlowTest::writeMode);
+    probes.put("latest", queries::latest);
+    probes.put("resolve", queries::resolve);
+    probes.put("ingestion-change-open", changes::open);
+    probes.put("ingestion-change-end", changes::end);
+    probes.put("ingestion-prepare", schemas::prepare);
+    probes.put("ingestion-schema-order", schemas::order);
+    probes.put("ingestion-closed-change", schemas::closed);
+    probes.put("ingestion-schema-stale", schemas::stale);
+    return FlowSuite.tests("ingestion", probes);
+  }
+
+  private static Object writeMode(JsonNode input) {
+    var mode = WriteMode.valueOf(input.path("mode").stringValue());
+    try {
+      return Map.of(
+          "change",
+          mode.requiredChange(input.path("hasChange").booleanValue())
+              .map(Enum::name)
+              .orElse("NONE"));
+    } catch (IllegalArgumentException missing) {
+      return Map.of("rejected", true);
+    }
   }
 }

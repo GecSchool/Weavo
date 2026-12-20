@@ -12,7 +12,7 @@ import tools.jackson.databind.node.ObjectNode;
 /** 새 프로젝트 하나의 명령과 관측. 동시성 검증을 위해 실제로 커밋하고 close에서 지운다. */
 public final class ChangeFixture implements AutoCloseable {
   public final UUID project = UUID.randomUUID();
-  final UUID change = UUID.randomUUID();
+  public final UUID change = UUID.randomUUID();
   private final JdbcClient db;
 
   public ChangeFixture(JdbcClient db) {
@@ -24,7 +24,7 @@ public final class ChangeFixture implements AutoCloseable {
     return command(example, change);
   }
 
-  ObjectNode command(String example, UUID changeJob) {
+  public ObjectNode command(String example, UUID changeJob) {
     var message = Messages.example(example, Instant.now());
     message.put("parent_job_id", changeJob.toString());
     payload(message)
@@ -33,7 +33,7 @@ public final class ChangeFixture implements AutoCloseable {
     return message;
   }
 
-  ObjectNode initial() {
+  public ObjectNode initial() {
     var message = command("dataset-begin-change");
     var payload = payload(message);
     payload.put("change_type", "INITIAL").putNull("expected_schema_version");
@@ -116,6 +116,7 @@ public final class ChangeFixture implements AutoCloseable {
             "record",
             "source_write_guard",
             "change_guard",
+            "schema_field",
             "project_schema",
             "project_data_state")) {
       db.sql("DELETE FROM " + table + " WHERE project_id=?").param(project).update();
