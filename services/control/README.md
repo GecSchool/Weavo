@@ -92,3 +92,11 @@ Control은 `control-results`의 `analysis.completed` 중 `INITIAL`, `RETRY_SOURC
 프로젝트 소유자는 `GET /control/v1/projects/{projectId}/analyses/{analysisId}`로 진행 상태, 후보 필드, 출처 규칙과 검증 샘플을 조회합니다. 테스트에서 큐 폴링을 끄려면 `weavo.analysis.results-enabled=false`를 사용합니다.
 
 최초 분석 후보에서 실패 출처는 `POST .../analyses/{a}/sources/{s}/retry`로 재시도합니다. 같은 출처와 revision의 진행 중 요청은 같은 작업 ID를 반환합니다. `PATCH .../analyses/{a}/candidate`는 예상 revision을 검사하고 영향 출처만 재검증합니다. 표시 변경은 이전 검증·샘플을 승계합니다. `POST .../analyses/{a}/cancel`은 승인 전 후보와 진행 중인 분석 작업을 취소하고 프로젝트를 초안으로 되돌립니다.
+
+### 최초 후보 승인과 수집 담당자 인계
+
+`POST /control/v1/projects/{p}/analyses/{a}/approve`에 `{"candidate_revision":2}`를 보냅니다. 현재 후보의 포함 출처가 모두 검증되면 `202 {"job_id":"<change_job_id>"}`를 반환합니다. 같은 리비전을 다시 승인하면 같은 ID를 반환합니다. 이전 변경 종료 대기는 409 `PREVIOUS_CHANGE_PENDING`, 후보 버전 충돌은 409 `REVISION_CONFLICT`, 검증 미완료는 422입니다.
+
+V4의 `approved_change`에는 승인 당시 후보 설정과 포함 출처별 불변 샘플 참조·원래 리비전·작업·시도를 보관합니다. 프로젝트 및 승인 연결은 APPLYING으로 전환합니다. 같은 트랜잭션에서 자식 작업과 `dataset.apply(BEGIN_CHANGE)` Outbox를 기록합니다. 발행기는 `ingestion-jobs`로 원래 자식 ID와 본문을 재전송합니다.
+
+수집 담당자는 `dataset.applied`의 자식 `job_id`와 상위 `change_job_id`를 대조하고 OPEN 성공을 기록한 뒤 승인 스냅샷으로 스키마 준비를 시작합니다. `end_confirmed_at`은 END_CHANGE 성공과 실제 커밋 내역 동기화가 끝났을 때 기록합니다.

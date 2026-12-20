@@ -131,7 +131,8 @@ class ControlFlowTest {
                   db, mvc, json, transactions, editResults, objects, leases, owner)
               .observe(input);
         };
-    for (String binding : List.of("retrySource", "retryResult", "editCandidate", "cancel"))
+    for (String binding :
+        List.of("retrySource", "retryResult", "editCandidate", "cancel", "approve"))
       bindings.put(binding, edit);
     return FlowSuite.tests("control", bindings);
   }

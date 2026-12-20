@@ -20,7 +20,12 @@ public class AnalysisCandidateQuery {
   }
 
   private record Snapshot(
-      String status, int revision, Integer count, JsonNode candidate, JsonNode sources) {}
+      String status,
+      int revision,
+      Integer count,
+      JsonNode candidate,
+      JsonNode sources,
+      boolean previousChangePending) {}
 
   public Optional<ObjectNode> find(UUID owner, UUID project, UUID analysis) {
     var found =
@@ -29,7 +34,8 @@ public class AnalysisCandidateQuery {
                 SELECT CASE WHEN a.status='RUNNING' AND j.status='FAILED' THEN 'FAILED' ELSE a.status END status,
                   a.current_revision,a.recommendation_sample_count,a.candidate_settings::text,
                   coalesce((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.project_source_id) FROM source_validation v
-                    WHERE v.analysis_id=a.analysis_id AND v.candidate_revision=a.current_revision),'[]')::text
+                    WHERE v.analysis_id=a.analysis_id AND v.candidate_revision=a.current_revision),'[]')::text,
+                  EXISTS (SELECT 1 FROM approved_change ac WHERE ac.project_id=a.project_id AND ac.analysis_id<>a.analysis_id AND ac.end_confirmed_at IS NULL)
                 FROM analysis a JOIN project p USING(project_id) LEFT JOIN job j ON j.job_id=p.current_job_id AND j.analysis_id=a.analysis_id
                 WHERE a.analysis_id=? AND a.project_id=? AND p.owner_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND a.mode='INITIAL'
                 """)
@@ -40,7 +46,8 @@ public class AnalysisCandidateQuery {
                     rs.getInt(2),
                     rs.getObject(3, Integer.class),
                     rs.getString(4) == null ? json.nullNode() : json.readTree(rs.getString(4)),
-                    json.readTree(rs.getString(5))))
+                    json.readTree(rs.getString(5)),
+                    rs.getBoolean(6)))
             .optional();
     return found.map(s -> projectView(project, analysis, s));
   }
@@ -53,7 +60,9 @@ public class AnalysisCandidateQuery {
             .put("status", s.status)
             .put("candidate_revision", s.revision);
     view.put("recommendation_sample_count", s.count);
-    view.putNull("approval_block");
+    if (s.previousChangePending)
+      view.putObject("approval_block").put("code", "PREVIOUS_CHANGE_PENDING");
+    else view.putNull("approval_block");
     view.putNull("source_removal_preview");
     var fieldIds = new HashSet<String>();
     if (s.candidate.isNull()) view.putNull("candidate");

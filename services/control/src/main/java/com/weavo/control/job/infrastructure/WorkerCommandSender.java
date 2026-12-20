@@ -17,9 +17,20 @@ public class WorkerCommandSender {
       @Value("${weavo.aws.priority-queue:${WEAVO_PRIORITY_QUEUE:collection-priority-jobs}}")
           String priority,
       @Value("${weavo.aws.scheduled-queue:${WEAVO_SCHEDULED_QUEUE:collection-scheduled-jobs}}")
-          String scheduled) {
+          String scheduled,
+      @Value("${weavo.aws.ingestion-queue:${WEAVO_INGESTION_QUEUE:ingestion-jobs}}")
+          String ingestion) {
     this.clients = clients;
-    queues = java.util.Map.of("analysis", analysis, "priority", priority, "scheduled", scheduled);
+    queues =
+        java.util.Map.of(
+            "analysis",
+            analysis,
+            "priority",
+            priority,
+            "scheduled",
+            scheduled,
+            "ingestion",
+            ingestion);
   }
 
   public void send(String route, String body) {
