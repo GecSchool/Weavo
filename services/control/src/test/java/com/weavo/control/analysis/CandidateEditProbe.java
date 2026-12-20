@@ -94,6 +94,8 @@ public record CandidateEditProbe(
             UUID.randomUUID())
         .update();
     String url = "/control/v1/projects/" + project + "/analyses/" + analysis;
+    if (in.has("validated") && !in.has("change"))
+      return approval(in, project, analysis, source, originalJob, url, rev);
     var body = json.createObjectNode().put("expected_revision", in.path("expected").asInt(rev));
     var originalSample = row.get("sample_ref");
     if (in.has("failed") || in.has("message")) {
@@ -246,6 +248,127 @@ public record CandidateEditProbe(
                 "outbox",
                 outbox(analysis)))
         .single();
+  }
+
+  private Object approval(
+      JsonNode input,
+      UUID project,
+      UUID analysis,
+      UUID source,
+      UUID originalJob,
+      String url,
+      int rev)
+      throws Exception {
+    int validated = input.get("validated").intValue();
+    db.sql("UPDATE source_validation SET candidate_revision=? WHERE analysis_id=?")
+        .params(validated, analysis)
+        .update();
+    var request = json.createObjectNode().put("candidate_revision", rev);
+    assertThat(
+            call(
+                    post(
+                        "/control/v1/projects/"
+                            + UUID.randomUUID()
+                            + "/analyses/"
+                            + analysis
+                            + "/approve"),
+                    request)
+                .status)
+        .isEqualTo(404);
+    assertThat(
+            call(post(url + "/approve"), json.createObjectNode().put("candidate_revision", rev - 1))
+                .status)
+        .isEqualTo(409);
+    if (validated != rev) {
+      var rejected = call(post(url + "/approve"), request);
+      assertThat(rejected.status).isEqualTo(422);
+      return Map.of("approved", rejected.status == 202, "outbox", outbox(analysis));
+    }
+    UUID priorAnalysis = UUID.randomUUID();
+    db.sql(
+            "INSERT INTO analysis(analysis_id,project_id,mode,current_revision,status) VALUES(?,?,'INITIAL',1,'READY')")
+        .params(priorAnalysis, project)
+        .update();
+    db.sql(
+            "INSERT INTO approved_change(change_job_id,project_id,analysis_id,candidate_revision,candidate_settings,approved_samples) VALUES(?,?,?,1,'{}','[]')")
+        .params(originalJob, project, priorAnalysis)
+        .update();
+    var blocked = call(post(url + "/approve"), request);
+    assertThat(blocked.status).isEqualTo(409);
+    assertThat(blocked.data.path("error").path("code").stringValue())
+        .isEqualTo("PREVIOUS_CHANGE_PENDING");
+    assertThat(outbox(analysis)).isEmpty();
+    db.sql("UPDATE approved_change SET end_confirmed_at=clock_timestamp() WHERE change_job_id=?")
+        .param(originalJob)
+        .update();
+    var excluded = UUID.randomUUID();
+    db.sql(
+            "INSERT INTO project_source(project_source_id,project_id,submitted_list_url,status) VALUES(?,?,'https://excluded.example','PENDING')")
+        .params(excluded, project)
+        .update();
+    db.sql(
+            "INSERT INTO source_validation(analysis_id,candidate_revision,project_source_id,validation_status,result_status) VALUES(?,?,?,'FAILED','FAILED')")
+        .params(analysis, rev, excluded)
+        .update();
+    assertThat(call(post(url + "/approve"), request).status).isEqualTo(422);
+    db.sql(
+            "UPDATE analysis SET candidate_settings=jsonb_set(candidate_settings,'{excluded_project_source_ids}',jsonb_build_array(CAST(? AS text))) WHERE analysis_id=?")
+        .params(excluded.toString(), analysis)
+        .update();
+    var first = call(post(url + "/approve"), request);
+    assertThat(first.status).as(first.data.toString()).isEqualTo(202);
+    assertThat(call(post(url + "/approve"), request).data).isEqualTo(first.data);
+    UUID change = UUID.fromString(first.data.get("job_id").stringValue());
+    var envelope =
+        json.readTree(
+            db.sql(
+                    "SELECT o.payload::text FROM job j JOIN outbox o USING(job_id) WHERE j.parent_job_id=? AND j.job_type='DATASET_APPLY' AND o.worker_queue='ingestion'")
+                .param(change)
+                .query(String.class)
+                .single());
+    assertThat(envelope.path("parent_job_id").stringValue()).isEqualTo(change.toString());
+    assertThat(envelope.path("job_id").stringValue()).isNotEqualTo(change.toString());
+    var payload = envelope.path("payload");
+    var expected = Messages.example("dataset-begin-change").get("payload").deepCopy();
+    var begin = (ObjectNode) expected;
+    begin
+        .put("change_job_id", change.toString())
+        .put("change_type", "INITIAL")
+        .putNull("expected_schema_version");
+    begin.putArray("target_project_source_ids").add(source.toString());
+    begin.putArray("add_project_source_ids");
+    begin.putArray("delete_project_source_ids");
+    assertThat(payload).isEqualTo(begin);
+    assertThat(
+            db.sql(
+                    "SELECT source_mapping_revision FROM project WHERE project_id=? AND status='APPLYING' AND current_job_id=?")
+                .params(project, change)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+    assertThat(
+            db.sql(
+                    "SELECT count(*) FROM project_source s JOIN shared_source ss USING(source_id) JOIN field_connector f USING(project_source_id) WHERE s.project_source_id=? AND s.status='APPLYING'")
+                .param(source)
+                .query(Integer.class)
+                .single())
+        .isEqualTo(1);
+    var sample =
+        json.readTree(
+                db.sql("SELECT approved_samples::text FROM approved_change WHERE change_job_id=?")
+                    .param(change)
+                    .query(String.class)
+                    .single())
+            .get(0);
+    return Map.of(
+        "approved",
+        first.status == 202,
+        "approvedSampleRevision",
+        sample.get("sample_revision").intValue(),
+        "outbox",
+        outbox(analysis),
+        "operation",
+        payload.get("operation").stringValue());
   }
 
   private int revision(UUID analysis) {

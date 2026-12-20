@@ -1,5 +1,6 @@
 package com.weavo.control.analysis.api;
 
+import com.weavo.control.analysis.application.CandidateApproval;
 import com.weavo.control.analysis.application.CandidateEditing;
 import com.weavo.http.ApiError;
 import jakarta.validation.Valid;
@@ -16,7 +17,10 @@ import tools.jackson.databind.JsonNode;
 public class CandidateEditingController {
   private final CandidateEditing edits;
 
-  public CandidateEditingController(CandidateEditing edits) {
+  private final CandidateApproval approvals;
+
+  public CandidateEditingController(CandidateEditing edits, CandidateApproval approvals) {
+    this.approvals = approvals;
     this.edits = edits;
   }
 
@@ -55,6 +59,27 @@ public class CandidateEditingController {
         | org.springframework.transaction.CannotCreateTransactionException failure) {
       return ResponseEntity.status(503)
           .body(ApiError.of("STORE_UNAVAILABLE", "후보 저장소에 연결할 수 없습니다.", true));
+    }
+  }
+
+  record Approve(@Min(1) int candidateRevision) {}
+
+  @PostMapping("/approve")
+  public ResponseEntity<?> approve(
+      @PathVariable UUID p,
+      @PathVariable UUID a,
+      @Valid @RequestBody Approve request,
+      @AuthenticationPrincipal Jwt user) {
+    try {
+      var job =
+          approvals.approve(UUID.fromString(user.getSubject()), p, a, request.candidateRevision());
+      return ResponseEntity.accepted().body(Map.of("job_id", job));
+    } catch (CandidateApproval.PreviousChangePending pending) {
+      return ResponseEntity.status(409)
+          .body(ApiError.of("PREVIOUS_CHANGE_PENDING", "이전 변경의 종료 확인을 기다리고 있습니다.", true));
+    } catch (CandidateApproval.ValidationIncomplete invalid) {
+      return ResponseEntity.unprocessableContent()
+          .body(ApiError.of("VALIDATION_INCOMPLETE", "포함된 모든 출처의 현재 검증 결과가 필요합니다.", false));
     }
   }
 
