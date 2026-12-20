@@ -1,6 +1,10 @@
 package com.weavo.ingestion.job;
 
+import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,6 +25,9 @@ import software.amazon.awssdk.services.sqs.SqsClient;
 public class CommandListener {
   private static final Logger LOG = LoggerFactory.getLogger(CommandListener.class);
 
+  private static final int VISIBILITY_SECONDS = 60;
+
+  private final ScheduledExecutorService heartbeats = Executors.newSingleThreadScheduledExecutor();
   private final SqsClient sqs;
   private final String queue;
   private final CommandHandler handler;
@@ -46,14 +53,21 @@ public class CommandListener {
   @Scheduled(fixedDelayString = "${weavo.jobs.poll-ms:1000}")
   void poll() {
     try {
-      receive();
-      for (int count = 0; count < 32 && outbox.publishNext(); count++) {}
+      boolean received = true;
+      for (int count = 0; count < 10 && received; count++) {
+        received = receive();
+        publish();
+      }
     } catch (RuntimeException failure) {
       LOG.warn("Ingestion poll failed cause={}", failure.getClass().getSimpleName());
     }
   }
 
-  private void receive() {
+  private void publish() {
+    for (int count = 0; count < 32 && outbox.publishNext(); count++) {}
+  }
+
+  private boolean receive() {
     var url =
         sqs.getQueueUrl(r ->
                 r.queueName(queue)
@@ -62,11 +76,14 @@ public class CommandListener {
     var messages =
         sqs.receiveMessage(r ->
                 r.queueUrl(url)
-                    .maxNumberOfMessages(10)
-                    .visibilityTimeout(60)
+                    .maxNumberOfMessages(1)
+                    .visibilityTimeout(VISIBILITY_SECONDS)
                     .overrideConfiguration(o -> o.apiCallTimeout(Duration.ofSeconds(5))))
             .messages();
     for (var message : messages) {
+      var heartbeat =
+          heartbeats.scheduleAtFixedRate(
+              () -> extend(url, message.receiptHandle()), 20, 20, TimeUnit.SECONDS);
       try {
         handler.handle(message.body());
         sqs.deleteMessage(r -> r.queueUrl(url).receiptHandle(message.receiptHandle()));
@@ -75,7 +92,28 @@ public class CommandListener {
             "Command not acknowledged messageId={} cause={}",
             message.messageId(),
             failure.getClass().getSimpleName());
+      } finally {
+        heartbeat.cancel(false);
       }
     }
+    return !messages.isEmpty();
+  }
+
+  // 적재가 길어지는 동안 같은 메시지를 다른 소비자가 다시 받지 않게 한다.
+  private void extend(String url, String receipt) {
+    try {
+      sqs.changeMessageVisibility(r ->
+          r.queueUrl(url)
+              .receiptHandle(receipt)
+              .visibilityTimeout(VISIBILITY_SECONDS)
+              .overrideConfiguration(o -> o.apiCallTimeout(Duration.ofSeconds(5))));
+    } catch (RuntimeException failure) {
+      LOG.warn("Visibility not extended cause={}", failure.getClass().getSimpleName());
+    }
+  }
+
+  @PreDestroy
+  void stopHeartbeats() {
+    heartbeats.shutdownNow();
   }
 }

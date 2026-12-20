@@ -1,5 +1,6 @@
 package com.weavo.ingestion.job;
 
+import com.weavo.ingestion.collection.application.IngestionService;
 import com.weavo.ingestion.dataset.DatasetService;
 import com.weavo.ingestion.schema.SchemaService;
 import org.springframework.stereotype.Service;
@@ -9,8 +10,11 @@ import org.springframework.stereotype.Service;
 public class CommandHandler {
   private final DatasetService datasets;
   private final SchemaService schemas;
+  private final IngestionService ingestion;
 
-  public CommandHandler(DatasetService datasets, SchemaService schemas) {
+  public CommandHandler(
+      DatasetService datasets, SchemaService schemas, IngestionService ingestion) {
+    this.ingestion = ingestion;
     this.schemas = schemas;
     this.datasets = datasets;
   }
@@ -20,6 +24,7 @@ public class CommandHandler {
     switch (command.type()) {
       case "dataset.apply" -> datasets.apply(command);
       case "schema.prepare" -> schemas.prepare(command);
+      case "ingestion.execute" -> ingestion.ingest(command);
       default -> throw new UnsupportedOperationException("Not implemented: " + command.type());
     }
   }
