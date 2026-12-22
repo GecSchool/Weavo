@@ -326,12 +326,18 @@
                               "null"
                             ],
                             "description": "해당 레코드에 직접 접근 가능한 확인된 절대 URL 또는 null"
+                          },
+                          "collected_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "레코드를 수집한 UTC 시각"
                           }
                         },
                         "additionalProperties": true,
                         "required": [
                           "record_id",
-                          "source_id"
+                          "source_id",
+                          "collected_at"
                         ]
                       }
                     },
@@ -527,7 +533,7 @@
             }
           },
           "410": {
-            "description": "종료된 이전 스키마 버전. 최신 버전·경로를 반환하며 구체적 오류 details 키는 정해지지 않았다.",
+            "description": "종료된 이전 스키마 버전. error.details의 latest_version은 현재 공개 버전, latest_path는 버전만 바꾼 요청 경로다. 쿼리는 넣지 않는다.",
             "content": {
               "application/json": {
                 "schema": {

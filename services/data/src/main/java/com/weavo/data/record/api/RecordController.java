@@ -1,16 +1,22 @@
 package com.weavo.data.record.api;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.weavo.data.record.application.RecordService;
 import com.weavo.data.record.infrastructure.SourceMappingClient.SourcesUnavailable;
 import com.weavo.http.ApiError;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.TransactionException;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +28,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/projects/{p}/v{v}/records")
 public class RecordController {
   private static final Logger LOG = LoggerFactory.getLogger(RecordController.class);
+  private static final Pattern FILTER =
+      Pattern.compile("filter\\[([^\\[\\]]+)\\]\\[([^\\[\\]]+)\\]");
 
   private final RecordService records;
 
@@ -29,27 +37,75 @@ public class RecordController {
     this.records = records;
   }
 
+  @GetMapping
+  ListResponse list(
+      @PathVariable("p") UUID projectId,
+      @PathVariable("v") int schemaVersion,
+      @RequestParam(name = "limit", defaultValue = "100") int limit,
+      @RequestParam(name = "sort_by", defaultValue = "record_id") String sortBy,
+      @RequestParam(name = "sort_order", defaultValue = "asc") String sortOrder,
+      @RequestParam(name = "fields", required = false) String fields,
+      @RequestParam(name = "cursor", required = false) String cursor,
+      @RequestParam MultiValueMap<String, String> parameters) {
+    var query =
+        new RecordService.ListQuery(
+            conditions(parameters), sortBy, sortOrder, names(fields), limit, cursor);
+    var page = records.list(projectId, schemaVersion, query);
+    return new ListResponse(
+        page.data(),
+        new Meta(
+            page.schemaVersion(),
+            page.datasetRevision(),
+            page.data().size(),
+            null,
+            page.hasMore()));
+  }
+
   @GetMapping("/{r}")
-  ResponseEntity<?> find(
+  RecordResponse find(
       @PathVariable("p") UUID projectId,
       @PathVariable("v") int schemaVersion,
       @PathVariable("r") long recordId,
       @RequestParam(name = "fields", required = false) String fields) {
-    try {
-      // 끝의 빈 이름도 없는 필드로 거절하도록 버리지 않고 나눈다.
-      var names = fields == null ? null : List.of(fields.split(",", -1));
-      return ResponseEntity.ok(
-          new RecordResponse(records.find(projectId, schemaVersion, recordId, names)));
-    } catch (RecordService.VersionGone gone) {
-      int latest = gone.latestVersion();
-      return versionGone(
-          latest, "/api/projects/" + projectId + "/v" + latest + "/records/" + recordId);
-    }
+    return new RecordResponse(records.find(projectId, schemaVersion, recordId, names(fields)));
+  }
+
+  /** 형식이 틀린 filter 매개변수는 무시하지 않고 이름 없는 조건으로 넘겨 거절되게 한다. */
+  private static List<RecordService.Condition> conditions(
+      MultiValueMap<String, String> parameters) {
+    var conditions = new ArrayList<RecordService.Condition>();
+    parameters.forEach((name, values) -> {
+      if (!name.startsWith("filter")) return;
+      var match = FILTER.matcher(name);
+      boolean valid = match.matches();
+      for (var value : values)
+        conditions.add(
+            new RecordService.Condition(
+                valid ? match.group(1) : "", valid ? match.group(2) : "", value));
+    });
+    return conditions;
+  }
+
+  /** 끝의 빈 이름도 없는 필드로 거절하도록 버리지 않고 나눈다. */
+  private static List<String> names(String fields) {
+    return fields == null ? null : List.of(fields.split(",", -1));
   }
 
   record RecordResponse(Map<String, Object> data) {}
 
-  private static ResponseEntity<ApiError> versionGone(int latest, String path) {
+  record ListResponse(List<Map<String, Object>> data, Meta meta) {}
+
+  record Meta(
+      @JsonProperty("schema_version") int schemaVersion,
+      @JsonProperty("dataset_revision") long datasetRevision,
+      @JsonProperty("returned_count") int returnedCount,
+      @JsonProperty("next_cursor") String nextCursor,
+      @JsonProperty("has_more") boolean hasMore) {}
+
+  @ExceptionHandler(RecordService.VersionGone.class)
+  ResponseEntity<ApiError> versionGone(RecordService.VersionGone gone, HttpServletRequest request) {
+    int latest = gone.latestVersion();
+    var path = request.getRequestURI().replaceFirst("/v[0-9]+/records", "/v" + latest + "/records");
     return ResponseEntity.status(HttpStatus.GONE)
         .body(
             new ApiError(
@@ -72,13 +128,17 @@ public class RecordController {
         .body(ApiError.of("RECORD_NOT_FOUND", "레코드를 찾을 수 없습니다.", false));
   }
 
-  @ExceptionHandler(RecordService.UnknownField.class)
-  ResponseEntity<ApiError> unknownField() {
+  @ExceptionHandler(RecordService.InvalidQuery.class)
+  ResponseEntity<ApiError> invalidQuery(RecordService.InvalidQuery invalid) {
     return ResponseEntity.badRequest()
-        .body(ApiError.of("INVALID_REQUEST", "fields의 필드 이름을 확인해 주세요.", false));
+        .body(ApiError.of("INVALID_REQUEST", invalid.getMessage(), false));
   }
 
-  @ExceptionHandler({DataAccessException.class, RecordService.SchemaUnavailable.class})
+  @ExceptionHandler({
+    DataAccessException.class,
+    TransactionException.class,
+    RecordService.SchemaUnavailable.class
+  })
   ResponseEntity<ApiError> dataUnavailable(RuntimeException failure) {
     LOG.warn("Record lookup unavailable cause={}", failure.getClass().getSimpleName());
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)

@@ -29,6 +29,9 @@ public final class PeerServices implements AutoCloseable {
   private final AtomicInteger jwksReads = new AtomicInteger();
   private final AtomicInteger otherAuthCalls = new AtomicInteger();
   private final Map<UUID, UUID> sources = new ConcurrentHashMap<>();
+  private volatile Runnable onResolve = () -> {};
+  private volatile String watched;
+  private volatile boolean watchedValueReceived;
   private final RSAKey key;
   private final HttpServer server;
 
@@ -40,6 +43,9 @@ public final class PeerServices implements AutoCloseable {
         exchange -> {
           try (exchange) {
             var path = exchange.getRequestURI().getPath();
+            var requestBody =
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            inspect(exchange, requestBody);
             String body;
             if (path.equals("/auth/v1/jwks")) {
               jwksReads.incrementAndGet();
@@ -47,7 +53,7 @@ public final class PeerServices implements AutoCloseable {
             } else if (path.matches("/internal/v1/projects/[^/]+/access")) {
               body = "{\"project_id\":\"" + path.split("/")[4] + "\",\"allowed\":true}";
             } else if (path.equals("/internal/v1/project-sources:resolve")) {
-              body = resolve(exchange);
+              body = resolve(exchange, requestBody);
               if (body == null) {
                 exchange.sendResponseHeaders(503, -1);
                 return;
@@ -93,11 +99,12 @@ public final class PeerServices implements AutoCloseable {
     sources.put(projectSource, source);
   }
 
-  private String resolve(HttpExchange exchange) throws IOException {
+  private String resolve(HttpExchange exchange, String requestBody) {
     if (!"POST".equals(exchange.getRequestMethod())
         || !"Bearer test-service".equals(exchange.getRequestHeaders().getFirst("Authorization")))
       return null;
-    var request = JsonMapper.shared().readTree(exchange.getRequestBody().readAllBytes());
+    var request = JsonMapper.shared().readTree(requestBody);
+    onResolve.run();
     var found = new ArrayList<Map<String, UUID>>();
     for (var id : request.get("project_source_ids")) {
       var projectSource = UUID.fromString(id.stringValue());
@@ -106,6 +113,28 @@ public final class PeerServices implements AutoCloseable {
       found.add(Map.of("project_source_id", projectSource, "source_id", source));
     }
     return JsonMapper.shared().writeValueAsString(Map.of("sources", found));
+  }
+
+  /** 출처 조회에 답하기 직전에 실행한다. */
+  public void onResolve(Runnable action) {
+    onResolve = action;
+  }
+
+  /** 이후 요청의 주소·헤더·본문에 이 값이 들어 있는지 확인한다. */
+  public void watch(String value) {
+    watchedValueReceived = false;
+    watched = value;
+  }
+
+  public boolean watchedValueReceived() {
+    return watchedValueReceived;
+  }
+
+  private void inspect(HttpExchange exchange, String requestBody) {
+    if (watched != null
+        && (exchange.getRequestURI().toString().contains(watched)
+            || exchange.getRequestHeaders().values().toString().contains(watched)
+            || requestBody.contains(watched))) watchedValueReceived = true;
   }
 
   public int jwksReads() {

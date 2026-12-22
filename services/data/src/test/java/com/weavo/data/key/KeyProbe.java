@@ -5,8 +5,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.weavo.data.PeerServices;
+import com.weavo.data.record.RecordFixture;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -18,11 +20,13 @@ public final class KeyProbe {
   private final MockMvc mvc;
   private final ObjectMapper json;
   private final PeerServices peers;
+  private final RecordFixture fixture;
 
-  public KeyProbe(MockMvc mvc, ObjectMapper json, PeerServices peers) {
+  public KeyProbe(MockMvc mvc, ObjectMapper json, JdbcClient db, PeerServices peers) {
     this.mvc = mvc;
     this.json = json;
     this.peers = peers;
+    fixture = new RecordFixture(db);
   }
 
   public Object issue(JsonNode input) throws Exception {
@@ -37,7 +41,7 @@ public final class KeyProbe {
   }
 
   public Object revoke(JsonNode input) throws Exception {
-    var project = UUID.randomUUID();
+    var project = fixture.publish();
     var issued = issueKey(project);
     var secret = issued.get("secret").stringValue();
     require(read(project, secret), 200);
@@ -50,7 +54,7 @@ public final class KeyProbe {
   }
 
   public Object quota(JsonNode input) throws Exception {
-    var project = UUID.randomUUID();
+    var project = fixture.publish();
     var secret = issueKey(project).get("secret").stringValue();
     int accepted = 0;
     int last = 0;
