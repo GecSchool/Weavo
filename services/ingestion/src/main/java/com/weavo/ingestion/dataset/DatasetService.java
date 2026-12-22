@@ -11,6 +11,7 @@ import com.weavo.ingestion.job.Command;
 import com.weavo.ingestion.job.ReceiptService;
 import com.weavo.ingestion.job.ReceiptService.Outcome;
 import com.weavo.ingestion.job.ReceiptService.Project;
+import com.weavo.ingestion.job.Rejected;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
@@ -28,22 +29,6 @@ import tools.jackson.databind.node.ObjectNode;
 public class DatasetService {
   private static final Set<String> TYPES = Set.of("INITIAL", "SOURCE_CHANGE", "SCHEMA_REVISION");
   private static final String PAYLOAD = "$.payload";
-
-  /** 재전달해도 달라지지 않는 업무 거절. 실패 결과로 확정한다. */
-  private static final class Rejected extends RuntimeException {
-    private final String code;
-    private final Map<String, String> details;
-
-    Rejected(String code, String message, Map<String, String> details) {
-      super(message);
-      this.code = code;
-      this.details = details;
-    }
-
-    Rejected(String code, String message) {
-      this(code, message, Map.of());
-    }
-  }
 
   private record Guard(String status, String deletions) {}
 
@@ -289,21 +274,7 @@ public class DatasetService {
             .put("project_id", command.projectId().toString())
             .put("change_job_id", change.toString())
             .put("operation", operation);
-    boolean succeeded = true;
-    try {
-      work.accept(result);
-      result.put("status", "SUCCEEDED").putNull("error");
-    } catch (Rejected rejected) {
-      succeeded = false;
-      var error =
-          result
-              .put("status", "FAILED")
-              .putObject("error")
-              .put("code", rejected.code)
-              .put("message", rejected.getMessage());
-      var details = error.putObject("details");
-      rejected.details.forEach(details::put);
-    }
+    boolean succeeded = Rejected.capture(result, () -> work.accept(result));
     return new Outcome(operation, change, version, succeeded, "dataset.applied", result);
   }
 
