@@ -57,8 +57,8 @@ public class RecordController {
             page.schemaVersion(),
             page.datasetRevision(),
             page.data().size(),
-            null,
-            page.hasMore()));
+            page.nextCursor(),
+            page.nextCursor() != null));
   }
 
   @GetMapping("/{r}")
@@ -126,6 +126,21 @@ public class RecordController {
   ResponseEntity<ApiError> recordNotFound() {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(ApiError.of("RECORD_NOT_FOUND", "레코드를 찾을 수 없습니다.", false));
+  }
+
+  @ExceptionHandler(RecordService.ConditionsChanged.class)
+  ResponseEntity<ApiError> conditionsChanged() {
+    return restart("CURSOR_CONDITIONS_CHANGED", "조회 조건이 바뀌었습니다. 첫 페이지부터 다시 조회해 주세요.");
+  }
+
+  @ExceptionHandler(RecordService.DatasetChanged.class)
+  ResponseEntity<ApiError> datasetChanged() {
+    return restart("DATASET_CHANGED", "데이터가 바뀌었습니다. 첫 페이지부터 다시 조회해 주세요.");
+  }
+
+  /** 같은 커서로는 다시 시도해도 성공하지 않는다. */
+  private static ResponseEntity<ApiError> restart(String code, String message) {
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of(code, message, false));
   }
 
   @ExceptionHandler(RecordService.InvalidQuery.class)

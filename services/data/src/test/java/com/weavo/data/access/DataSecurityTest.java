@@ -58,7 +58,7 @@ class DataSecurityTest {
   @BeforeEach
   void echoPrincipal() {
     when(recordService.list(any(), anyInt(), any()))
-        .thenAnswer(call -> new RecordService.Page(List.of(caller()), 1, 0, false));
+        .thenAnswer(call -> new RecordService.Page(List.of(caller()), 1, 0, null));
     when(recordService.find(any(), anyInt(), anyLong(), any())).thenAnswer(call -> caller());
   }
 

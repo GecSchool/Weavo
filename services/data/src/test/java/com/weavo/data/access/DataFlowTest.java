@@ -60,6 +60,7 @@ class DataFlowTest {
     probes.put("data-issue-key", keys::issue);
     probes.put("data-jwks", keys::cachedJwks);
     probes.put("data-detail", records::detail);
+    probes.put("data-cursor", records::cursor);
     probes.putAll(
         Map.of(
             "filter",

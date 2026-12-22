@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.weavo.data.record.application.CursorCodec;
 import com.weavo.data.record.application.RecordService;
 import com.weavo.data.record.infrastructure.RecordQuery;
 import com.weavo.data.record.infrastructure.SourceMappingClient;
@@ -26,7 +27,9 @@ class RecordControllerTest {
     var sources = mock(SourceMappingClient.class);
     var transactions = mock(PlatformTransactionManager.class);
     when(query.find(any(), anyLong())).thenThrow(new DataAccessResourceFailureException("offline"));
-    var controller = new RecordController(new RecordService(query, sources, transactions));
+    var controller =
+        new RecordController(
+            new RecordService(query, sources, new CursorCodec("a".repeat(32)), transactions));
 
     when(transactions.getTransaction(any()))
         .thenThrow(new CannotCreateTransactionException("offline"));

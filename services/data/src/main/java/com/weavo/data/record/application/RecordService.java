@@ -5,8 +5,12 @@ import com.weavo.data.record.domain.RecordFilter;
 import com.weavo.data.record.domain.RecordSort;
 import com.weavo.data.record.infrastructure.RecordQuery;
 import com.weavo.data.record.infrastructure.SourceMappingClient;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.util.RawValue;
 
 @Service
@@ -43,6 +48,12 @@ public class RecordService {
     }
   }
 
+  /** 커서를 발급한 뒤 필터나 정렬 조건이 달라졌다. */
+  public static final class ConditionsChanged extends RuntimeException {}
+
+  /** 커서를 발급한 뒤 공개 데이터가 달라졌다. */
+  public static final class DatasetChanged extends RuntimeException {}
+
   public static final class RecordNotFound extends RuntimeException {}
 
   /** 공개 버전에 필드 정의가 없으면 빈 레코드로 바꾸지 않는다. */
@@ -60,20 +71,26 @@ public class RecordService {
       String cursor) {}
 
   public record Page(
-      List<Map<String, Object>> data, int schemaVersion, long datasetRevision, boolean hasMore) {}
+      List<Map<String, Object>> data, int schemaVersion, long datasetRevision, String nextCursor) {}
 
-  private record Selection(long datasetRevision, List<RecordQuery.Row> rows) {}
+  private record Selection(String conditions, long datasetRevision, List<RecordQuery.Row> rows) {}
 
   private static final int MAX_LIMIT = 500;
+  private static final JsonMapper JSON = JsonMapper.shared();
 
   private final RecordQuery records;
   private final SourceMappingClient sources;
+  private final CursorCodec cursors;
   private final TransactionTemplate snapshot;
 
   public RecordService(
-      RecordQuery records, SourceMappingClient sources, PlatformTransactionManager transactions) {
+      RecordQuery records,
+      SourceMappingClient sources,
+      CursorCodec cursors,
+      PlatformTransactionManager transactions) {
     this.records = records;
     this.sources = sources;
+    this.cursors = cursors;
     snapshot = new TransactionTemplate(transactions);
     snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     snapshot.setReadOnly(true);
@@ -93,7 +110,15 @@ public class RecordService {
         rows.stream()
             .map(row -> data(row.record(), sourceIds, row.values().keySet(), row.values()))
             .toList();
-    return new Page(data, schemaVersion, selection.datasetRevision(), hasMore);
+    var nextCursor =
+        hasMore
+            ? cursors.encode(
+                new CursorCodec.Cursor(
+                    selection.conditions(),
+                    selection.datasetRevision(),
+                    rows.getLast().record().id()))
+            : null;
+    return new Page(data, schemaVersion, selection.datasetRevision(), nextCursor);
   }
 
   /** fields가 null이면 모든 사용자 필드를 반환한다. 시스템 필드는 항상 포함한다. */
@@ -114,7 +139,6 @@ public class RecordService {
     if (published.fields().isEmpty()) throw new SchemaUnavailable();
     if (query.limit() < 1 || query.limit() > MAX_LIMIT)
       throw new InvalidQuery("limit은 1~500이어야 합니다.");
-    if (query.cursor() != null) throw new InvalidQuery("cursor를 확인해 주세요.");
 
     var fields = new LinkedHashMap<String, RecordField>();
     for (var field : published.fields()) fields.put(field.name(), field);
@@ -131,10 +155,45 @@ public class RecordService {
       throw new InvalidQuery("정렬 조건을 확인해 주세요.");
     var sort = new RecordSort(sortField, query.sortOrder().equals("asc"));
 
+    var conditions = conditionsHash(projectId, schemaVersion, query);
+    Long after = null;
+    if (query.cursor() != null) {
+      var cursor = decode(query.cursor());
+      if (!cursor.conditions().equals(conditions)) throw new ConditionsChanged();
+      after = cursor.lastRecordId();
+      if (cursor.datasetRevision() != published.datasetRevision()
+          || !records.isPublic(projectId, schemaVersion, after)) throw new DatasetChanged();
+    }
+
     // 한 건을 더 읽어 다음 데이터가 있는지 확인한다.
     return new Selection(
+        conditions,
         published.datasetRevision(),
-        records.list(projectId, schemaVersion, selected, filters, sort, query.limit() + 1));
+        records.list(projectId, schemaVersion, selected, filters, sort, after, query.limit() + 1));
+  }
+
+  private CursorCodec.Cursor decode(String cursor) {
+    try {
+      return cursors.decode(cursor);
+    } catch (IllegalArgumentException invalid) {
+      throw new InvalidQuery("cursor를 확인해 주세요.");
+    }
+  }
+
+  /** 필터는 모두 AND라 보낸 순서가 달라도 같은 조건이다. limit과 fields는 페이지마다 바꿀 수 있다. */
+  private static String conditionsHash(UUID projectId, int schemaVersion, ListQuery query) {
+    var filters =
+        query.conditions().stream()
+            .map(c -> List.of(c.field(), c.operator(), c.value()))
+            .sorted(Comparator.comparing(JSON::writeValueAsString))
+            .toList();
+    var conditions = List.of(projectId, schemaVersion, query.sortBy(), query.sortOrder(), filters);
+    try {
+      var hash = MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(conditions));
+      return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
+    } catch (NoSuchAlgorithmException unsupported) {
+      throw new IllegalStateException(unsupported);
+    }
   }
 
   private static RecordFilter filter(Condition condition, Map<String, RecordField> fields) {

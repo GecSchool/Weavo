@@ -84,6 +84,18 @@ public final class RecordProbe {
         peers.watchedValueReceived());
   }
 
+  public Object cursor(JsonNode input) throws Exception {
+    var project = fixture.publish();
+    addRecord(project);
+    addRecord(project);
+    var first = json.readTree(asUser(project, "?limit=1").getContentAsByteArray());
+    var next = "?limit=1&cursor=" + first.at("/meta/next_cursor").stringValue();
+    // 데이터가 그대로면 이어져야 변경 후의 거절이 의미를 갖는다.
+    if (asUser(project, next).getStatus() != 200) throw new AssertionError("다음 페이지를 읽지 못했습니다.");
+    if (input.path("oldDatasetRevision").booleanValue()) fixture.bumpRevision(project);
+    return Map.of("restartRequired", asUser(project, next).getStatus() == 409);
+  }
+
   private int charges(UUID key) {
     var count = redis.opsForValue().get("weavo:data:limit:" + key);
     return count == null ? 0 : Integer.parseInt(count);
