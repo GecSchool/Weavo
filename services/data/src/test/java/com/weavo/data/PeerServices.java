@@ -9,20 +9,26 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.test.context.DynamicPropertyRegistry;
+import tools.jackson.databind.json.JsonMapper;
 
-/** Auth 공개키와 Control 권한 확인의 로컬 대역. 모든 프로젝트 접근을 허용하고 Auth 호출을 센다. */
+/** Auth 공개키와 Control 권한·출처 확인의 로컬 대역. 모든 프로젝트 접근을 허용하고 Auth 호출을 센다. */
 public final class PeerServices implements AutoCloseable {
   private final AtomicInteger jwksReads = new AtomicInteger();
   private final AtomicInteger otherAuthCalls = new AtomicInteger();
+  private final Map<UUID, UUID> sources = new ConcurrentHashMap<>();
   private final RSAKey key;
   private final HttpServer server;
 
@@ -40,6 +46,12 @@ public final class PeerServices implements AutoCloseable {
               body = new JWKSet(key.toPublicJWK()).toString();
             } else if (path.matches("/internal/v1/projects/[^/]+/access")) {
               body = "{\"project_id\":\"" + path.split("/")[4] + "\",\"allowed\":true}";
+            } else if (path.equals("/internal/v1/project-sources:resolve")) {
+              body = resolve(exchange);
+              if (body == null) {
+                exchange.sendResponseHeaders(503, -1);
+                return;
+              }
             } else {
               otherAuthCalls.incrementAndGet();
               exchange.sendResponseHeaders(404, -1);
@@ -74,6 +86,26 @@ public final class PeerServices implements AutoCloseable {
             new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), claims);
     jwt.sign(new RSASSASigner(key));
     return "Bearer " + jwt.serialize();
+  }
+
+  /** 등록하지 않은 출처를 조회하면 503으로 응답한다. */
+  public void mapSource(UUID projectSource, UUID source) {
+    sources.put(projectSource, source);
+  }
+
+  private String resolve(HttpExchange exchange) throws IOException {
+    if (!"POST".equals(exchange.getRequestMethod())
+        || !"Bearer test-service".equals(exchange.getRequestHeaders().getFirst("Authorization")))
+      return null;
+    var request = JsonMapper.shared().readTree(exchange.getRequestBody().readAllBytes());
+    var found = new ArrayList<Map<String, UUID>>();
+    for (var id : request.get("project_source_ids")) {
+      var projectSource = UUID.fromString(id.stringValue());
+      var source = sources.get(projectSource);
+      if (source == null) return null;
+      found.add(Map.of("project_source_id", projectSource, "source_id", source));
+    }
+    return JsonMapper.shared().writeValueAsString(Map.of("sources", found));
   }
 
   public int jwksReads() {

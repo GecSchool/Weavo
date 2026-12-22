@@ -2,6 +2,7 @@ package com.weavo.data.access;
 
 import com.weavo.data.PeerServices;
 import com.weavo.data.key.KeyProbe;
+import com.weavo.data.record.RecordProbe;
 import com.weavo.data.record.domain.FieldFilter;
 import com.weavo.testing.FlowSuite;
 import com.weavo.testing.HttpStub;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -29,6 +31,7 @@ class DataFlowTest {
 
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper json;
+  @Autowired JdbcClient db;
 
   @DynamicPropertySource
   static void peers(DynamicPropertyRegistry registry) {
@@ -51,6 +54,7 @@ class DataFlowTest {
     }
     probes.put("data-issue-key", keys::issue);
     probes.put("data-jwks", keys::cachedJwks);
+    probes.put("data-detail", new RecordProbe(mvc, db, PEERS)::detail);
     probes.putAll(
         Map.of(
             "filter",

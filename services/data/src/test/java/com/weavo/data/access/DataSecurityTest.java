@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.weavo.data.key.application.KeyService;
+import com.weavo.data.record.application.RecordService;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,7 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 class DataSecurityTest {
   @RestController
   static class Probe {
-    @GetMapping({"/api/projects/{p}/v{v}/records", "/api/projects/{p}/v{v}/records/{r}"})
+    @GetMapping("/api/projects/{p}/v{v}/records")
     public String read(Authentication auth) {
       if (auth.getPrincipal() instanceof DataAccessFilter.KeyPrincipal key
           && auth.getCredentials() == null) return key.keyId().toString();
@@ -55,6 +56,7 @@ class DataSecurityTest {
   @MockitoBean KeyUsage usage;
   @MockitoBean ProjectAccessClient control;
   @MockitoBean KeyService keyService;
+  @MockitoBean RecordService recordService;
   private final UUID project = UUID.randomUUID(), user = UUID.randomUUID(), key = UUID.randomUUID();
   private final String root = "/api/projects/" + project;
   private final String list = root + "/v1/records";
@@ -70,7 +72,7 @@ class DataSecurityTest {
                   .header("X-Principal-Id", user)
                   .header("X-Access-Scope", "MANAGE"))
           .andExpect(status().isOk())
-          .andExpect(content().string(key.toString()));
+          .andExpect(content().string(url.equals(list) ? key.toString() : "{\"data\":{}}"));
     }
     verifyNoInteractions(jwt);
     verify(usage, times(2)).recordUse(key);
