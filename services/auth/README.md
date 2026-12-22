@@ -12,9 +12,21 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실�
 
 기본 포트는 8081이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 공개키 제공과 Control 전용 계정 상태 확인을 구현했습니다.
 
-## 첫 작업과 검증
+## 회원가입 이메일 인증
 
-[계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [인증번호 단위 테스트](src/test/java/com/weavo/auth/example/EmailVerificationCodeTest.java)를 먼저 확인합니다. 이메일 인증은 `verification`에서 시작합니다. 인증번호와 일회용 증명을 Redis에 저장하는 처리는 후속 구현입니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. [AccountStatusService](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)는 계정 행 잠금 아래 상태를 Redis에 최대 60초 기록합니다. 탈퇴 API 구현 시 같은 트랜잭션 안에서 `beginWithdrawal`을 호출해 허용 상태를 먼저 차단하고 refresh 세션을 폐기합니다. 정리 접수·재시도와 확정 실패 시 상태 복구는 별도 구현합니다. SQL로 상태만 직접 바꾸면 캐시가 남습니다. 공개키와 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
+로컬에서는 SMTP 수신기를 `127.0.0.1:1025`에 별도로 실행합니다. 기본 Compose에는 메일 수신기가 없습니다. 수신기가 없어도 Auth는 기동하지만 발송 요청은 503이 됩니다. 다른 SMTP 서버는 `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `WEAVO_MAIL_FROM`과 Spring Mail의 인증·TLS 설정을 사용합니다.
+
+1. `POST /auth/v1/email-verifications`에 `email`을 보냅니다. SMTP 서버 접수 시 본문 없이 202를 반환합니다. 같은 주소에 대한 재발송 간격은 `WEAVO_VERIFICATION_RESEND_INTERVAL`로 설정합니다. 기본값은 30초이며 제한 중에는 429를 반환합니다.
+2. `POST /auth/v1/email-verifications/confirm`에 같은 `email`과 6자리 문자열 `code`를 보냅니다. 5분 안에 최대 5회 확인할 수 있습니다. 성공하면 10분간 유효한 가입 전용 `verification_token`을 한 번 발급합니다. 재발송하면 이전 번호와 증명이 모두 무효화됩니다.
+3. 가입 처리에서 입력 검증 후 `VerificationService.consumeSignupProof`로 증명을 한 번만 소비합니다. 가입 API는 후속 작업입니다.
+
+번호와 증명은 Redis에 해시로 저장합니다. 로컬은 기동마다 임의의 키를 쓰므로 재시작하면 다시 인증해야 합니다. 여러 인스턴스에서 실행할 때는 동일한 비밀값을 `WEAVO_VERIFICATION_SECRET`으로 주입합니다. 키와 인증번호, 증명 원문을 로그에 남기지 않습니다.
+
+테스트는 로컬 PostgreSQL과 Redis를 사용하며 메일 발송만 대역으로 처리합니다. `./gradlew acceptanceTest -Pscenario=auth-issue-code`와 `./gradlew acceptanceTest -Pscenario=auth-confirm`으로 개별 시나리오를 검증할 수 있습니다.
+
+## 다음 작업과 검증
+
+[계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [이메일 인증 테스트](src/test/java/com/weavo/auth/verification/SignupVerificationTest.java)를 확인합니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. [AccountStatusService](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)는 계정 행 잠금 아래 상태를 Redis에 최대 60초 기록합니다. 탈퇴 API 구현 시 같은 트랜잭션 안에서 `beginWithdrawal`을 호출해 허용 상태를 먼저 차단하고 refresh 세션을 폐기합니다. 정리 접수·재시도와 확정 실패 시 상태 복구는 별도 구현합니다. SQL로 상태만 직접 바꾸면 캐시가 남습니다. 공개키와 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
 
 ## 코드 구조
 
