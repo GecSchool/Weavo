@@ -1,5 +1,7 @@
 package com.weavo.ingestion.collection.domain;
 
+import com.weavo.ingestion.dataset.ChangeProbe;
+import com.weavo.ingestion.job.CommandHandler;
 import com.weavo.ingestion.query.QueryProbe;
 import com.weavo.testing.FlowSuite;
 import java.util.List;
@@ -21,13 +23,19 @@ class IngestionFlowTest {
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper json;
   @Autowired TransactionTemplate transactions;
+  @Autowired CommandHandler handler;
 
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
     var queries = new QueryProbe(db, mvc, json, transactions);
+    var changes = new ChangeProbe(db, handler);
     return FlowSuite.tests(
         "ingestion",
         Map.of(
+            "ingestion-change-open",
+            changes::open,
+            "ingestion-change-end",
+            changes::end,
             "latest",
             queries::latest,
             "resolve",
