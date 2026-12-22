@@ -2,6 +2,7 @@ package com.weavo.ingestion.job;
 
 import com.weavo.ingestion.collection.application.IngestionService;
 import com.weavo.ingestion.dataset.DatasetService;
+import com.weavo.ingestion.dataset.ProjectDeletionService;
 import com.weavo.ingestion.schema.SchemaService;
 import org.springframework.stereotype.Service;
 
@@ -11,9 +12,14 @@ public class CommandHandler {
   private final DatasetService datasets;
   private final SchemaService schemas;
   private final IngestionService ingestion;
+  private final ProjectDeletionService deletions;
 
   public CommandHandler(
-      DatasetService datasets, SchemaService schemas, IngestionService ingestion) {
+      DatasetService datasets,
+      SchemaService schemas,
+      IngestionService ingestion,
+      ProjectDeletionService deletions) {
+    this.deletions = deletions;
     this.ingestion = ingestion;
     this.schemas = schemas;
     this.datasets = datasets;
@@ -25,6 +31,7 @@ public class CommandHandler {
       case "dataset.apply" -> datasets.apply(command);
       case "schema.prepare" -> schemas.prepare(command);
       case "ingestion.execute" -> ingestion.ingest(command);
+      case "project-data.delete" -> deletions.delete(command);
       default -> throw new UnsupportedOperationException("Not implemented: " + command.type());
     }
   }

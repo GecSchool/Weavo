@@ -2,7 +2,7 @@
 
 [전체 흐름](../../docs/backend-architecture.md) · [내부 조회](../../docs/contracts/openapi/internal.json) · [큐](../../docs/contracts/asyncapi/ingestion.json) · [Data DB SQL](src/main/resources/db/migration/V1__project_data.sql) · [메시지 8, 10, 16, 18~21절](../../docs/service-message-contracts.md)
 
-**현재** Flyway와 로컬 AWS 연결, [공지 샘플 실습](EXAMPLE.md)이 있다. 실습은 두 필드를 고정한 테스트 코드다. 내부 HTTP 조회 4개와 큐 수신·중복 처리·결과 발행, `dataset.apply`의 BEGIN_CHANGE·END_CHANGE, `schema.prepare`, `ingestion.execute`는 구현했다. 나머지 명령은 구현할 부분이며 그때까지 수신을 확정하지 않는다. 파서 코드는 이 프로세스에서 실행하지 않고 `WEAVO_PARSER_URL`·`WEAVO_PARSER_TOKEN`의 격리 파서에 보낸다. 둘 중 하나라도 없으면 파서가 필요한 적재만 TECHNICAL_FAILURE로 끝난다.
+**현재** Flyway와 로컬 AWS 연결, [공지 샘플 실습](EXAMPLE.md)이 있다. 실습은 두 필드를 고정한 테스트 코드다. 내부 HTTP 조회 4개와 큐 수신·중복 처리·결과 발행, `schema.prepare`, `ingestion.execute`, `dataset.apply`, `project-data.delete`를 구현했다. 다른 서비스와의 실제 연결은 아직 확인하지 않았다. 파서 코드는 이 프로세스에서 실행하지 않고 `WEAVO_PARSER_URL`·`WEAVO_PARSER_TOKEN`의 격리 파서에 보낸다. 둘 중 하나라도 없으면 파서가 필요한 적재만 TECHNICAL_FAILURE로 끝난다.
 
 ## 목표 클래스와 내부 HTTP
 
@@ -61,7 +61,7 @@ classDiagram
 
 변경 시작과 종료는 dataset.apply의 BEGIN_CHANGE·END_CHANGE다. 각각 독립 자식 job_id를 쓰고 같은 change_job_id를 공유한다. `project_data_state`와 `change_guard`를 직렬화한다. OPEN 동안 재시도할 수 있고 CLOSED는 다시 열지 않는다. 종료는 완료 또는 포기 결정 후 실제 적용분까지 반환한다. REPLACE 응답이 유실되면 원래 작업을 재전달해 결과부터 확인한다. 이미 적용된 교체를 임의로 되돌리지 않는다.
 
-**저장 주체**  SchemaService는 project_schema·schema_field, RecordWriter는 record의 field_id 기반 값, DatasetService는 공개 포인터와 연결별 가드를 관리한다. Data의 키 관리와 삭제가 경합해도 키가 다시 생기지 않게 한다. V1 수정 대신 후속 Flyway 버전을 사용한다.
+**저장 주체**  SchemaService는 project_schema·schema_field, RecordWriter는 record의 field_id 기반 값, DatasetService와 DatasetWriter는 공개 포인터와 연결별 가드, ProjectDeletionService는 프로젝트 정리를 관리한다. 삭제된 프로젝트의 api_key INSERT는 V2 트리거가 거절한다(SQLSTATE 23503). V1 수정 대신 후속 Flyway 버전을 사용한다.
 
 **검증 순서**  [모드 테스트](src/test/java/com/weavo/ingestion/collection/domain/WriteModeTest.java) → [고정 샘플](src/test/java/com/weavo/ingestion/example/NoticeSnapshotExampleTest.java) → 계정·출처가 다른 manifest 거절 → 실제 PostgreSQL 동시 재전달·실패 롤백 → 종료와 늦은 준비 쓰기 경합 → 결과 발행 재시도 후 같은 event_id를 확인한다.
 

@@ -1,5 +1,6 @@
 package com.weavo.ingestion.collection.domain;
 
+import com.weavo.ingestion.collection.DatasetProbe;
 import com.weavo.ingestion.collection.IngestFixture;
 import com.weavo.ingestion.collection.IngestProbe;
 import com.weavo.ingestion.collection.infrastructure.RecordWriter;
@@ -55,6 +56,7 @@ class IngestionFlowTest {
     probes.put("ingestion-schema-stale", schemas::stale);
     var services = new IngestFixture.Services(db, datasets, schemaService, receipts, writer);
     probes.putAll(new IngestProbe(services).probes());
+    probes.putAll(new DatasetProbe(services).probes());
     return FlowSuite.tests("ingestion", probes);
   }
 

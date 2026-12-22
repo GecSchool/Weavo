@@ -2,7 +2,9 @@ package com.weavo.ingestion.dataset;
 
 import static com.weavo.worker.infrastructure.messaging.MessageValidation.array;
 import static com.weavo.worker.infrastructure.messaging.MessageValidation.choice;
+import static com.weavo.worker.infrastructure.messaging.MessageValidation.invalid;
 import static com.weavo.worker.infrastructure.messaging.MessageValidation.member;
+import static com.weavo.worker.infrastructure.messaging.MessageValidation.nonnegative;
 import static com.weavo.worker.infrastructure.messaging.MessageValidation.positive;
 import static com.weavo.worker.infrastructure.messaging.MessageValidation.positiveInt;
 import static com.weavo.worker.infrastructure.messaging.MessageValidation.uuid;
@@ -11,12 +13,18 @@ import com.weavo.ingestion.job.Command;
 import com.weavo.ingestion.job.ReceiptService;
 import com.weavo.ingestion.job.ReceiptService.Outcome;
 import com.weavo.ingestion.job.ReceiptService.Project;
+import com.weavo.ingestion.job.ReceiptService.Source;
 import com.weavo.ingestion.job.Rejected;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -24,7 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 승인 변경의 시작과 종료를 기록한다. 이후의 모든 승인 쓰기는 여기서 연 가드를 확인한다. */
+/** dataset.apply를 처리한다. 승인 변경의 모든 쓰기는 BEGIN_CHANGE로 연 가드를 확인한다. */
 @Service
 public class DatasetService {
   private static final Set<String> TYPES = Set.of("INITIAL", "SOURCE_CHANGE", "SCHEMA_REVISION");
@@ -45,8 +53,10 @@ public class DatasetService {
 
   private final JdbcClient db;
   private final ReceiptService receipts;
+  private final DatasetWriter writer;
 
-  public DatasetService(JdbcClient db, ReceiptService receipts) {
+  public DatasetService(JdbcClient db, ReceiptService receipts, DatasetWriter writer) {
+    this.writer = writer;
     this.db = db;
     this.receipts = receipts;
   }
@@ -92,8 +102,149 @@ public class DatasetService {
                     null,
                     result -> close(project, change, disposition, result)));
       }
-      default -> throw new UnsupportedOperationException("Not implemented: " + operation);
+      case "UPDATE_SOURCES" -> {
+        var request = sources(payload);
+        if (!list(payload, "prepared_results").isEmpty()) invalid(PAYLOAD + ".prepared_results");
+        applySources(
+            command,
+            operation,
+            request,
+            (project, result) ->
+                result.put("deleted_record_count", writer.removeSources(project, request)));
+      }
+      case "REPLACE" -> {
+        var request = replacement(payload);
+        applySources(
+            command,
+            operation,
+            request.sources(),
+            (project, result) -> writer.replace(project, request));
+      }
+      case "SET_CONNECTOR_REVISION" -> setConnector(command, operation);
+      case "UPDATE_SCHEMA_METADATA" -> updateMetadata(command, operation);
+      default -> invalid(PAYLOAD + ".operation");
     }
+  }
+
+  private void applySources(
+      Command command,
+      String operation,
+      DatasetWriter.Sources request,
+      BiConsumer<Project, ObjectNode> work) {
+    receipts.process(
+        command,
+        false,
+        project -> {
+          var outcome =
+              outcome(
+                  project,
+                  command,
+                  operation,
+                  request.change(),
+                  request.target(),
+                  result -> work.accept(project, result));
+          describePublic(outcome.payload(), command.projectId());
+          return outcome;
+        });
+  }
+
+  private void setConnector(Command command, String operation) {
+    var payload = command.payload();
+    var scope =
+        choice(
+            member(payload, "guard_scope", PAYLOAD, false),
+            PAYLOAD + ".guard_scope",
+            Set.of("ACTIVE", "CHANGE"));
+    var change = member(payload, "change_job_id", PAYLOAD, true);
+    if ("ACTIVE".equals(scope) != change.isNull()) invalid(PAYLOAD + ".change_job_id");
+    var request =
+        new DatasetWriter.Connector(
+            change.isNull() ? null : id(payload, "change_job_id"),
+            id(payload, "project_source_id"),
+            number(payload, "schema_version"),
+            number(payload, "expected_connector_revision"),
+            number(payload, "connector_revision"));
+    receipts.process(
+        command,
+        false,
+        project -> {
+          var outcome =
+              outcome(
+                  project,
+                  command,
+                  operation,
+                  request.change(),
+                  request.schemaVersion(),
+                  result -> {
+                    result
+                        .put("project_source_id", request.source().toString())
+                        .put("guard_scope", scope)
+                        .put("schema_version", request.schemaVersion())
+                        .putNull("connector_revision");
+                    writer.setConnector(project, request, result);
+                  });
+          return new Outcome(
+              operation,
+              request.change(),
+              request.schemaVersion(),
+              outcome.succeeded(),
+              outcome.eventType(),
+              outcome.payload(),
+              new Source(request.source(), request.revision(), null),
+              List.of());
+        });
+  }
+
+  private void updateMetadata(Command command, String operation) {
+    var payload = command.payload();
+    if (!member(payload, "change_job_id", PAYLOAD, true).isNull()) {
+      invalid(PAYLOAD + ".change_job_id");
+    }
+    int version = number(payload, "expected_schema_version");
+    var expected = member(payload, "expected_metadata_revision", PAYLOAD, false);
+    nonnegative(expected, PAYLOAD + ".expected_metadata_revision", false);
+    var fields = new ArrayList<DatasetWriter.Display>();
+    for (var field : list(payload, "fields")) {
+      var name = member(field, "display_name", PAYLOAD, false);
+      var description = member(field, "description", PAYLOAD, true);
+      var order = member(field, "display_order", PAYLOAD, false);
+      nonnegative(order, PAYLOAD + ".fields[].display_order", false);
+      if (!name.isString() || !(description.isNull() || description.isString())) {
+        invalid(PAYLOAD + ".fields[]");
+      }
+      fields.add(
+          new DatasetWriter.Display(
+              id(field, "field_id"),
+              name.stringValue(),
+              description.isNull() ? null : description.stringValue(),
+              order.intValue()));
+    }
+    receipts.process(
+        command,
+        false,
+        project -> {
+          var outcome =
+              outcome(
+                  project,
+                  command,
+                  operation,
+                  null,
+                  version,
+                  result -> writer.updateMetadata(project, version, expected.longValue(), fields));
+          describePublic(outcome.payload(), command.projectId());
+          var revision = writer.metadataRevision(command.projectId());
+          if (revision != null) outcome.payload().put("metadata_revision", revision);
+          return outcome;
+        });
+  }
+
+  // 실패해도 그대로 유지된 현재 공개 상태를 알려준다.
+  private void describePublic(ObjectNode result, UUID id) {
+    var project = receipts.find(id);
+    result.put("schema_version", project == null ? null : project.activeVersion());
+    result.put("dataset_revision", project == null ? null : project.publicRevision());
+    var active = result.putArray("active_project_source_ids");
+    writer.activeSources(id).forEach(source -> active.add(source.toString()));
   }
 
   private void open(Project project, UUID change, Begin request) {
@@ -267,12 +418,12 @@ public class DatasetService {
       String operation,
       UUID change,
       Integer version,
-      java.util.function.Consumer<ObjectNode> work) {
+      Consumer<ObjectNode> work) {
     var result =
         JsonMapper.shared()
             .createObjectNode()
             .put("project_id", command.projectId().toString())
-            .put("change_job_id", change.toString())
+            .put("change_job_id", change == null ? null : change.toString())
             .put("operation", operation);
     boolean succeeded = Rejected.capture(result, () -> work.accept(result));
     return new Outcome(operation, change, version, succeeded, "dataset.applied", result);
@@ -309,6 +460,41 @@ public class DatasetService {
         revisions,
         sameVersion,
         pending);
+  }
+
+  private static DatasetWriter.Sources sources(JsonNode payload) {
+    var expected = member(payload, "expected_schema_version", PAYLOAD, true);
+    positive(expected, PAYLOAD + ".expected_schema_version", true);
+    return new DatasetWriter.Sources(
+        id(payload, "change_job_id"),
+        expected.isNull() ? null : expected.intValue(),
+        number(payload, "target_schema_version"),
+        ids(payload, "final_project_source_ids"),
+        ids(payload, "delete_project_source_ids"));
+  }
+
+  private static DatasetWriter.Replacement replacement(JsonNode payload) {
+    var prepared = new LinkedHashMap<UUID, UUID>();
+    var revisions = new LinkedHashMap<UUID, Integer>();
+    boolean unique = true;
+    for (var item : list(payload, "prepared_results")) {
+      unique &= prepared.put(id(item, "project_source_id"), id(item, "prepared_job_id")) == null;
+    }
+    for (var item : list(payload, "connector_revisions")) {
+      unique &=
+          revisions.put(id(item, "project_source_id"), number(item, "connector_revision")) == null;
+    }
+    return new DatasetWriter.Replacement(sources(payload), prepared, revisions, unique);
+  }
+
+  private static JsonNode list(JsonNode payload, String name) {
+    return array(member(payload, name, PAYLOAD, false), PAYLOAD + "." + name);
+  }
+
+  private static int number(JsonNode parent, String name) {
+    var value = member(parent, name, PAYLOAD, false);
+    positiveInt(value, PAYLOAD + "." + name);
+    return value.intValue();
   }
 
   private static UUID id(JsonNode parent, String name) {
