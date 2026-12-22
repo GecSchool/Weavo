@@ -20,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** 공통 envelope를 검증한 작업. 같은 작업의 본문이 바뀌었는지 requestHash로 구분한다. */
 public record Command(
     UUID jobId,
+    UUID parentJobId,
     String type,
     UUID projectId,
     OffsetDateTime expiresAt,
@@ -45,6 +46,7 @@ public record Command(
     uuid(project, "$.payload.project_id", false);
     return new Command(
         UUID.fromString(job.stringValue()),
+        parent.isNull() ? null : UUID.fromString(parent.stringValue()),
         type,
         UUID.fromString(project.stringValue()),
         OffsetDateTime.parse(expires.stringValue()),

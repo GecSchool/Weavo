@@ -1,9 +1,15 @@
 package com.weavo.ingestion.collection.domain;
 
+import com.weavo.ingestion.collection.IngestFixture;
+import com.weavo.ingestion.collection.IngestProbe;
+import com.weavo.ingestion.collection.infrastructure.RecordWriter;
 import com.weavo.ingestion.dataset.ChangeProbe;
+import com.weavo.ingestion.dataset.DatasetService;
 import com.weavo.ingestion.job.CommandHandler;
+import com.weavo.ingestion.job.ReceiptService;
 import com.weavo.ingestion.query.QueryProbe;
 import com.weavo.ingestion.schema.SchemaProbe;
+import com.weavo.ingestion.schema.SchemaService;
 import com.weavo.testing.FlowSuite;
 import java.util.HashMap;
 import java.util.List;
@@ -27,6 +33,10 @@ class IngestionFlowTest {
   @Autowired ObjectMapper json;
   @Autowired TransactionTemplate transactions;
   @Autowired CommandHandler handler;
+  @Autowired DatasetService datasets;
+  @Autowired SchemaService schemaService;
+  @Autowired ReceiptService receipts;
+  @Autowired RecordWriter writer;
 
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
@@ -43,6 +53,8 @@ class IngestionFlowTest {
     probes.put("ingestion-schema-order", schemas::order);
     probes.put("ingestion-closed-change", schemas::closed);
     probes.put("ingestion-schema-stale", schemas::stale);
+    var services = new IngestFixture.Services(db, datasets, schemaService, receipts, writer);
+    probes.putAll(new IngestProbe(services).probes());
     return FlowSuite.tests("ingestion", probes);
   }
 

@@ -14,7 +14,7 @@
 |---|---|---|
 | [Auth](../services/auth/ARCHITECTURE.md) | AccountStatusService → VerificationWindowTest | 가입 번호 발송과 확인을 Redis에서 한 발급 건으로 처리 |
 | [Control](../services/control/ARCHITECTURE.md) | ProjectLookupTest → ProjectController → ProjectService | 분석 결과 채택과 후보·샘플 조회 |
-| [Ingestion](../services/ingestion/ARCHITECTURE.md) | NoticeSnapshotExampleTest → WriteModeTest → InternalQueryTest | 내부 조회, 변경 시작·종료, 스키마 준비 구현됨. ingestion.execute부터 연결 |
+| [Ingestion](../services/ingestion/ARCHITECTURE.md) | NoticeSnapshotExampleTest → WriteModeTest → IngestionServiceTest | 내부 조회, 변경 시작·종료, 스키마 준비, 스냅숏 적재 구현됨. 나머지 dataset.apply부터 연결 |
 | [Data](../services/data/ARCHITECTURE.md) | DataSecurityTest → DataAccessFilter → FieldFilterTest | 소유자의 키 관리와 공개 레코드 단건 조회 |
 
 **현재와 목표를 구분하는 법**  아래 흐름과 호출 이름은 목표 설계다. 서비스별 HTTP 표의 ‘연결’은 실제 핸들러가 있다는 뜻이다. ‘예정’은 구현할 책임을 제안한 것으로, 인증 필터나 테스트 전용 컨트롤러만 있으면 예정으로 둔다. 독립 규칙의 단위 테스트가 통과해도 서비스 연동이 완료된 것은 아니다. 이름은 내부 코드 예시이며 외부 계약은 [OpenAPI·AsyncAPI](contracts/README.md)를 따른다.
