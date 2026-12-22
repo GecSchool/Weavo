@@ -19,9 +19,11 @@ public class CursorCodec {
   private static final JsonMapper JSON = JsonMapper.shared();
 
   /**
-   * conditions는 필터·정렬 조건의 해시다. 정렬값은 넣지 않는다. 긴 문자열이면 주소 길이 한도를 넘으므로 revision이 같을 때 마지막 레코드에서 다시 읽는다.
+   * conditions는 필터·정렬 조건의 해시다. mappingRevision은 source_id 조건이 있을 때만 있다. 정렬값은 넣지 않는다. 긴 문자열이면 주소 길이
+   * 한도를 넘으므로 revision이 같을 때 마지막 레코드에서 다시 읽는다.
    */
-  public record Cursor(String conditions, long datasetRevision, long lastRecordId) {}
+  public record Cursor(
+      String conditions, long datasetRevision, Long mappingRevision, long lastRecordId) {}
 
   private final SecretKeySpec key;
 

@@ -29,7 +29,9 @@ public final class PeerServices implements AutoCloseable {
   private final AtomicInteger jwksReads = new AtomicInteger();
   private final AtomicInteger otherAuthCalls = new AtomicInteger();
   private final Map<UUID, UUID> sources = new ConcurrentHashMap<>();
+  private final Map<UUID, String> projects = new ConcurrentHashMap<>();
   private volatile Runnable onResolve = () -> {};
+  private volatile Runnable afterMappings = () -> {};
   private volatile String watched;
   private volatile boolean watchedValueReceived;
   private final RSAKey key;
@@ -54,13 +56,15 @@ public final class PeerServices implements AutoCloseable {
               body = "{\"project_id\":\"" + path.split("/")[4] + "\",\"allowed\":true}";
             } else if (path.equals("/internal/v1/project-sources:resolve")) {
               body = resolve(exchange, requestBody);
-              if (body == null) {
-                exchange.sendResponseHeaders(503, -1);
-                return;
-              }
+            } else if (path.matches("/internal/v1/projects/[^/]+/source-mappings")) {
+              body = mappings(exchange, UUID.fromString(path.split("/")[4]));
             } else {
               otherAuthCalls.incrementAndGet();
               exchange.sendResponseHeaders(404, -1);
+              return;
+            }
+            if (body == null) {
+              exchange.sendResponseHeaders(503, -1);
               return;
             }
             var bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -97,6 +101,37 @@ public final class PeerServices implements AutoCloseable {
   /** 등록하지 않은 출처를 조회하면 503으로 응답한다. */
   public void mapSource(UUID projectSource, UUID source) {
     sources.put(projectSource, source);
+  }
+
+  /** 등록하지 않은 프로젝트의 매핑을 조회하면 503으로 응답한다. */
+  public void mapProject(UUID project, long revision, Map<UUID, UUID> projectSources) {
+    var entries =
+        projectSources.entrySet().stream()
+            .map(e -> Map.of("project_source_id", e.getKey(), "source_id", e.getValue()))
+            .toList();
+    projects.put(
+        project,
+        JsonMapper.shared()
+            .writeValueAsString(
+                Map.of("project_id", project, "mapping_revision", revision, "sources", entries)));
+  }
+
+  public void forgetProject(UUID project) {
+    projects.remove(project);
+  }
+
+  /** 매핑 조회의 응답을 정한 뒤 보내기 전에 실행한다. */
+  public void afterMappings(Runnable action) {
+    afterMappings = action;
+  }
+
+  private String mappings(HttpExchange exchange, UUID project) {
+    if (!"GET".equals(exchange.getRequestMethod())
+        || !"Bearer test-service".equals(exchange.getRequestHeaders().getFirst("Authorization")))
+      return null;
+    var body = projects.get(project);
+    afterMappings.run();
+    return body;
   }
 
   private String resolve(HttpExchange exchange, String requestBody) {

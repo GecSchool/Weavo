@@ -14,6 +14,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -54,6 +55,9 @@ public class RecordService {
   /** 커서를 발급한 뒤 공개 데이터가 달라졌다. */
   public static final class DatasetChanged extends RuntimeException {}
 
+  /** 조회 중이거나 커서를 발급한 뒤 프로젝트의 출처 연결이 달라졌다. */
+  public static final class SourcesChanged extends RuntimeException {}
+
   public static final class RecordNotFound extends RuntimeException {}
 
   /** 공개 버전에 필드 정의가 없으면 빈 레코드로 바꾸지 않는다. */
@@ -73,7 +77,16 @@ public class RecordService {
   public record Page(
       List<Map<String, Object>> data, int schemaVersion, long datasetRevision, String nextCursor) {}
 
-  private record Selection(String conditions, long datasetRevision, List<RecordQuery.Row> rows) {}
+  /** 검증을 마친 목록 조건 */
+  private record Plan(
+      RecordQuery.Published published,
+      List<RecordField> selected,
+      List<RecordFilter> filters,
+      RecordSort sort,
+      String conditions,
+      CursorCodec.Cursor cursor) {}
+
+  private record Selection(Plan plan, List<RecordQuery.Row> rows) {}
 
   private static final int MAX_LIMIT = 500;
   private static final JsonMapper JSON = JsonMapper.shared();
@@ -97,28 +110,46 @@ public class RecordService {
   }
 
   public Page list(UUID projectId, int schemaVersion, ListQuery query) {
-    var selection = snapshot.execute(tx -> select(projectId, schemaVersion, query));
+    boolean bySource =
+        query.sortBy().equals("source_id")
+            || query.conditions().stream().anyMatch(c -> c.field().equals("source_id"));
+    SourceMappingClient.Mappings mappings = null;
+    if (bySource) {
+      // 버전과 입력 오류를 Control 장애보다 먼저 알린다.
+      snapshot.execute(tx -> plan(projectId, schemaVersion, query));
+      mappings = sources.mappings(projectId);
+    }
+    var current = mappings;
+    var selection = snapshot.execute(tx -> select(projectId, schemaVersion, query, current));
     boolean hasMore = selection.rows().size() > query.limit();
     var rows = hasMore ? selection.rows().subList(0, query.limit()) : selection.rows();
 
     // 트랜잭션이 끝난 뒤 호출해 외부 응답을 기다리는 동안 연결을 점유하지 않는다.
-    var projectSources =
-        rows.stream().map(row -> row.record().projectSourceId()).collect(Collectors.toSet());
-    var sourceIds =
-        projectSources.isEmpty() ? Map.<UUID, UUID>of() : sources.resolve(projectSources);
+    Map<UUID, UUID> sourceIds;
+    if (bySource) {
+      // 조회하는 사이 연결이 바뀌었으면 섞인 결과를 반환하지 않는다.
+      if (sources.mappings(projectId).revision() != mappings.revision()) throw new SourcesChanged();
+      sourceIds = mappings.sources();
+    } else {
+      var projectSources =
+          rows.stream().map(row -> row.record().projectSourceId()).collect(Collectors.toSet());
+      sourceIds = projectSources.isEmpty() ? Map.of() : sources.resolve(projectSources);
+    }
     var data =
         rows.stream()
             .map(row -> data(row.record(), sourceIds, row.values().keySet(), row.values()))
             .toList();
+    long datasetRevision = selection.plan().published().datasetRevision();
     var nextCursor =
         hasMore
             ? cursors.encode(
                 new CursorCodec.Cursor(
-                    selection.conditions(),
-                    selection.datasetRevision(),
+                    selection.plan().conditions(),
+                    datasetRevision,
+                    bySource ? mappings.revision() : null,
                     rows.getLast().record().id()))
             : null;
-    return new Page(data, schemaVersion, selection.datasetRevision(), nextCursor);
+    return new Page(data, schemaVersion, datasetRevision, nextCursor);
   }
 
   /** fields가 null이면 모든 사용자 필드를 반환한다. 시스템 필드는 항상 포함한다. */
@@ -133,7 +164,37 @@ public class RecordService {
     return data(record, sources.resolve(Set.of(record.projectSourceId())), names, values);
   }
 
-  private Selection select(UUID projectId, int schemaVersion, ListQuery query) {
+  /** mappings는 source_id 조건이 없으면 null이다. */
+  private Selection select(
+      UUID projectId, int schemaVersion, ListQuery query, SourceMappingClient.Mappings mappings) {
+    var plan = plan(projectId, schemaVersion, query);
+    var cursor = plan.cursor();
+    Map<UUID, UUID> sourceIds = Map.of();
+    if (mappings != null) {
+      if (cursor != null && !Objects.equals(cursor.mappingRevision(), mappings.revision()))
+        throw new SourcesChanged();
+      sourceIds = mappings.sources();
+      if (records.hasUnmappedSource(projectId, schemaVersion, sourceIds.keySet()))
+        throw new SourceMappingClient.SourcesUnavailable("Public records have an unknown source");
+      // 공개 레코드가 없는 프로젝트다.
+      if (sourceIds.isEmpty()) return new Selection(plan, List.of());
+    }
+    var after = cursor == null ? null : cursor.lastRecordId();
+    // 한 건을 더 읽어 다음 데이터가 있는지 확인한다.
+    return new Selection(
+        plan,
+        records.list(
+            projectId,
+            schemaVersion,
+            plan.selected(),
+            plan.filters(),
+            plan.sort(),
+            sourceIds,
+            after,
+            query.limit() + 1));
+  }
+
+  private Plan plan(UUID projectId, int schemaVersion, ListQuery query) {
     var published = records.published(projectId).orElseThrow(VersionNotFound::new);
     requireActive(schemaVersion, published.version());
     if (published.fields().isEmpty()) throw new SchemaUnavailable();
@@ -156,20 +217,16 @@ public class RecordService {
     var sort = new RecordSort(sortField, query.sortOrder().equals("asc"));
 
     var conditions = conditionsHash(projectId, schemaVersion, query);
-    Long after = null;
+    CursorCodec.Cursor cursor = null;
     if (query.cursor() != null) {
-      var cursor = decode(query.cursor());
+      cursor = decode(query.cursor());
       if (!cursor.conditions().equals(conditions)) throw new ConditionsChanged();
-      after = cursor.lastRecordId();
       if (cursor.datasetRevision() != published.datasetRevision()
-          || !records.isPublic(projectId, schemaVersion, after)) throw new DatasetChanged();
+          || !records.isPublic(projectId, schemaVersion, cursor.lastRecordId()))
+        throw new DatasetChanged();
     }
 
-    // 한 건을 더 읽어 다음 데이터가 있는지 확인한다.
-    return new Selection(
-        conditions,
-        published.datasetRevision(),
-        records.list(projectId, schemaVersion, selected, filters, sort, after, query.limit() + 1));
+    return new Plan(published, selected, filters, sort, conditions, cursor);
   }
 
   private CursorCodec.Cursor decode(String cursor) {

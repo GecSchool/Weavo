@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class SourceMappingClientTest {
   private static final String PATH = "/internal/v1/project-sources:resolve";
   private final UUID first = UUID.randomUUID(), second = UUID.randomUUID();
-  private final UUID shared = UUID.randomUUID();
+  private final UUID shared = UUID.randomUUID(), project = UUID.randomUUID();
 
   @Test
   void resolvesEveryRequestedSource() throws Exception {
@@ -50,6 +50,52 @@ class SourceMappingClientTest {
         assertUnavailable(client(stub));
       }
     }
+  }
+
+  @Test
+  void readsProjectMappingsWithRevision() throws Exception {
+    try (var stub = new HttpStub()) {
+      stub.expect("GET", mappingsPath(), 200, mappings(project, "7", entry(first, shared)));
+      stub.expect("GET", mappingsPath(), 200, mappings(project, "0"));
+      var found = client(stub).mappings(project);
+      assertThat(found.revision()).isEqualTo(7);
+      assertThat(found.sources()).isEqualTo(Map.of(first, shared));
+      assertThat(client(stub).mappings(project).sources()).isEmpty();
+    }
+  }
+
+  @Test
+  void rejectsInvalidProjectMappings() throws Exception {
+    var answers =
+        List.of(
+            mappings(UUID.randomUUID(), "7"),
+            mappings(project, "null"),
+            mappings(project, "7", entry(first, shared), entry(first, shared)),
+            "{\"project_id\":\"" + project + "\",\"mapping_revision\":7}",
+            "{}",
+            "not json");
+    try (var stub = new HttpStub()) {
+      for (var answer : answers) {
+        stub.expect("GET", mappingsPath(), 200, answer);
+        assertThatThrownBy(() -> client(stub).mappings(project))
+            .as(answer)
+            .isInstanceOf(SourcesUnavailable.class);
+      }
+      for (int status : new int[] {403, 404, 503}) {
+        stub.expect("GET", mappingsPath(), status, "{}");
+        assertThatThrownBy(() -> client(stub).mappings(project))
+            .isInstanceOf(SourcesUnavailable.class);
+      }
+    }
+  }
+
+  private String mappingsPath() {
+    return "/internal/v1/projects/" + project + "/source-mappings";
+  }
+
+  private static String mappings(UUID project, String revision, String... entries) {
+    return "{\"project_id\":\"%s\",\"mapping_revision\":%s,\"sources\":[%s]}"
+        .formatted(project, revision, String.join(",", entries));
   }
 
   @Test

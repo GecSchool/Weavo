@@ -8,10 +8,12 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -111,7 +113,22 @@ public class RecordQuery {
         .single();
   }
 
-  /** published와 같은 REPEATABLE READ 트랜잭션에서 호출해야 시점이 맞는다. after가 있으면 정렬 순서에서 그 레코드 다음부터 읽는다. */
+  /** 출처를 모르는 공개 레코드가 있으면 source_id 조건의 결과가 맞는지 알 수 없다. */
+  public boolean hasUnmappedSource(UUID projectId, int version, Set<UUID> projectSources) {
+    return db.sql(
+            """
+            SELECT EXISTS (SELECT 1 FROM record WHERE project_id = ? AND schema_version = ?
+              AND prepare_job_id IS NULL AND project_source_id <> ALL (?::uuid[]))
+            """)
+        .params(projectId, version, uuids(projectSources))
+        .query(Boolean.class)
+        .single();
+  }
+
+  /**
+   * published와 같은 REPEATABLE READ 트랜잭션에서 호출해야 시점이 맞는다. after가 있으면 정렬 순서에서 그 레코드 다음부터 읽는다. sources는
+   * project_source_id별 source_id이며 source_id 조건이 없으면 비어 있다.
+   */
   @Transactional(propagation = Propagation.MANDATORY)
   public List<Row> list(
       UUID projectId,
@@ -119,6 +136,7 @@ public class RecordQuery {
       List<RecordField> selected,
       List<RecordFilter> filters,
       RecordSort sort,
+      Map<UUID, UUID> sources,
       Long after,
       int limit) {
     var conditions = new StringBuilder();
@@ -127,6 +145,14 @@ public class RecordQuery {
       var name = "value" + params.size();
       conditions.append(" AND ").append(condition(filter, name));
       if (!filter.operator().equals("is_null")) params.put(name, filter.value());
+    }
+    var from = "FROM record r";
+    if (!sources.isEmpty()) {
+      from +=
+          " JOIN unnest(:projectSources::uuid[], :sourceIds::uuid[]) m(project_source_id, source_id)"
+              + " ON m.project_source_id = r.project_source_id";
+      params.put("projectSources", uuids(sources.keySet()));
+      params.put("sourceIds", uuids(sources.values()));
     }
     var direction = sort.ascending() ? " ASC" : " DESC";
     // record_id는 유일하고 null이 없어 기본 키 순서만으로 정렬한다.
@@ -145,7 +171,9 @@ public class RecordQuery {
         last =
             "WITH last AS MATERIALIZED (SELECT "
                 + key
-                + " AS key FROM record r WHERE r.project_id = :project AND r.record_id = :after) ";
+                + " AS key "
+                + from
+                + " WHERE r.project_id = :project AND r.record_id = :after) ";
         var lastKey = "(SELECT key FROM last)";
         conditions.append(
             " AND CASE WHEN %2$s IS NULL THEN %1$s IS NULL AND %4$s ELSE %1$s IS NULL OR %1$s%3$s%2$s OR (%1$s = %2$s AND %4$s) END"
@@ -159,7 +187,10 @@ public class RecordQuery {
                    ARRAY(SELECT (r.field_values -> s.field_id)::text
                          FROM unnest(:selected::text[]) WITH ORDINALITY s(field_id, position)
                          ORDER BY s.position) AS field_json
-            FROM record r
+            """
+            + from
+            + """
+
             WHERE r.project_id = :project AND r.schema_version = :version AND r.prepare_job_id IS NULL
             """
             + conditions
@@ -203,6 +234,7 @@ public class RecordQuery {
       return switch (field.name()) {
         case "record_id" -> "r.record_id";
         case "collected_at" -> "r.collected_at";
+        case "source_id" -> "m.source_id";
         case "source_url" -> "r.source_url COLLATE \"C\"";
         default -> throw new IllegalArgumentException("Unknown system field");
       };
@@ -218,6 +250,10 @@ public class RecordQuery {
   /** 필드 ID는 DB에서 읽은 UUID라 SQL에 넣어도 안전하다. 요청 값은 항상 바인딩한다. */
   private static String text(RecordField field) {
     return "(r.field_values ->> '" + field.id() + "')";
+  }
+
+  private static String[] uuids(Collection<UUID> ids) {
+    return ids.stream().map(UUID::toString).toArray(String[]::new);
   }
 
   private static Found found(ResultSet row) throws SQLException {

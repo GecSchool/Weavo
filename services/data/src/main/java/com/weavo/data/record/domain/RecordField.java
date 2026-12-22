@@ -9,6 +9,7 @@ public record RecordField(String name, String type, UUID id) {
       List.of(
           new RecordField("record_id", "number", null),
           new RecordField("collected_at", "datetime", null),
+          new RecordField("source_id", "uuid", null),
           new RecordField("source_url", "url", null));
 
   public boolean system() {

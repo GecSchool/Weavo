@@ -21,6 +21,10 @@ import org.springframework.web.client.RestClientException;
 public class SourceMappingClient {
   /** 일부라도 확인하지 못하면 추정하거나 빼지 않고 전체를 실패로 처리한다. */
   public static final class SourcesUnavailable extends RuntimeException {
+    public SourcesUnavailable(String message) {
+      this(message, null);
+    }
+
     SourcesUnavailable(String message, Throwable cause) {
       super(message, cause);
     }
@@ -40,7 +44,7 @@ public class SourceMappingClient {
   }
 
   public Map<UUID, UUID> resolve(Set<UUID> projectSourceIds) {
-    if (token.isBlank()) throw new SourcesUnavailable("Service token is missing", null);
+    if (token.isBlank()) throw new SourcesUnavailable("Service token is missing");
     Response response;
     try {
       response =
@@ -55,19 +59,54 @@ public class SourceMappingClient {
     } catch (RestClientException failure) {
       throw new SourcesUnavailable("Control did not resolve the sources", failure);
     }
-    var sources = new HashMap<UUID, UUID>();
-    if (response != null && response.sources() != null) {
-      for (var source : response.sources()) {
-        if (source == null
-            || source.sourceId() == null
-            || sources.put(source.projectSourceId(), source.sourceId()) != null)
-          throw new SourcesUnavailable("Control returned an invalid source mapping", null);
-      }
-    }
+    var sources = byProjectSource(response == null ? null : response.sources());
     if (!sources.keySet().equals(projectSourceIds))
-      throw new SourcesUnavailable("Control returned different sources", null);
+      throw new SourcesUnavailable("Control returned different sources");
     return sources;
   }
+
+  /** 프로젝트에 승인된 모든 출처와 그 시점의 revision을 조회한다. */
+  public Mappings mappings(UUID projectId) {
+    if (token.isBlank()) throw new SourcesUnavailable("Service token is missing");
+    MappingsResponse response;
+    try {
+      response =
+          client
+              .get()
+              .uri("/internal/v1/projects/{project}/source-mappings", projectId)
+              .headers(h -> h.setBearerAuth(token))
+              .retrieve()
+              .body(MappingsResponse.class);
+    } catch (RestClientException failure) {
+      throw new SourcesUnavailable("Control did not return the source mappings", failure);
+    }
+    if (response == null || !projectId.equals(response.projectId()) || response.revision() == null)
+      throw new SourcesUnavailable("Control returned an invalid source mapping");
+    return new Mappings(response.revision(), byProjectSource(response.sources()));
+  }
+
+  private static Map<UUID, UUID> byProjectSource(List<Source> sources) {
+    var result = new HashMap<UUID, UUID>();
+    if (sources != null) {
+      for (var source : sources) {
+        if (source != null
+            && source.projectSourceId() != null
+            && source.sourceId() != null
+            && result.put(source.projectSourceId(), source.sourceId()) == null) continue;
+        throw new SourcesUnavailable("Control returned an invalid source mapping");
+      }
+      return result;
+    }
+    throw new SourcesUnavailable("Control returned an invalid source mapping");
+  }
+
+  /** sources는 project_source_id별 source_id다. */
+  public record Mappings(long revision, Map<UUID, UUID> sources) {}
+
+  private record MappingsResponse(
+      @JsonProperty("project_id") UUID projectId,
+      @JsonProperty("mapping_revision") Long revision,
+      List<Source> sources) {}
 
   private record Request(@JsonProperty("project_source_ids") Set<UUID> projectSourceIds) {}
 

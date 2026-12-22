@@ -5,6 +5,7 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** 필드 타입에 맞게 변환한 필터 조건. 값은 저장된 표현과 바로 비교할 수 있다. */
@@ -33,6 +34,7 @@ public record RecordFilter(RecordField field, String operator, Object value) {
       case "number" -> field.system() ? new BigDecimal(raw).longValueExact() : toNumber(raw);
       case "boolean" -> Boolean.toString(toBoolean(raw));
       case "date" -> toDate(raw);
+      case "uuid" -> toUuid(raw);
       case "datetime" -> toUtc(raw, field.system());
       default -> raw;
     };
@@ -44,6 +46,13 @@ public record RecordFilter(RecordField field, String operator, Object value) {
       case "false" -> false;
       default -> throw new IllegalArgumentException("Expected true or false");
     };
+  }
+
+  private static UUID toUuid(String raw) {
+    var id = UUID.fromString(raw);
+    // fromString은 자릿수가 모자란 값도 받는다.
+    if (!id.toString().equalsIgnoreCase(raw)) throw new IllegalArgumentException("Expected UUID");
+    return id;
   }
 
   private static BigDecimal toNumber(String raw) {

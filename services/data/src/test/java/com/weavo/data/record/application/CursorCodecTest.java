@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 class CursorCodecTest {
   private final CursorCodec codec = new CursorCodec("a".repeat(32));
-  private final Cursor cursor = new Cursor("conditions", 7, Long.MAX_VALUE);
+  private final Cursor cursor = new Cursor("conditions", 7, null, Long.MAX_VALUE);
 
   @Test
   void restoresUrlSafeToken() {
