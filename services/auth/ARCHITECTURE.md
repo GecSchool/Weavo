@@ -2,7 +2,7 @@
 
 [전체 흐름](../../docs/backend-architecture.md) · [계약](../../docs/contracts/openapi/auth.json) · [내부 호출](../../docs/contracts/openapi/internal.json) · [명세 18.3, 21.3, 22](../../docs/service-message-contracts.md) · [실행](README.md)
 
-**현재** [가입 이메일 인증](src/main/java/com/weavo/auth/verification/api/VerificationController.java), [공개키](src/main/java/com/weavo/auth/account/api/PublicKeysController.java)와 Control 전용 [계정 상태](src/main/java/com/weavo/auth/account/api/AccountStatusController.java)를 제공한다. [AuthSecurity](src/main/java/com/weavo/auth/AuthSecurity.java)에서 각 신규 경로를 붙일 때 공개·사용자 인증·서비스 인증을 구분한다. JWKS에는 공개키만 들어가며 로그인 토큰 발급은 별도 구현이다.
+**현재** [가입 이메일 인증](src/main/java/com/weavo/auth/verification/api/VerificationController.java), [회원가입](src/main/java/com/weavo/auth/account/api/SignupController.java), [공개키](src/main/java/com/weavo/auth/account/api/PublicKeysController.java)와 Control 전용 [계정 상태](src/main/java/com/weavo/auth/account/api/AccountStatusController.java)를 제공한다. [AuthSecurity](src/main/java/com/weavo/auth/AuthSecurity.java)에서 각 신규 경로를 붙일 때 공개·사용자 인증·서비스 인증을 구분한다. JWKS에는 공개키만 들어가며 로그인 토큰 발급은 별도 구현이다.
 
 ## 목표 클래스와 HTTP 진입점
 
@@ -19,7 +19,10 @@ classDiagram
     VerificationStore --> VerificationWindow
     VerificationService --> VerificationStore
     VerificationService --> MailClient
+    SignupController --> AccountService
+    AccountService --> NewPasswordPolicy
     AccountService --> VerificationService
+    AccountService --> PasswordEncoder
     AccountService --> AccountRepository
     SessionService --> AccountRepository
     SessionService --> RefreshSessionRepository
@@ -34,7 +37,7 @@ classDiagram
 |---|---|---|---|
 | `POST /auth/v1/email-verifications` | `VerificationService.issue` | 연결 | email → 공급자 접수 후 202 |
 | `POST /auth/v1/email-verifications/confirm` | `VerificationService.confirm` | 연결 | email·code → verification_token |
-| `POST /auth/v1/signup` | `AccountService.signup` | 예정 | email·password·가입 증명 → 201 |
+| `POST /auth/v1/signup` | `AccountService.signup` | 연결 | email·password·가입 증명 → 201 user_id |
 | `POST /auth/v1/login` | `SessionService.login` | 예정 | 기존 계정 검증 → access token·refresh 쿠키·CSRF |
 | `POST /auth/v1/refresh` | `SessionService.refresh` | 예정 | 쿠키·CSRF → 회전된 세션과 토큰 |
 | `POST /auth/v1/logout` | `SessionService.logout` | 예정 | 쿠키·CSRF → 현재 세션 폐기 204 |
