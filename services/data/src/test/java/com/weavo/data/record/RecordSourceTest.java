@@ -169,6 +169,11 @@ class RecordSourceTest {
       expectError(call("filter[source_id][eq]", value), 400, "INVALID_REQUEST");
     expectError(call("filter[source_id][contains]", "a"), 400, "INVALID_REQUEST");
     expectError(call("sort_by", "source_id", "cursor", "abc"), 400, "INVALID_REQUEST");
+    fixture.schema(project, 2);
+    fixture.field(project, 2, 0, "title", "string");
+    fixture.activate(project, 2);
+    fixture.removeOtherVersions(project, 2);
+    expectError(call("sort_by", "source_id"), 410, "SCHEMA_VERSION_GONE");
   }
 
   @Test

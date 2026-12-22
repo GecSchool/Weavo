@@ -113,16 +113,27 @@ public class RecordQuery {
         .single();
   }
 
-  /** 출처를 모르는 공개 레코드가 있으면 source_id 조건의 결과가 맞는지 알 수 없다. */
-  public boolean hasUnmappedSource(UUID projectId, int version, Set<UUID> projectSources) {
+  /** 공개 레코드가 있는 출처. 레코드 수와 무관하게 끝나도록 record_latest 인덱스에서 출처마다 한 번만 읽는다. */
+  public Set<UUID> publicSources(UUID projectId, int version) {
     return db.sql(
             """
-            SELECT EXISTS (SELECT 1 FROM record WHERE project_id = ? AND schema_version = ?
-              AND prepare_job_id IS NULL AND project_source_id <> ALL (?::uuid[]))
+            WITH RECURSIVE source AS (
+              (SELECT project_source_id AS id FROM record
+               WHERE project_id = :project AND schema_version = :version AND prepare_job_id IS NULL
+               ORDER BY project_source_id LIMIT 1)
+              UNION ALL
+              SELECT (SELECT project_source_id FROM record
+                      WHERE project_id = :project AND schema_version = :version
+                        AND prepare_job_id IS NULL AND project_source_id > source.id
+                      ORDER BY project_source_id LIMIT 1)
+              FROM source WHERE source.id IS NOT NULL
+            )
+            SELECT id FROM source WHERE id IS NOT NULL
             """)
-        .params(projectId, version, uuids(projectSources))
-        .query(Boolean.class)
-        .single();
+        .param("project", projectId)
+        .param("version", version)
+        .query(UUID.class)
+        .set();
   }
 
   /**

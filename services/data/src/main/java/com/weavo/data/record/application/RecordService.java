@@ -174,7 +174,8 @@ public class RecordService {
       if (cursor != null && !Objects.equals(cursor.mappingRevision(), mappings.revision()))
         throw new SourcesChanged();
       sourceIds = mappings.sources();
-      if (records.hasUnmappedSource(projectId, schemaVersion, sourceIds.keySet()))
+      // 출처를 모르는 공개 레코드가 있으면 조건에 맞는 결과인지 알 수 없다.
+      if (!sourceIds.keySet().containsAll(records.publicSources(projectId, schemaVersion)))
         throw new SourceMappingClient.SourcesUnavailable("Public records have an unknown source");
       // 공개 레코드가 없는 프로젝트다.
       if (sourceIds.isEmpty()) return new Selection(plan, List.of());
