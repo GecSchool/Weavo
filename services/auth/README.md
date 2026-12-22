@@ -2,7 +2,7 @@
 
 [전체 흐름과 담당 서비스](../../docs/backend-architecture.md) → [이 서비스의 구현 순서·클래스·HTTP 목록](ARCHITECTURE.md)
 
-Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실행 안내](../../docs/local-setup.md)에 따라 인프라를 시작하고 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 한 번 실행합니다. 아래 명령은 이 서비스 디렉터리에서 실행합니다.
+Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로컬 실행 안내](../../docs/local-setup.md)에 따라 인프라를 시작하고 저장소 루트에서 `sh infra/local/prepare-test-databases.sh`를 한 번 실행합니다. 아래 명령은 이 서비스 디렉터리에서 실행합니다.
 
 ```bash
 ./gradlew bootRun
@@ -12,17 +12,19 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실�
 
 기본 포트는 8081이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 공개키 제공과 Control 전용 계정 상태 확인을 구현했습니다.
 
-## 회원가입 이메일 인증
+## 이메일 인증과 회원가입
 
 로컬에서는 SMTP 수신기를 `127.0.0.1:1025`에 별도로 실행합니다. 기본 Compose에는 메일 수신기가 없습니다. 수신기가 없어도 Auth는 기동하지만 발송 요청은 503이 됩니다. 다른 SMTP 서버는 `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `WEAVO_MAIL_FROM`과 Spring Mail의 인증·TLS 설정을 사용합니다.
 
 1. `POST /auth/v1/email-verifications`에 `email`을 보냅니다. SMTP 서버 접수 시 본문 없이 202를 반환합니다. 같은 주소에 대한 재발송 간격은 `WEAVO_VERIFICATION_RESEND_INTERVAL`로 설정합니다. 기본값은 30초이며 제한 중에는 429를 반환합니다.
 2. `POST /auth/v1/email-verifications/confirm`에 같은 `email`과 6자리 문자열 `code`를 보냅니다. 5분 안에 최대 5회 확인할 수 있습니다. 성공하면 10분간 유효한 가입 전용 `verification_token`을 한 번 발급합니다. 재발송하면 이전 번호와 증명이 모두 무효화됩니다.
-3. 가입 처리에서 입력 검증 후 `VerificationService.consumeSignupProof`로 증명을 한 번만 소비합니다. 가입 API는 후속 작업입니다.
+3. `POST /auth/v1/signup`에 `email`, `password`, `verification_token`을 보냅니다. 성공하면 201과 UUID 형식의 `user_id`를 반환합니다. 표시명은 이메일의 @ 앞부분이며 계정 상태는 ACTIVE입니다. 가입 후 로그인이 필요합니다.
+
+신규 비밀번호는 영문자·숫자·ASCII 특수문자를 포함해 10자 이상이어야 합니다. 형식이 맞지 않으면 422 `INVALID_PASSWORD`를 반환하므로 같은 유효 증명으로 다시 제출할 수 있습니다. 다른 이메일의 증명, 만료되었거나 이미 사용한 증명은 거절합니다. 증명을 소비한 뒤 이메일이 중복되면 409를 반환합니다. 가입 결과가 불확실하면 로그인을 시도하거나 이메일을 다시 인증합니다.
 
 번호와 증명은 Redis에 해시로 저장합니다. 로컬은 기동마다 임의의 키를 쓰므로 재시작하면 다시 인증해야 합니다. 여러 인스턴스에서 실행할 때는 동일한 비밀값을 `WEAVO_VERIFICATION_SECRET`으로 주입합니다. 키와 인증번호, 증명 원문을 로그에 남기지 않습니다.
 
-테스트는 로컬 PostgreSQL과 Redis를 사용하며 메일 발송만 대역으로 처리합니다. `./gradlew acceptanceTest -Pscenario=auth-issue-code`와 `./gradlew acceptanceTest -Pscenario=auth-confirm`으로 개별 시나리오를 검증할 수 있습니다.
+가입 흐름 테스트는 로컬 PostgreSQL과 Redis를 사용하며 메일 발송만 대역으로 처리합니다. `./gradlew acceptanceTest -Pscenario=auth-signup`으로 가입과 증명 재사용 거절을 검증할 수 있습니다. 같은 방식으로 `auth-issue-code`, `auth-confirm`, `auth-password-invalid`를 선택합니다. 마지막 항목은 현재 가입 시 비밀번호 오류를 고쳐 재제출하는 경우를 검증합니다.
 
 ## 다음 작업과 검증
 
