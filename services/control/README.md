@@ -114,3 +114,11 @@ V4의 `approved_change`에는 승인 당시 후보 설정과 포함 출처별 �
 유효한 스냅샷과 적재 후보가 있는 연결마다 `ingestion.execute`를 한 번만 기록합니다. 최초 APPEND는 상위 승인 변경 ID를 전달하고, 정기·수동 APPEND는 null을 전달합니다. NO_CHANGE로 끝나더라도 앞서 찾은 새 후보가 있으면 적재를 요청합니다. 새 후보가 없으면 이전 스냅샷을 유지합니다.
 
 V5에서 수집 결과와 적재 작업의 연결, 종료 사유와 집계 열을 추가하고 Ingestion 응답을 워커의 S3 참조와 분리합니다. `./gradlew acceptanceTest -Pscenario=control-ingest-targets`로 연결별 적재 대상을 확인합니다. 같은 방법으로 `control-collection-result`, `control-no-change`, `control-no-candidates`, `control-skip-summary`를 실행합니다.
+
+### 적재 결과와 최초 변경 종료
+
+Control은 `ingestion.completed`를 APPEND 요청의 작업, 대상, 버전과 대조합니다. 같은 이벤트나 이미 처리한 자식 작업이 다시 도착하면 집계를 반복하지 않습니다. 적재가 필요한 연결은 해당 결과를 기다립니다. 적재가 끝나면 연결별 정상 추출 수와 실패 원인, 성공 시각을 반영합니다.
+
+최초 변경은 성공한 출처를 유지합니다. 모든 연결이 종료 가능한 상태가 되면 `dataset.apply(END_CHANGE)`를 한 번 요청합니다. 복구나 재시도 판단이 남아 있으면 변경을 열어 둡니다. `dataset.applied`의 CLOSED 응답과 실제 커밋된 출처·적재 작업 목록을 대조한 뒤에만 다음 승인을 허용합니다. 일부 성공은 PARTIAL, 전체 실패는 FAILED로 구분하며 실패한 출처는 확인 필요 상태로 표시합니다.
+
+`./gradlew acceptanceTest -Pscenario=control-ingest-result`로 적재 결과를 확인합니다. `control-scheduled-summary`, `control-initial-summary`, `control-initial-all-failed`, `control-end-result`로 진행 중인 적재, 일부 성공, 전체 실패 및 종료 응답을 각각 검증합니다.

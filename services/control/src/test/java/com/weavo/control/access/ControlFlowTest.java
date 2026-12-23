@@ -8,10 +8,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.weavo.control.analysis.InitialAnalysisProbe;
 import com.weavo.control.analysis.application.CandidateApproval;
+import com.weavo.control.collection.AppendResultProbe;
 import com.weavo.control.collection.CollectionResultProbe;
 import com.weavo.control.collection.InitialCollectionProbe;
+import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
+import com.weavo.control.collection.application.CollectionSummary;
 import com.weavo.control.collection.application.InitialChangeResults;
+import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
 import com.weavo.control.job.WorkerJobProbe;
@@ -49,6 +53,9 @@ class ControlFlowTest {
   @Autowired CandidateApproval approval;
   @Autowired InitialChangeResults initialChanges;
   @Autowired CollectionResults collectionResults;
+  @Autowired AppendResults appends;
+  @Autowired CollectionSummary summary;
+  @Autowired InitialEndResults ends;
 
   @Value("${weavo.aws.bucket:weavo-local-artifacts}")
   String bucket;
@@ -67,6 +74,14 @@ class ControlFlowTest {
   void rejectedInitialChangeDoesNotStartOrCloseAnUnconfirmedChange() {
     new InitialCollectionProbe(db, json, transactions, approval, initialChanges)
         .verifyRejectedBegin();
+  }
+
+  @Test
+  void recoverableAppendFailureKeepsInitialChangeOpen() {
+    var collected =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    new AppendResultProbe(db, json, collected, appends, summary, ends).verifyPendingRecovery();
   }
 
   @TestFactory
@@ -168,6 +183,14 @@ class ControlFlowTest {
             "control-no-change",
             "control-no-candidates",
             "control-skip-summary")) bindings.put(id, collected::observe);
+    var appended = new AppendResultProbe(db, json, collected, appends, summary, ends);
+    for (String id :
+        List.of(
+            "control-ingest-result",
+            "control-scheduled-summary",
+            "control-initial-summary",
+            "control-initial-all-failed",
+            "control-end-result")) bindings.put(id, appended::observe);
     return FlowSuite.tests("control", bindings);
   }
 

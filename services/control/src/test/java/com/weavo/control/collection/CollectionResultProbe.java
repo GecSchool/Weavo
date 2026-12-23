@@ -147,6 +147,21 @@ public record CollectionResultProbe(
     return Map.of("outbox", outbox, "sameSnapshot", same);
   }
 
+  /** 적재·집계 시나리오도 실제 수집 명령과 점유 결과로 적재 작업을 만든다. */
+  UUID collect(UUID change, int targets) {
+    var input = json.createObjectNode();
+    var eligible = input.putArray("canIngest");
+    for (int i = 0; i < targets; i++) eligible.add(true);
+    var command = enqueue(input, change);
+    var job = id(command, "job_id");
+    var result = completed(command, input);
+    var attempt = id(result.get("payload"), "attempt_id");
+    assertThat(leases.claim("COLLECTION", job, attempt).status()).isEqualTo("ACQUIRED");
+    assertThat(results.receive(result)).isEqualTo(Outcome.ACCEPTED);
+    assertThat(childCount(job)).isEqualTo(targets);
+    return job;
+  }
+
   private int childCount(UUID job) {
     return db.sql("SELECT count(*) FROM job WHERE parent_job_id=? AND job_type='INGESTION'")
         .param(job)
@@ -234,10 +249,10 @@ public record CollectionResultProbe(
       payload.put("execution_reason", "INITIAL").put("max_duration_seconds", 600);
       first.put("collection_mode", "FULL").putArray("latest_records");
       first.set("schema", Messages.example("schema.prepare").path("payload").get("schema"));
-      for (int i = 1; i < input.get("canIngest").size(); i++)
-        projects.add(first.deepCopy().put("project_source_id", UUID.randomUUID().toString()));
-      analysis = prepared(project, change, projects, navigation);
     }
+    for (int i = 1; i < input.path("canIngest").size(); i++)
+      projects.add(first.deepCopy().put("project_source_id", UUID.randomUUID().toString()));
+    if (change != null) analysis = prepared(project, change, projects, navigation);
     ledger.enqueue(
         project,
         source,
