@@ -58,6 +58,12 @@ class IngestionServiceTest {
     assertThat(fixture.titles()).containsExactly("첫째", "둘째");
     assertThat(fixture.activeVersion()).isOne();
     assertThat(
+            db.sql("SELECT schema_metadata_revision FROM project_data_state WHERE project_id=?")
+                .param(fixture.changes.project)
+                .query(Long.class)
+                .single())
+        .isZero();
+    assertThat(
             db.sql(
                     "SELECT source_url FROM record WHERE project_id=? ORDER BY record_id DESC LIMIT 1")
                 .param(fixture.changes.project)
