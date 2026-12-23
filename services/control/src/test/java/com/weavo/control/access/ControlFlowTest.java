@@ -10,6 +10,7 @@ import com.weavo.control.analysis.InitialAnalysisProbe;
 import com.weavo.control.analysis.application.CandidateApproval;
 import com.weavo.control.collection.AppendResultProbe;
 import com.weavo.control.collection.CollectionResultProbe;
+import com.weavo.control.collection.CollectionRetryProbe;
 import com.weavo.control.collection.InitialCollectionProbe;
 import com.weavo.control.collection.ManualCollectionProbe;
 import com.weavo.control.collection.ScheduleRegistrationProbe;
@@ -97,6 +98,14 @@ class ControlFlowTest {
   @Test
   void manualRequestsFinishOnlyAfterTheirOwnResultsSettle() {
     new com.weavo.control.collection.ManualSummaryProbe(db, transactions, manualExecution).verify();
+  }
+
+  @Test
+  void retryIsLimitedToTransientFailuresWithinTheCollectionBudget() {
+    new CollectionRetryProbe(
+            new CollectionResultProbe(
+                db, json, transactions, ledger, leases, collectionResults, bucket))
+        .verifyLimits();
   }
 
   private ZeroIssueProbe zeroFixture() {
@@ -268,6 +277,8 @@ class ControlFlowTest {
       bindings.put(id, zero::observe);
     var appended = new AppendResultProbe(db, json, collected, appends, summary, ends, history);
     bindings.put("control-notify", appended::notification);
+    bindings.put("control-read-again", input -> appended.reread(input, initialChanges));
+    bindings.put("control-transient", new CollectionRetryProbe(collected)::observe);
     for (String id :
         List.of(
             "control-ingest-result",

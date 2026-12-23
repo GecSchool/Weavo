@@ -45,6 +45,27 @@ public class SourceIssues {
     }
   }
 
+  void allowRecheck(UUID link, String code) {
+    db.sql(
+            "UPDATE source_issue SET recheck_allowed=true WHERE project_source_id=? AND code=? AND resolved_at IS NULL")
+        .params(link, code)
+        .update();
+  }
+
+  void resolveTransientFailure(UUID collection, UUID link) {
+    db.sql(
+            """
+            UPDATE source_issue i SET resolved_at=clock_timestamp() FROM collection_retry r
+            WHERE r.retry_job_id=:run AND i.project_source_id=:link AND i.resolved_at IS NULL
+              AND i.evidence->>'collection_job_id'=r.original_job_id::text
+              AND i.code IN (:codes)
+            """)
+        .param("run", collection)
+        .param("link", link)
+        .param("codes", CollectionRetries.TRANSIENT)
+        .update();
+  }
+
   // 같은 회차의 다른 연결이 끝나도 이전에 관찰한 0건 문제를 지우지 않는다.
   void resolveEarlierZeros(UUID collection, UUID link, boolean extracted) {
     db.sql(
