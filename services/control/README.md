@@ -143,6 +143,14 @@ Control은 `ingestion.completed`를 APPEND 요청의 작업, 대상, 버전과 �
 
 Control은 `collection-schedule-requests`에서 `collection.schedule.triggered`를 수신합니다. `source_id`와 UTC `scheduled_at`이 같은 신호는 한 번 처리합니다. 발행 전 조회가 실패하면 예약을 유지합니다. 활성 연결별로 수집 방식을 정한 뒤 정기 실행은 300초 제한으로 `collection-scheduled-jobs`에 발행합니다. 두 큐는 각각 `WEAVO_SCHEDULE_QUEUE`와 `WEAVO_SCHEDULED_QUEUE`로 지정합니다.
 
-`./gradlew acceptanceTest -Pscenario=control-schedule`로 중복을 확인합니다. `control-slot`, `control-schedule-removed`, `control-scheduled`는 다음 회차, 비활성 출처의 지연 신호와 대상별 수집 방식을 검증합니다. EventBridge 일정 생성과 갱신은 별도 작업입니다.
+`./gradlew acceptanceTest -Pscenario=control-schedule`로 중복을 확인합니다. `control-slot`, `control-schedule-removed`, `control-scheduled`는 다음 회차, 비활성 출처의 지연 신호와 대상별 수집 방식을 검증합니다.
 
 LocalStack을 실행하고 `WEAVO_QUEUE_TEST_AWS=http://127.0.0.1:4566`을 설정한 셸에서 `./gradlew test --tests '*LocalScheduleSignalTest' --rerun-tasks`를 실행하면 임시 큐에서 같은 신호를 두 번 수신한 뒤 큐 삭제 처리와 DB 예약 수를 확인합니다.
+
+### 공유 출처 일정 관리
+
+Control은 활성 공유 출처별로 `collect-{source_id}` 일정을 관리합니다. 첫 정기 실행은 미래 시각에 배정하고 이후 12시간마다 반복합니다. 프로젝트 추가와 수동 수집은 같은 일정을 유지합니다. 마지막 연결이 해제되면 일정을 삭제합니다.
+
+로컬 프로필에서는 LocalStack의 기본 그룹과 개발용 큐·역할 ARN을 사용합니다. `WEAVO_SCHEDULER_ENABLED=false`로 일정 관리를 끌 수 있습니다. 다른 환경에서 활성화하려면 `WEAVO_SCHEDULER_ENABLED=true`와 `WEAVO_SCHEDULE_GROUP`, `WEAVO_SCHEDULE_QUEUE_ARN`, `WEAVO_SCHEDULE_ROLE_ARN`을 설정합니다. 그룹과 실행 역할은 미리 준비합니다. 전송 재시도 기본값은 3회, 최대 이벤트 경과 시간은 3600초입니다. 운영 정책에 맞춰 `weavo.scheduler.max-retries`와 `weavo.scheduler.max-event-age-seconds`로 설정합니다.
+
+`./gradlew acceptanceTest -Pscenario=control-register`로 등록 요청을 검증합니다. 위 LocalStack 환경 변수를 설정한 후 `./gradlew test --tests '*LocalSchedulerTest' --rerun-tasks`를 실행하면 임시 큐와 일정을 사용해 실제 등록·조회·변경·삭제를 검증합니다.

@@ -32,6 +32,14 @@ public record InitialCollectionProbe(
     });
   }
 
+  /** 상위 테스트의 트랜잭션 안에서 최초 수집 발행까지 진행하고 승인 연결을 돌려준다. */
+  UUID startConnection() {
+    exercise(json.createObjectNode().put("sources", 1));
+    return id(
+        Messages.example("analysis.completed").path("payload").get("source_results").get(0),
+        "project_source_id");
+  }
+
   private Object exercise(JsonNode input) {
     int sources = input.path("sources").asInt(1);
     var change = approve(sources);

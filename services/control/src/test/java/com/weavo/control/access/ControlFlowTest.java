@@ -12,6 +12,7 @@ import com.weavo.control.collection.AppendResultProbe;
 import com.weavo.control.collection.CollectionResultProbe;
 import com.weavo.control.collection.InitialCollectionProbe;
 import com.weavo.control.collection.ManualCollectionProbe;
+import com.weavo.control.collection.ScheduleRegistrationProbe;
 import com.weavo.control.collection.ScheduledCollectionProbe;
 import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
@@ -103,6 +104,11 @@ class ControlFlowTest {
   private ScheduledCollectionProbe scheduledFixture() {
     return new ScheduledCollectionProbe(
         manualFixture(), slots, leases, collectionResults, scheduledQueue);
+  }
+
+  @Test
+  void unconfirmedScheduleIsNotMarkedAsRegisteredAndCanBeRetried() {
+    ScheduleRegistrationProbe.verifyUnconfirmed(manualFixture());
   }
 
   @Test
@@ -270,6 +276,16 @@ class ControlFlowTest {
         List.of(
             "control-schedule", "control-scheduled", "control-slot", "control-schedule-removed"))
       bindings.put(id, scheduled::observe);
+    var registrations = new ScheduleRegistrationProbe(manualFixture(), collection, slots);
+    for (String id :
+        List.of(
+            "control-schedule-change",
+            "control-existing-schedule",
+            "control-register",
+            "control-uncertain",
+            "control-schedule-update",
+            "control-last-schedule",
+            "control-schedule-failure")) bindings.put(id, registrations::observe);
     return FlowSuite.tests("control", bindings);
   }
 
