@@ -32,6 +32,33 @@ class CollectionInputsTest {
   private final String preparedPath = "/internal/v1/projects/" + project + "/schemas/1/prepared";
 
   @Test
+  void publishedV1RequiresTheApprovedFieldsButNoRecommendationOrLatestRows() throws IOException {
+    var approved = (ObjectNode) schemas().at("/projects/0/schema");
+    var first = (ObjectNode) approved.at("/fields/0");
+    first.put("recommendation_reason", "검증된 필드");
+    for (int version : List.of(1, 2)) {
+      var response = schemas();
+      ((ObjectNode) response.at("/projects/0")).put("schema_version", version);
+      try (var stub = new HttpStub()) {
+        stub.expect("POST", SCHEMAS, 200, response.toString());
+        assertThat(
+                new CollectionInputs(stub.origin(), token, json)
+                    .matchesPublishedV1(project, approved))
+            .isEqualTo(version == 1);
+      }
+    }
+    assertThat(first.has("recommendation_reason")).isTrue();
+    first.put("api_name", "renamed");
+    try (var stub = new HttpStub()) {
+      stub.expect("POST", SCHEMAS, 200, schemas().toString());
+      assertThat(
+              new CollectionInputs(stub.origin(), token, json)
+                  .matchesPublishedV1(project, approved))
+          .isFalse();
+    }
+  }
+
+  @Test
   void checksPreparedV1WithServiceCredentialsRegardlessOfFieldArrayOrder() throws IOException {
     var schema = (ObjectNode) schemas().at("/projects/0/schema");
     var fields = schema.withArray("fields");

@@ -70,7 +70,9 @@ public class RecheckRequests {
                 SELECT j.job_id,j.analysis_id FROM job j JOIN job_project_result r USING(job_id)
                 JOIN analysis a ON a.analysis_id=j.analysis_id
                 WHERE j.project_id=? AND r.project_source_id=? AND j.job_type='ANALYSIS'
-                  AND a.mode='RECHECK_SOURCE' AND a.project_id=j.project_id AND j.completed_at IS NULL
+                  AND a.mode='RECHECK_SOURCE' AND a.project_id=j.project_id
+                  AND (j.completed_at IS NULL OR EXISTS (SELECT 1 FROM approved_change c
+                        WHERE c.analysis_id=a.analysis_id AND c.project_id=j.project_id AND c.end_confirmed_at IS NULL))
                 ORDER BY j.created_at DESC LIMIT 1
                 """)
             .params(project, link)

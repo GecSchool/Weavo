@@ -65,7 +65,7 @@ public record RecheckProbe(CollectionResultProbe fixture, MockMvc mvc, InitialEn
     assertThat(queued).isTrue();
     var waiting = Map.of("waiting", queued, "outbox", outbox);
 
-    var end = endResult(change, project);
+    var end = endResult(change, project, "ABANDONED");
     var mismatch = end.deepCopy().put("event_id", UUID.randomUUID().toString());
     ((ObjectNode) mismatch.get("payload")).put("change_job_id", UUID.randomUUID().toString());
     assertThat(ends.receive(mismatch)).isEqualTo(Outcome.STALE);
@@ -123,7 +123,7 @@ public record RecheckProbe(CollectionResultProbe fixture, MockMvc mvc, InitialEn
     return waiting;
   }
 
-  private Recheck request(UUID project, UUID link) {
+  Recheck request(UUID project, UUID link) {
     try {
       var response =
           mvc.perform(
@@ -139,7 +139,7 @@ public record RecheckProbe(CollectionResultProbe fixture, MockMvc mvc, InitialEn
     }
   }
 
-  private void completeEmpty(ObjectNode command) {
+  void completeEmpty(ObjectNode command) {
     var event = fixture.completed(command, fixture.json().createObjectNode());
     var payload = (ObjectNode) event.get("payload");
     assertThat(
@@ -161,7 +161,7 @@ public record RecheckProbe(CollectionResultProbe fixture, MockMvc mvc, InitialEn
     assertThat(fixture.results().receive(event)).isEqualTo(Outcome.ACCEPTED);
   }
 
-  private ObjectNode endResult(UUID change, UUID project) {
+  ObjectNode endResult(UUID change, UUID project, String disposition) {
     var command =
         fixture
             .db()
@@ -174,11 +174,12 @@ public record RecheckProbe(CollectionResultProbe fixture, MockMvc mvc, InitialEn
             .param(change)
             .query((r, n) -> (ObjectNode) fixture.json().readTree(r.getString(1)))
             .single();
-    assertThat(command.path("payload").get("disposition").stringValue()).isEqualTo("ABANDONED");
+    assertThat(command.path("payload").get("disposition").stringValue()).isEqualTo(disposition);
     var event = Messages.resultFor(command, "dataset-end-result");
     ((ObjectNode) event.get("payload"))
         .put("project_id", project.toString())
         .put("change_job_id", change.toString())
+        .put("disposition", disposition)
         .putNull("dataset_revision")
         .putArray("committed_appends");
     return event;

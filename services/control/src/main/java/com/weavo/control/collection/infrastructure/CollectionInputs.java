@@ -68,6 +68,18 @@ public class CollectionInputs {
     }
   }
 
+  /** 이미 공개된 다른 출처를 유지한 채 동일 v1에 연결 하나를 추가할 수 있는지 확인한다. */
+  public boolean matchesPublishedV1(UUID project, JsonNode definition) {
+    var row = published(List.of(project)).get(project);
+    if (row.get("schema_version").intValue() != 1) return false;
+    var schema = definition.deepCopy();
+    for (var field : schema.path("fields")) {
+      if (!(field instanceof tools.jackson.databind.node.ObjectNode value)) return false;
+      value.remove("recommendation_reason");
+    }
+    return fields(schema).equals(fields(row.get("schema")));
+  }
+
   private static Map<String, JsonNode> fields(JsonNode definition) {
     schema(definition, "$", false);
     var fields = new HashMap<String, JsonNode>();

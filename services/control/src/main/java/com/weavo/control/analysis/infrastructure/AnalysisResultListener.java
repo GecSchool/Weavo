@@ -7,6 +7,7 @@ import com.weavo.control.collection.application.CollectionResults;
 import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.application.IssueObservations;
+import com.weavo.control.collection.application.RecheckResults;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -38,6 +39,7 @@ public class AnalysisResultListener {
   private final AppendResults appends;
   private final InitialEndResults ends;
   private final IssueObservations observations;
+  private final RecheckResults rechecks;
 
   public AnalysisResultListener(
       SqsClient sqs,
@@ -49,7 +51,9 @@ public class AnalysisResultListener {
       CollectionResults collections,
       AppendResults appends,
       InitialEndResults ends,
+      RecheckResults rechecks,
       IssueObservations observations) {
+    this.rechecks = rechecks;
     this.observations = observations;
     this.appends = appends;
     this.ends = ends;
@@ -77,6 +81,7 @@ public class AnalysisResultListener {
         var event = json.readTree(message.body());
         var outcome = results.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = edits.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = rechecks.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = changes.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
           outcome = collections.receive(event);

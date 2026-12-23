@@ -28,7 +28,8 @@ public class IngestionCommands {
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
-  UUID append(UUID collection, UUID source, UUID change, JsonNode target, JsonNode snapshot) {
+  UUID append(
+      UUID collection, UUID source, UUID change, String mode, JsonNode target, JsonNode snapshot) {
     var project = UUID.fromString(target.get("project_id").stringValue());
     var link = UUID.fromString(target.get("project_source_id").stringValue());
     // Use the definition that produced this snapshot, even if a newer connector exists now.
@@ -37,7 +38,7 @@ public class IngestionCommands {
             .put("project_id", project.toString())
             .put("project_source_id", link.toString())
             .put("source_id", source.toString())
-            .put("mode", "APPEND")
+            .put("mode", mode)
             .put("change_job_id", change == null ? null : change.toString());
     payload.set("schema_version", target.get("schema_version"));
     payload.set("connector_revision", target.get("connector_revision"));

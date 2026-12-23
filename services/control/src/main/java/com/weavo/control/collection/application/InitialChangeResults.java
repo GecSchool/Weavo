@@ -5,6 +5,7 @@ import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
 import com.weavo.worker.infrastructure.messaging.MessageValidation;
 import java.sql.Timestamp;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -14,22 +15,25 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 승인 당시의 최초 변경만 처리한다. Ingestion의 결과에는 워커 시도 ID가 없다. */
+/** 공개 전 최초 변경은 스키마를 준비하고, 공개 v1 재확인은 승인된 연결만 바로 수집한다. */
 @Service
 public class InitialChangeResults {
   private final JdbcClient db;
   private final ObjectMapper json;
   private final InitialCollections collections;
+  private final RecheckRequests rechecks;
   private final int window;
 
   public InitialChangeResults(
       JdbcClient db,
       ObjectMapper json,
       InitialCollections collections,
+      RecheckRequests rechecks,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     this.db = db;
     this.json = json;
     this.collections = collections;
+    this.rechecks = rechecks;
     this.window = window;
   }
 
@@ -41,7 +45,12 @@ public class InitialChangeResults {
       JsonNode begin,
       JsonNode request,
       boolean current,
-      boolean accepted) {}
+      boolean accepted,
+      boolean recheck) {
+    boolean addition() {
+      return "SOURCE_CHANGE".equals(begin.path("change_type").asString(""));
+    }
+  }
 
   public record Preparation(UUID project, JsonNode schema) {}
 
@@ -86,13 +95,17 @@ public class InitialChangeResults {
     if (change == null) return Outcome.UNHANDLED;
     if (change.accepted()) return Outcome.DUPLICATE;
     if (!change.current() || !belongsTo(change, payload)) return Outcome.STALE;
+    if (begin && change.recheck() && !RecheckChange.matches(db, change.parent(), job))
+      return Outcome.STALE;
 
     String status = payload.path("status").asString("");
     boolean success = "SUCCEEDED".equals(status);
     if (success) {
-      if (!payload.path("error").isNull() || (begin && !open(payload))) return Outcome.STALE;
+      if (!payload.path("error").isNull() || (begin && !open(payload, change.addition())))
+        return Outcome.STALE;
     } else if ("FAILED".equals(status)) {
       MessageValidation.messageError(payload.path("error"), "$.payload.error", false);
+      if (begin && change.recheck() && !rejected(payload)) return Outcome.STALE;
     } else {
       return Outcome.STALE;
     }
@@ -107,7 +120,10 @@ public class InitialChangeResults {
             """)
         .params(status, eventId, json.writeValueAsString(payload), job)
         .update();
-    if (success && begin) {
+    if (!success && begin && change.recheck()) {
+      reject(change);
+      rechecks.resume(change.project());
+    } else if (success && begin && !change.addition()) {
       prepare(change);
     } else if (success) {
       collections.enqueue(
@@ -115,22 +131,64 @@ public class InitialChangeResults {
           change.analysis(),
           change.parent(),
           change.candidate(),
-          change.request().get("schema"),
+          change.addition() ? approvedSchema(change) : change.request().get("schema"),
           change.begin());
     }
     return Outcome.ACCEPTED;
   }
 
-  private static boolean open(JsonNode p) {
+  private static boolean open(JsonNode p, boolean addition) {
+    var revision = p.path("dataset_revision");
     return "OPEN".equals(p.path("change_state").asString(""))
         && p.path("disposition").isNull()
-        && p.path("dataset_revision").isNull()
+        && (addition
+            ? revision.isIntegralNumber() && revision.canConvertToLong() && revision.longValue() > 0
+            : revision.isNull())
         && p.path("committed_appends").isArray()
         && p.path("committed_appends").isEmpty()
         && p.path("committed_deletions").isArray()
         && p.path("committed_deletions").isEmpty()
         && p.path("replace_committed").isBoolean()
         && !p.path("replace_committed").booleanValue();
+  }
+
+  // Ingestion에서 변경 가드를 만들기 전에 확정한 업무 거절만 해제한다.
+  private static boolean rejected(JsonNode result) {
+    var error = result.path("error");
+    return Set.of("REVISION_CONFLICT", "INVALID_CHANGE", "SOURCE_DELETED", "PROJECT_DELETED")
+            .contains(error.path("code").asString(""))
+        && (!error.hasNonNull("retryable") || !error.get("retryable").booleanValue())
+        && !result.hasNonNull("change_state")
+        && !result.hasNonNull("disposition")
+        && !result.hasNonNull("dataset_revision")
+        && (!result.hasNonNull("replace_committed")
+            || (result.get("replace_committed").isBoolean()
+                && !result.get("replace_committed").booleanValue()))
+        && empty(result, "committed_appends")
+        && empty(result, "committed_deletions");
+  }
+
+  private static boolean empty(JsonNode result, String key) {
+    return !result.hasNonNull(key) || (result.get(key).isArray() && result.get(key).isEmpty());
+  }
+
+  private void reject(Change change) {
+    var link =
+        UUID.fromString(change.begin().get("target_project_source_ids").get(0).stringValue());
+    db.sql(
+            "UPDATE project_source SET status='NEEDS_REVIEW' WHERE project_id=? AND project_source_id=?")
+        .params(change.project(), link)
+        .update();
+    db.sql("UPDATE job SET status='FAILED',completed_at=clock_timestamp() WHERE job_id=?")
+        .param(change.parent())
+        .update();
+    db.sql(
+            "UPDATE project SET status=?,current_job_id=NULL WHERE project_id=? AND current_job_id=?")
+        .params(change.addition() ? "ACTIVE" : "NEEDS_REVIEW", change.project(), change.parent())
+        .update();
+    db.sql("UPDATE approved_change SET end_confirmed_at=clock_timestamp() WHERE change_job_id=?")
+        .param(change.parent())
+        .update();
   }
 
   private static boolean belongsTo(Change c, JsonNode result) {
@@ -161,9 +219,10 @@ public class InitialChangeResults {
                      AND (child.job_id=b.job_id OR
                           (b.status='SUCCEEDED' AND b.accepted_event_id IS NOT NULL
                            AND b.ingestion_result->>'change_state'='OPEN')) AS current_change,
-                   child.accepted_event_id IS NOT NULL AS accepted
+                   child.accepted_event_id IS NOT NULL AS accepted, x.mode='RECHECK_SOURCE'
             FROM job child JOIN job parent ON parent.job_id=child.parent_job_id
             JOIN approved_change c ON c.change_job_id=parent.job_id
+            JOIN analysis x ON x.analysis_id=c.analysis_id AND x.project_id=c.project_id
             JOIN project p ON p.project_id=c.project_id
             JOIN outbox request ON request.job_id=child.job_id AND request.worker_queue='ingestion'
             JOIN job b ON b.parent_job_id=parent.job_id AND b.job_type='DATASET_APPLY'
@@ -176,10 +235,13 @@ public class InitialChangeResults {
               AND (child.job_type='SCHEMA_PREPARE' OR b.job_id=child.job_id)
               AND original.message_type='dataset.apply'
               AND original.payload->'payload'->>'operation'='BEGIN_CHANGE'
-              AND original.payload->'payload'->>'change_type'='INITIAL'
               AND original.payload->'payload'->>'project_id'=c.project_id::text
               AND original.payload->'payload'->>'change_job_id'=c.change_job_id::text
-              AND original.payload->'payload'->'expected_schema_version'='null'::jsonb
+              AND ((original.payload->'payload'->>'change_type'='INITIAL'
+                    AND original.payload->'payload'->'expected_schema_version'='null'::jsonb)
+                OR (x.mode='RECHECK_SOURCE' AND child.job_id=b.job_id
+                    AND original.payload->'payload'->>'change_type'='SOURCE_CHANGE'
+                    AND original.payload->'payload'->'expected_schema_version'='1'::jsonb))
               AND original.payload->'payload'->'target_schema_version'='1'::jsonb
             FOR UPDATE OF p,c,parent,child
             """)
@@ -196,12 +258,13 @@ public class InitialChangeResults {
                 json.readTree(r.getString(5)),
                 json.readTree(r.getString(6)),
                 r.getBoolean(7),
-                r.getBoolean(8)))
+                r.getBoolean(8),
+                r.getBoolean(9)))
         .optional()
         .orElse(null);
   }
 
-  private void prepare(Change change) {
+  private static JsonNode approvedSchema(Change change) {
     var schema = change.candidate().path("schema").deepCopy();
     MessageValidation.schema(schema, "$.payload.schema", false);
     for (var raw : schema.get("fields")) {
@@ -211,6 +274,11 @@ public class InitialChangeResults {
       if (!field.has("description")) field.putNull("description");
       MessageValidation.nonnegative(field.path("display_order"), "$.display_order", false);
     }
+    return schema;
+  }
+
+  private void prepare(Change change) {
+    var schema = approvedSchema(change);
     var payload =
         json.createObjectNode()
             .put("project_id", change.project().toString())

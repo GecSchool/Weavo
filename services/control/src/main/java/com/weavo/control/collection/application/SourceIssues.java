@@ -68,6 +68,7 @@ public class SourceIssues {
             WHERE i.project_source_id=? AND i.resolved_at IS NULL
               AND i.evidence->>'collection_job_id'=earlier.job_id::text
               AND current_run.job_id=? AND current_run.created_at>earlier.created_at
+              AND NOT EXISTS(SELECT 1 FROM analysis a WHERE a.analysis_id=current_run.analysis_id AND a.mode='RECHECK_SOURCE')
               AND r.job_id=current_run.job_id AND r.project_source_id=i.project_source_id
               AND ((i.code='EMPTY_LIST' AND r.list_item_count>0)
                 OR (i.code='EMPTY_EXTRACTION' AND ?))
