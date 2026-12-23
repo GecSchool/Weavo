@@ -74,6 +74,15 @@ class TokenIssuerTest {
   }
 
   @Test
+  void verifiesAccessTokenWithPublishedKeysAlone() {
+    var signer = issuer(publicJwks, key.toJSONString(), false, "prod");
+    var verifier = issuer(publicJwks, "", false, "prod").accessTokenDecoder();
+    var user = UUID.randomUUID();
+    var token = signer.issue(user, Instant.now());
+    assertEquals(user.toString(), verifier.decode(token).getSubject());
+  }
+
+  @Test
   void noSignerDoesNotPreventPublicKeyLookup() {
     var tokens = issuer(publicJwks, "", true, "test");
     assertEquals(200, new PublicKeysController(tokens).keys().getStatusCode().value());

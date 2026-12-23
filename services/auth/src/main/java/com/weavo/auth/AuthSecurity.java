@@ -1,5 +1,6 @@
 package com.weavo.auth;
 
+import com.weavo.auth.session.infrastructure.TokenIssuer;
 import com.weavo.http.WebApiSecurity;
 import java.util.List;
 import java.util.Map;
@@ -12,8 +13,10 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.ObjectMapper;
@@ -47,6 +50,32 @@ public class AuthSecurity {
     cors.setAllowedMethods(List.of("POST"));
     cors.setAllowedHeaders(List.of("Content-Type"));
     return cors;
+  }
+
+  @Bean
+  JwtDecoder accessTokenDecoder(TokenIssuer tokens) {
+    return tokens.accessTokenDecoder();
+  }
+
+  @Bean
+  @Order(2)
+  SecurityFilterChain profileEndpoints(
+      HttpSecurity http, ObjectMapper mapper, CorsConfiguration sessionCors) throws Exception {
+    var paths = PathPatternRequestMatcher.withDefaults();
+    String me = "/auth/v1/me";
+    var rename = paths.matcher(HttpMethod.PATCH, me);
+    var profileCors = new CorsConfiguration(sessionCors);
+    profileCors.setAllowedMethods(List.of("GET", "PATCH"));
+    profileCors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+    var cors = new UrlBasedCorsConfigurationSource();
+    cors.registerCorsConfiguration(me, profileCors);
+    http.securityMatcher(
+            new OrRequestMatcher(
+                paths.matcher(HttpMethod.GET, me), rename, paths.matcher(HttpMethod.OPTIONS, me)))
+        .cors(config -> config.configurationSource(cors))
+        // 프로필은 쿠키로 인증하지 않고 Authorization 헤더의 access JWT만 받는다.
+        .csrf(csrf -> csrf.ignoringRequestMatchers(rename));
+    return WebApiSecurity.webApi(http, mapper);
   }
 
   @Bean

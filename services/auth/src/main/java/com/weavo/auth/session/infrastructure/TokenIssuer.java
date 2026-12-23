@@ -13,6 +13,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.weavo.http.WebApiSecurity;
 import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,6 +22,9 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -111,6 +115,19 @@ public class TokenIssuer {
 
   public Map<String, Object> publicKeys() {
     return publicKeys.size() == 0 ? Map.of() : publicKeys.toJSONObject();
+  }
+
+  public JwtDecoder accessTokenDecoder() {
+    if (publicKeys.size() == 0) {
+      return token -> {
+        throw new JwtException("Auth public keys unavailable");
+      };
+    }
+    // Auth는 자신이 게시하는 공개키로 검증하므로 자체 JWKS 엔드포인트를 호출하지 않는다.
+    var decoder =
+        NimbusJwtDecoder.withJwkSource((selector, context) -> selector.select(publicKeys)).build();
+    decoder.setJwtValidator(WebApiSecurity.accessTokenValidator(issuer, audience));
+    return decoder;
   }
 
   public String issue(UUID userId, Instant issuedAt) {

@@ -1,5 +1,6 @@
 package com.weavo.auth.account.application;
 
+import com.weavo.auth.account.domain.AccountProfile;
 import com.weavo.auth.account.domain.NewPasswordPolicy;
 import com.weavo.auth.account.infrastructure.AccountRepository;
 import com.weavo.auth.verification.application.VerificationService;
@@ -36,6 +37,16 @@ public class AccountService {
     }
     return id;
   }
+
+  public AccountProfile me(UUID userId) {
+    return accounts.findActiveProfile(userId).orElseThrow(AccountForbidden::new);
+  }
+
+  public AccountProfile rename(UUID userId, String name) {
+    return accounts.renameActive(userId, name).orElseThrow(AccountForbidden::new);
+  }
+
+  public static final class AccountForbidden extends RuntimeException {}
 
   public static final class InvalidPassword extends RuntimeException {}
 

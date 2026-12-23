@@ -24,6 +24,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -47,14 +48,17 @@ public class WebApiSecurity {
       @Value("${weavo.auth.audience}") String audience) {
     var decoder =
         NimbusJwtDecoder.withJwkSetUri(origin.resolve("/auth/v1/jwks").toString()).build();
-    decoder.setJwtValidator(
-        new DelegatingOAuth2TokenValidator<Jwt>(
-            JwtValidators.createDefaultWithIssuer(issuer),
-            jwt ->
-                validClaims(jwt, audience)
-                    ? OAuth2TokenValidatorResult.success()
-                    : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"))));
+    decoder.setJwtValidator(accessTokenValidator(issuer, audience));
     return decoder;
+  }
+
+  public static OAuth2TokenValidator<Jwt> accessTokenValidator(String issuer, String audience) {
+    return new DelegatingOAuth2TokenValidator<>(
+        JwtValidators.createDefaultWithIssuer(issuer),
+        jwt ->
+            validClaims(jwt, audience)
+                ? OAuth2TokenValidatorResult.success()
+                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token")));
   }
 
   private static boolean validClaims(Jwt jwt, String audience) {
