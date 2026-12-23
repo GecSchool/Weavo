@@ -2,8 +2,10 @@ package com.weavo.control.analysis.infrastructure;
 
 import com.weavo.control.analysis.application.CandidateEditResults;
 import com.weavo.control.analysis.application.InitialAnalysisResults;
+import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
 import com.weavo.control.collection.application.InitialChangeResults;
+import com.weavo.control.collection.application.InitialEndResults;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,6 +34,8 @@ public class AnalysisResultListener {
   private final InitialAnalysisResults results;
   private final InitialChangeResults changes;
   private final CollectionResults collections;
+  private final AppendResults appends;
+  private final InitialEndResults ends;
 
   public AnalysisResultListener(
       SqsClient sqs,
@@ -40,7 +44,11 @@ public class AnalysisResultListener {
       InitialAnalysisResults results,
       CandidateEditResults edits,
       InitialChangeResults changes,
-      CollectionResults collections) {
+      CollectionResults collections,
+      AppendResults appends,
+      InitialEndResults ends) {
+    this.appends = appends;
+    this.ends = ends;
     this.collections = collections;
     this.changes = changes;
     this.edits = edits;
@@ -68,6 +76,8 @@ public class AnalysisResultListener {
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = changes.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
           outcome = collections.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = appends.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = ends.receive(event);
         if (outcome != InitialAnalysisResults.Outcome.UNHANDLED)
           sqs.deleteMessage(b -> b.queueUrl(url).receiptHandle(message.receiptHandle()));
       } catch (RuntimeException failure) {

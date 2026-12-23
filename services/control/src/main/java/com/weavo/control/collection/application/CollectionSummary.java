@@ -1,0 +1,214 @@
+package com.weavo.control.collection.application;
+
+import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
+import java.sql.Timestamp;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+/** 수집 워커의 실행 상태와 연결별 적재가 끝난 뒤의 상태를 구분한다. */
+@Service
+public class CollectionSummary {
+  private final JdbcClient db;
+  private final ObjectMapper json;
+  private final int window;
+
+  public CollectionSummary(
+      JdbcClient db,
+      ObjectMapper json,
+      @Value("${weavo.approval.start-window-seconds:600}") int window) {
+    this.db = db;
+    this.json = json;
+    this.window = window;
+  }
+
+  private record Run(UUID change, UUID project, UUID analysis) {}
+
+  private record Result(
+      UUID project,
+      UUID link,
+      String status,
+      String reason,
+      String error,
+      boolean needsAppend,
+      String append,
+      Integer normal) {
+    boolean pending() {
+      return needsAppend && (append == null || "QUEUED".equals(append) || "RUNNING".equals(append));
+    }
+
+    boolean unchanged() {
+      return !needsAppend && "NO_CHANGE".equals(reason) && "SUCCEEDED".equals(status);
+    }
+
+    boolean written() {
+      return "SUCCEEDED".equals(append) && normal != null && normal > 0;
+    }
+
+    String problem() {
+      if (error != null) return error;
+      if (unchanged()) return null;
+      if ("EMPTY_LIST".equals(reason)) return reason;
+      if (normal != null && normal == 0) return "EMPTY_EXTRACTION";
+      if (!"SUCCEEDED".equals(status)) return reason;
+      if (needsAppend && !written()) return "INGESTION_FAILED";
+      return null;
+    }
+  }
+
+  public boolean finished(UUID collection) {
+    return db.sql(
+            """
+            SELECT EXISTS(SELECT 1 FROM job j WHERE j.job_id=? AND j.job_type='COLLECTION'
+              AND j.status IN ('SUCCEEDED','PARTIAL','FAILED','CANCELLED')
+              AND NOT EXISTS (
+                SELECT 1 FROM job_project_result r LEFT JOIN job i ON i.job_id=r.ingestion_job_id
+                WHERE r.job_id=j.job_id AND r.can_ingest IS TRUE
+                  AND (i.job_id IS NULL OR i.status IN ('QUEUED','RUNNING'))))
+            """)
+        .param(collection)
+        .query(Boolean.class)
+        .single();
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void afterResult(UUID collection) {
+    var parent =
+        db.sql(
+                """
+                SELECT c.change_job_id,c.project_id,c.analysis_id
+                FROM job j JOIN approved_change c ON c.change_job_id=j.parent_job_id
+                JOIN project p ON p.project_id=c.project_id AND p.current_job_id=c.change_job_id
+                JOIN job parent ON parent.job_id=c.change_job_id
+                JOIN outbox o ON o.job_id=j.job_id AND o.message_type='collection.execute'
+                WHERE j.job_id=? AND c.end_confirmed_at IS NULL AND parent.status='RUNNING'
+                  AND o.payload->'payload'->>'execution_reason'='INITIAL'
+                FOR UPDATE OF c,parent
+                """)
+            .param(collection)
+            .query((r, n) ->
+                new Run(
+                    r.getObject(1, UUID.class),
+                    r.getObject(2, UUID.class),
+                    r.getObject(3, UUID.class)))
+            .optional();
+    for (var row : results(collection)) {
+      if (!row.pending()) reflect(collection, row, parent.isPresent());
+    }
+    if (parent.isPresent() && finished(collection)) closeIfSettled(parent.get());
+  }
+
+  private List<Result> results(UUID collection) {
+    return db.sql(
+            """
+            SELECT s.project_id,r.project_source_id,r.status,c.collection_stop_reason,
+                   coalesce(i.error->>'code',r.error->>'code'), r.can_ingest,child.status,
+                   CASE WHEN r.can_ingest THEN i.normal_extracted_record_count
+                        ELSE r.normal_extracted_record_count END
+            FROM job_project_result r JOIN job c ON c.job_id=r.job_id
+            JOIN project_source s ON s.project_source_id=r.project_source_id
+            LEFT JOIN job child ON child.job_id=r.ingestion_job_id
+            LEFT JOIN job_project_result i ON i.job_id=child.job_id AND i.project_source_id=r.project_source_id
+            WHERE r.job_id=? ORDER BY r.project_source_id
+            """)
+        .param(collection)
+        .query((r, n) ->
+            new Result(
+                r.getObject(1, UUID.class),
+                r.getObject(2, UUID.class),
+                r.getString(3),
+                r.getString(4),
+                r.getString(5),
+                r.getBoolean(6),
+                r.getString(7),
+                r.getObject(8, Integer.class)))
+        .list();
+  }
+
+  private void reflect(UUID collection, Result result, boolean initial) {
+    var problem = result.problem();
+    boolean blocked = problem != null && Set.of("ACCESS_BLOCKED", "CANCELLED").contains(problem);
+    if (problem != null) {
+      db.sql(
+              """
+              INSERT INTO source_issue(issue_id,project_id,project_source_id,code,recheck_allowed,evidence,occurred_at)
+              VALUES(?,?,?,?,?,jsonb_build_object('collection_job_id',CAST(? AS text)),clock_timestamp())
+              ON CONFLICT (project_source_id,code) WHERE resolved_at IS NULL DO NOTHING
+              """)
+          .params(UUID.randomUUID(), result.project(), result.link(), problem, blocked, collection)
+          .update();
+    }
+    if (initial) {
+      String state = result.written() ? "ACTIVE" : blocked ? "NEEDS_REVIEW" : "APPLYING";
+      db.sql("UPDATE project_source SET status=? WHERE project_source_id=? AND status='APPLYING'")
+          .params(state, result.link())
+          .update();
+    }
+    String status = problem == null ? "SUCCEEDED" : blocked ? "FAILED" : "NEEDS_REVIEW";
+    db.sql(
+            "UPDATE job_execution_link SET status=? WHERE collection_job_id=? AND project_source_id=?")
+        .params(status, collection, result.link())
+        .update();
+  }
+
+  // 변경 행 잠금 안에서 다른 출처가 끝났는지 확인한다. 복구 대기 중에는 변경을 닫지 않는다.
+  private void closeIfSettled(Run run) {
+    var statuses =
+        db.sql(
+                """
+                SELECT l.status FROM job_execution_link l
+                WHERE l.request_job_id=?
+                """)
+            .param(run.change())
+            .query(String.class)
+            .list();
+    if (statuses.isEmpty()
+        || statuses.stream().anyMatch(s -> !"SUCCEEDED".equals(s) && !"FAILED".equals(s))) return;
+    if (db.sql(
+            """
+            SELECT EXISTS(SELECT 1 FROM job j JOIN outbox o ON o.job_id=j.job_id
+              WHERE j.parent_job_id=? AND o.message_type='dataset.apply'
+                AND o.payload->'payload'->>'operation'='END_CHANGE')
+            """)
+        .param(run.change())
+        .query(Boolean.class)
+        .single()) return;
+    var id = UUID.randomUUID();
+    var now = db.sql("SELECT clock_timestamp()").query(Timestamp.class).single().toInstant();
+    var payload =
+        json.createObjectNode()
+            .put("project_id", run.project().toString())
+            .put("change_job_id", run.change().toString())
+            .put("operation", "END_CHANGE")
+            .put("disposition", statuses.contains("FAILED") ? "ABANDONED" : "COMPLETED");
+    var command =
+        new CommandEnvelope<>(
+            1,
+            "dataset.apply",
+            id.toString(),
+            run.change().toString(),
+            now.toString(),
+            now.plusSeconds(window).toString(),
+            payload);
+    db.sql(
+            """
+            INSERT INTO job(job_id,parent_job_id,project_id,analysis_id,job_type,status)
+            VALUES(?,?,?,?,'DATASET_APPLY','QUEUED')
+            """)
+        .params(id, run.change(), run.project(), run.analysis())
+        .update();
+    db.sql(
+            """
+            INSERT INTO outbox(event_id,job_id,message_type,payload,worker_queue)
+            VALUES(?,?,'dataset.apply',CAST(? AS jsonb),'ingestion')
+            """)
+        .params(UUID.randomUUID(), id, json.writeValueAsString(command))
+        .update();
+  }
+}

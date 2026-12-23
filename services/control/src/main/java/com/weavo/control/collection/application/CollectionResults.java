@@ -20,16 +20,19 @@ public class CollectionResults {
   private final JdbcClient db;
   private final ObjectMapper json;
   private final IngestionCommands ingestion;
+  private final CollectionSummary summary;
   private final String bucket;
 
   public CollectionResults(
       JdbcClient db,
       ObjectMapper json,
       IngestionCommands ingestion,
+      CollectionSummary summary,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket) {
     this.db = db;
     this.json = json;
     this.ingestion = ingestion;
+    this.summary = summary;
     this.bucket = bucket;
   }
 
@@ -95,6 +98,7 @@ public class CollectionResults {
               : null;
       recordTarget(result, link, row, child);
     }
+    summary.afterResult(result.job());
     return Outcome.ACCEPTED;
   }
 
