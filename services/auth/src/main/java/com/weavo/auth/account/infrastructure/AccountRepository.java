@@ -1,5 +1,6 @@
 package com.weavo.auth.account.infrastructure;
 
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -10,6 +11,22 @@ public class AccountRepository {
 
   public AccountRepository(JdbcClient db) {
     this.db = db;
+  }
+
+  public record LoginAccount(UUID userId, String passwordHash, String status) {
+    @Override
+    public String toString() {
+      return "LoginAccount[redacted]";
+    }
+  }
+
+  public Optional<LoginAccount> lockByEmail(String email) {
+    return db.sql(
+            "SELECT user_id, password_hash, account_status FROM account WHERE email=? FOR UPDATE")
+        .param(email)
+        .query((row, index) ->
+            new LoginAccount(row.getObject(1, UUID.class), row.getString(2), row.getString(3)))
+        .optional();
   }
 
   public boolean insertActive(UUID id, String email, String passwordHash, String displayName) {

@@ -3,12 +3,20 @@ package com.weavo.auth.verification.domain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockingDetails;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.crypto.RSASSAVerifier;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jwt.SignedJWT;
 import com.weavo.auth.verification.application.VerificationService;
 import com.weavo.auth.verification.infrastructure.MailClient;
 import com.weavo.auth.verification.infrastructure.VerificationStore;
 import com.weavo.testing.FlowSuite;
+import java.text.ParseException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +58,8 @@ class AuthFlowTest {
             this::signup,
             "auth-password-invalid",
             this::signup,
+            "auth-login",
+            this::login,
             "codeWindow",
             input -> {
               var created = Instant.parse("2026-01-01T00:00:00Z");
@@ -80,13 +90,19 @@ class AuthFlowTest {
     String email = UUID.randomUUID() + "@example.org";
     String key = VerificationStore.signupKey(email);
     try {
+      long started = System.nanoTime();
       var codes = issueCodes(email);
       String code = codes.getFirst();
       if (!input.has("validCode")) {
-        long ttl = redis.getExpire(key, TimeUnit.MILLISECONDS);
+        long remaining = redis.getExpire(key, TimeUnit.MILLISECONDS);
+        // Redis 남은 시간에는 이미 발송과 조회 시간이 빠져 있다.
+        long elapsed = Math.ceilDiv(System.nanoTime() - started, 1_000_000L);
+        long lifetime = VerificationWindow.CODE_TTL.toMillis();
+        assertTrue(remaining > 0 && remaining <= lifetime);
+        assertTrue(lifetime - remaining <= elapsed + 1, "발급부터 조회까지의 시간보다 TTL이 더 줄었습니다.");
         return Map.of(
             "digits", code.length(),
-            "ttlSeconds", Math.ceilDiv(ttl, 1000L),
+            "ttlSeconds", VerificationWindow.CODE_TTL.toSeconds(),
             "mailCalls", codes.size());
       }
 
@@ -153,6 +169,76 @@ class AuthFlowTest {
     } finally {
       redis.delete(List.of(key, key + ":cooldown"));
       db.sql("DELETE FROM account WHERE email = ?").param(email).update();
+    }
+  }
+
+  private Map<String, Object> login(JsonNode input) throws Exception {
+    assertTrue(input.path("active").booleanValue() && input.path("validPassword").booleanValue());
+    String email = UUID.randomUUID() + "@example.org";
+    String key = VerificationStore.signupKey(email);
+    try {
+      String password = "A1!" + UUID.randomUUID();
+      String proof = service.confirm(email, issueCodes(email).getFirst());
+      var signup = submit(email, proof, password);
+      assertEquals(201, signup.getStatus());
+      UUID user =
+          UUID.fromString(
+              json.readTree(signup.getContentAsByteArray()).path("user_id").stringValue());
+
+      var response =
+          mvc.perform(
+                  post("/auth/v1/login")
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(
+                          json.writeValueAsBytes(Map.of("email", email, "password", password))))
+              .andReturn()
+              .getResponse();
+      var body = json.readTree(response.getContentAsByteArray());
+      var csrf = body.path("csrf_token");
+      var cookie = response.getCookie("weavo_refresh");
+      return Map.of(
+          "http",
+          response.getStatus(),
+          "jwt",
+          validAccessToken(body.path("access_token"), user),
+          "csrf",
+          csrf.isString() && !csrf.stringValue().isBlank(),
+          "refreshCookie",
+          cookie != null
+              && cookie.getSecure()
+              && cookie.isHttpOnly()
+              && !cookie.getValue().isBlank());
+    } finally {
+      redis.delete(List.of(key, key + ":cooldown"));
+      db.sql(
+              "DELETE FROM refresh_session WHERE user_id IN (SELECT user_id FROM account WHERE email = ?)")
+          .param(email)
+          .update();
+      db.sql("DELETE FROM account WHERE email = ?").param(email).update();
+    }
+  }
+
+  private boolean validAccessToken(JsonNode accessToken, UUID user) throws Exception {
+    if (!accessToken.isString() || accessToken.stringValue().isBlank()) return false;
+    var keys = mvc.perform(get("/auth/v1/jwks")).andReturn().getResponse();
+    assertEquals(200, keys.getStatus());
+    try {
+      var jwt = SignedJWT.parse(accessToken.stringValue());
+      String kid = jwt.getHeader().getKeyID();
+      if (kid == null
+          || kid.isBlank()
+          || !JWSAlgorithm.RS256.equals(jwt.getHeader().getAlgorithm())) return false;
+      var key = JWKSet.parse(keys.getContentAsString()).getKeyByKeyId(kid);
+      if (!(key instanceof RSAKey rsa) || rsa.isPrivate() || !jwt.verify(new RSASSAVerifier(rsa)))
+        return false;
+      var claims = jwt.getJWTClaimsSet();
+      return user.toString().equals(claims.getSubject())
+          && "weavo-auth".equals(claims.getIssuer())
+          && claims.getAudience().contains("weavo-api")
+          && claims.getExpirationTime() != null
+          && claims.getExpirationTime().toInstant().isAfter(Instant.now());
+    } catch (ParseException | JOSEException invalid) {
+      return false;
     }
   }
 

@@ -26,6 +26,17 @@ Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로�
 
 가입 흐름 테스트는 로컬 PostgreSQL과 Redis를 사용하며 메일 발송만 대역으로 처리합니다. `./gradlew acceptanceTest -Pscenario=auth-signup`으로 가입과 증명 재사용 거절을 검증할 수 있습니다. 같은 방식으로 `auth-issue-code`, `auth-confirm`, `auth-password-invalid`를 선택합니다. 마지막 항목은 현재 가입 시 비밀번호 오류를 고쳐 재제출하는 경우를 검증합니다.
 
+## 로그인
+
+`POST /auth/v1/login`에 `email`과 `password`를 보냅니다. 계정 행을 잠근 뒤 ACTIVE 상태와 현재 비밀번호를 확인하고 refresh 세션을 저장합니다. 기존 비밀번호에는 신규 비밀번호 정책을 적용하지 않습니다. 로그인에 성공하면 200과 `access_token`, `csrf_token`, HttpOnly·Secure `weavo_refresh` 쿠키를 반환합니다. 계정 없음·비활성·비밀번호 불일치는 모두 401입니다. 서명키가 없거나 세션을 저장할 수 없으면 503을 반환합니다.
+
+- **로컬 실행** 시 별도의 키가 없다면 Auth를 실행할 PowerShell에서 `$env:WEAVO_EPHEMERAL_SIGNING_KEY="true"`를 설정하고 `.\gradlew.bat bootRun`을 실행합니다. local·test 프로필에서 두 키 설정이 모두 비어 있을 때만 임시 키를 생성합니다. 재시작하면 키가 바뀝니다.
+- **공유 환경**에서는 `WEAVO_SIGNING_JWK`에 단일 RSA 서명용 개인 JWK를, `WEAVO_PUBLIC_JWKS`에 같은 kid와 공개 부분을 포함하는 JWKS를 설정합니다. 서명 알고리즘은 RS256입니다. 공개키만 있으면 JWKS 조회는 가능하지만 토큰을 발급하지 않습니다. 개인키는 비밀 설정으로 주입하며 저장소나 로그에 기록하지 않습니다.
+- **수명**은 `WEAVO_ACCESS_TTL`(기본 10m), `WEAVO_REFRESH_TTL`(기본 14d, 초 단위)로 설정합니다. DB에는 refresh 값의 SHA-256 해시와 만료 시각만 저장합니다. CSRF 값은 해당 refresh 값에 결합됩니다.
+- **브라우저**에서 쿠키의 경로는 `/auth/v1`이며 기본은 SameSite=Lax입니다. 별도 사이트에서 로그인할 때만 `WEAVO_AUTH_ALLOWED_ORIGINS`에 허용할 정확한 Origin을 쉼표로 구분해 설정합니다. 목록에 일치하는 요청에는 자격 증명 CORS와 SameSite=None을 적용합니다.
+
+`./gradlew acceptanceTest -Pscenario=auth-login`은 가입부터 로그인, 공개키를 이용한 JWT 검증과 쿠키 발급까지 확인합니다. CSRF 복원·refresh 회전·로그아웃 API는 후속 작업입니다.
+
 ## 다음 작업과 검증
 
 [계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [이메일 인증 테스트](src/test/java/com/weavo/auth/verification/SignupVerificationTest.java)를 확인합니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. [AccountStatusService](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)는 계정 행 잠금 아래 상태를 Redis에 최대 60초 기록합니다. 탈퇴 API 구현 시 같은 트랜잭션 안에서 `beginWithdrawal`을 호출해 허용 상태를 먼저 차단하고 refresh 세션을 폐기합니다. 정리 접수·재시도와 확정 실패 시 상태 복구는 별도 구현합니다. SQL로 상태만 직접 바꾸면 캐시가 남습니다. 공개키와 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
