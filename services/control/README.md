@@ -122,3 +122,11 @@ Control은 `ingestion.completed`를 APPEND 요청의 작업, 대상, 버전과 �
 최초 변경은 성공한 출처를 유지합니다. 모든 연결이 종료 가능한 상태가 되면 `dataset.apply(END_CHANGE)`를 한 번 요청합니다. 복구나 재시도 판단이 남아 있으면 변경을 열어 둡니다. `dataset.applied`의 CLOSED 응답과 실제 커밋된 출처·적재 작업 목록을 대조한 뒤에만 다음 승인을 허용합니다. 일부 성공은 PARTIAL, 전체 실패는 FAILED로 구분하며 실패한 출처는 확인 필요 상태로 표시합니다.
 
 `./gradlew acceptanceTest -Pscenario=control-ingest-result`로 적재 결과를 확인합니다. `control-scheduled-summary`, `control-initial-summary`, `control-initial-all-failed`, `control-end-result`로 진행 중인 적재, 일부 성공, 전체 실패 및 종료 응답을 각각 검증합니다.
+
+### 최근 작업과 출처별 수집 이력
+
+- `GET /control/v1/projects/{p}/jobs`는 소유한 프로젝트의 최근 작업을 최대 5건 반환합니다. `?project_source_id={s}`를 붙이면 해당 연결의 실제 수집 회차를 먼저 고른 뒤 생성 시각과 작업 ID 내림차순으로 정렬합니다.
+- `GET /control/v1/jobs/{j}?project_id={p}`는 해당 프로젝트가 참여한 작업의 결과를 반환합니다. 같은 공유 출처를 쓰는 다른 프로젝트의 결과는 제외합니다.
+- 수집 작업의 상태는 워커가 마친 결과입니다. 각 출처의 상태와 정상 추출 건수에는 필요한 적재 결과까지 반영합니다. 미측정 값은 `null`로 반환합니다.
+
+`./gradlew acceptanceTest -Pscenario=control-recent`와 `./gradlew acceptanceTest -Pscenario=control-manual-scope`로 정렬, 권한, 참여 범위와 적재 전후 표시를 확인합니다.

@@ -6,6 +6,8 @@ import com.weavo.control.analysis.application.InitialAnalysisResults.Outcome;
 import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionSummary;
 import com.weavo.control.collection.application.InitialEndResults;
+import com.weavo.control.job.application.JobDetails;
+import com.weavo.control.job.infrastructure.JobQuery;
 import com.weavo.testing.Messages;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +24,8 @@ public record AppendResultProbe(
     CollectionResultProbe collected,
     AppendResults appends,
     CollectionSummary summary,
-    InitialEndResults ends) {
+    InitialEndResults ends,
+    JobQuery history) {
 
   public Object observe(JsonNode input) {
     return collected
@@ -81,7 +84,20 @@ public record AppendResultProbe(
           assertThat(status(change)).isEqualTo("RUNNING");
           assertThat(confirmed(change)).isFalse();
           assertThat(commands(change, "dataset.apply")).isEmpty();
+          verifyChange(change, "HELD", null);
         });
+  }
+
+  private void verifyChange(UUID change, String state, Integer version) {
+    var project =
+        db.sql("SELECT project_id FROM job WHERE job_id=?")
+            .param(change)
+            .query(UUID.class)
+            .single();
+    var visible = history.find(project, change).orElseThrow();
+    assertThat(visible.changeResult())
+        .isEqualTo(new JobDetails.Change("INITIAL", state, version, false));
+    assertThat(visible.status()).isEqualTo(status(change));
   }
 
   private Object initial(JsonNode input) {
@@ -89,6 +105,7 @@ public record AppendResultProbe(
     int successful = input.path("success").asInt(1);
     int failed = input.path("failed").asInt(0);
     var collection = collected.collect(change, successful + failed);
+    verifyChange(change, "APPLYING", null);
     var jobs = commands(collection, "ingestion.execute");
     assertThat(jobs).hasSize(successful + failed);
     for (int i = 0; i < jobs.size(); i++) {
@@ -97,6 +114,7 @@ public record AppendResultProbe(
       append(jobs.get(i), i < successful);
     }
     assertThat(summary.finished(collection)).isTrue();
+    verifyChange(change, "APPLYING", successful == 0 ? null : 1);
     var end = commands(change, "dataset.apply");
     assertThat(end).hasSize(1);
     var request = end.getFirst();
@@ -134,6 +152,7 @@ public record AppendResultProbe(
     assertThat(ends.receive(event)).isEqualTo(Outcome.ACCEPTED);
     assertThat(ends.receive(event)).isEqualTo(Outcome.DUPLICATE);
     assertThat(confirmed(change)).isTrue();
+    verifyChange(change, successful == 0 ? "FAILED" : "COMPLETED", successful == 0 ? null : 1);
     assertThat(status(id(request))).isEqualTo("SUCCEEDED");
     var stored = storedResult(event);
     assertThat(stored.get("committed_appends")).isEqualTo(committed);

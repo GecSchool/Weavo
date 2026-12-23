@@ -18,6 +18,7 @@ import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
+import com.weavo.control.job.JobHistoryProbe;
 import com.weavo.control.job.WorkerJobProbe;
 import com.weavo.control.job.application.JobLedger;
 import com.weavo.control.project.application.ProjectCreationService;
@@ -56,6 +57,7 @@ class ControlFlowTest {
   @Autowired AppendResults appends;
   @Autowired CollectionSummary summary;
   @Autowired InitialEndResults ends;
+  @Autowired com.weavo.control.job.infrastructure.JobQuery history;
 
   @Value("${weavo.aws.bucket:weavo-local-artifacts}")
   String bucket;
@@ -81,7 +83,8 @@ class ControlFlowTest {
     var collected =
         new CollectionResultProbe(
             db, json, transactions, ledger, leases, collectionResults, bucket);
-    new AppendResultProbe(db, json, collected, appends, summary, ends).verifyPendingRecovery();
+    new AppendResultProbe(db, json, collected, appends, summary, ends, history)
+        .verifyPendingRecovery();
   }
 
   @TestFactory
@@ -183,7 +186,7 @@ class ControlFlowTest {
             "control-no-change",
             "control-no-candidates",
             "control-skip-summary")) bindings.put(id, collected::observe);
-    var appended = new AppendResultProbe(db, json, collected, appends, summary, ends);
+    var appended = new AppendResultProbe(db, json, collected, appends, summary, ends, history);
     for (String id :
         List.of(
             "control-ingest-result",
@@ -191,6 +194,20 @@ class ControlFlowTest {
             "control-initial-summary",
             "control-initial-all-failed",
             "control-end-result")) bindings.put(id, appended::observe);
+    FlowSuite.Probe history =
+        input -> {
+          var owner = UUID.randomUUID();
+          var token =
+              Jwt.withTokenValue("job-history")
+                  .header("alg", "RS256")
+                  .subject(owner.toString())
+                  .build();
+          when(decoder.decode("job-history")).thenReturn(token);
+          when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
+          return new JobHistoryProbe(db, mvc, json, transactions, owner).observe(input);
+        };
+    bindings.put("control-recent", history);
+    bindings.put("control-manual-scope", history);
     return FlowSuite.tests("control", bindings);
   }
 
