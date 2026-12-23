@@ -32,7 +32,7 @@ public class SourceIssues {
                 VALUES(?,?,?,?,?,jsonb_build_object('collection_job_id',CAST(? AS text)),clock_timestamp())
                 ON CONFLICT (project_source_id,code) WHERE resolved_at IS NULL DO NOTHING
                 """)
-            .params(issue, project, link, code, needsReview(code), collection)
+            .params(issue, project, link, code, ZERO.contains(code), collection)
             .update();
     if (created == 1 && ZERO.contains(code)) {
       db.sql(
@@ -43,13 +43,6 @@ public class SourceIssues {
           .params(issue, project)
           .update();
     }
-  }
-
-  void allowRecheck(UUID link, String code) {
-    db.sql(
-            "UPDATE source_issue SET recheck_allowed=true WHERE project_source_id=? AND code=? AND resolved_at IS NULL")
-        .params(link, code)
-        .update();
   }
 
   void resolveTransientFailure(UUID collection, UUID link) {

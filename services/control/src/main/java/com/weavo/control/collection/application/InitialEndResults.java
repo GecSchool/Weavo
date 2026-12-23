@@ -15,9 +15,11 @@ import tools.jackson.databind.JsonNode;
 @Service
 public class InitialEndResults {
   private final JdbcClient db;
+  private final RecheckRequests rechecks;
 
-  public InitialEndResults(JdbcClient db) {
+  public InitialEndResults(JdbcClient db, RecheckRequests rechecks) {
     this.db = db;
+    this.rechecks = rechecks;
   }
 
   private record Change(
@@ -206,5 +208,6 @@ public class InitialEndResults {
     db.sql("UPDATE approved_change SET end_confirmed_at=clock_timestamp() WHERE change_job_id=?")
         .param(change.parent())
         .update();
+    rechecks.resume(change.project());
   }
 }

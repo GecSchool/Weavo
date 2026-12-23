@@ -148,7 +148,6 @@ public class CollectionSummary {
                 || (problem != null && CollectionRetries.TRANSIENT.contains(problem)));
     boolean needsReview = technical || SourceIssues.needsReview(problem);
     if (problem != null) issues.open(collection, result.project(), result.link(), problem);
-    if (technical) issues.allowRecheck(result.link(), problem);
     if (problem == null && (result.written() || result.unchanged()))
       issues.resolveTransientFailure(collection, result.link());
     issues.resolveEarlierZeros(collection, result.link(), result.written() || result.unchanged());
