@@ -35,6 +35,7 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
@@ -76,8 +77,18 @@ public class WebApiSecurity {
 
   public static SecurityFilterChain internalRead(
       HttpSecurity http, ObjectMapper mapper, String path, String token) throws Exception {
-    return http.securityMatcher(
-            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, path))
+    return internal(
+        http,
+        mapper,
+        PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, path),
+        token);
+  }
+
+  public static SecurityFilterChain internal(
+      HttpSecurity http, ObjectMapper mapper, RequestMatcher endpoint, String token)
+      throws Exception {
+    return http.securityMatcher(endpoint)
+        .csrf(csrf -> csrf.ignoringRequestMatchers(endpoint))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(rules ->

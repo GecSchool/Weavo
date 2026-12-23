@@ -37,8 +37,14 @@ public class AuthSecurity {
   SecurityFilterChain controlAccess(
       HttpSecurity http, ObjectMapper mapper, @Value("${weavo.control.token}") String token)
       throws Exception {
-    return WebApiSecurity.internalRead(
-        http, mapper, "/internal/v1/accounts/{userId}/access-status", token);
+    var paths = PathPatternRequestMatcher.withDefaults();
+    return WebApiSecurity.internal(
+        http,
+        mapper,
+        new OrRequestMatcher(
+            paths.matcher(HttpMethod.GET, "/internal/v1/accounts/{userId}/access-status"),
+            paths.matcher(HttpMethod.POST, "/internal/v1/account-deletions/{jobId}/complete")),
+        token);
   }
 
   @Bean
@@ -64,17 +70,21 @@ public class AuthSecurity {
     var paths = PathPatternRequestMatcher.withDefaults();
     String me = "/auth/v1/me";
     var rename = paths.matcher(HttpMethod.PATCH, me);
+    var withdraw = paths.matcher(HttpMethod.DELETE, me);
     var profileCors = new CorsConfiguration(sessionCors);
-    profileCors.setAllowedMethods(List.of("GET", "PATCH"));
+    profileCors.setAllowedMethods(List.of("GET", "PATCH", "DELETE"));
     profileCors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
     var cors = new UrlBasedCorsConfigurationSource();
     cors.registerCorsConfiguration(me, profileCors);
     http.securityMatcher(
             new OrRequestMatcher(
-                paths.matcher(HttpMethod.GET, me), rename, paths.matcher(HttpMethod.OPTIONS, me)))
+                paths.matcher(HttpMethod.GET, me),
+                rename,
+                withdraw,
+                paths.matcher(HttpMethod.OPTIONS, me)))
         .cors(config -> config.configurationSource(cors))
         // 프로필은 쿠키로 인증하지 않고 Authorization 헤더의 access JWT만 받는다.
-        .csrf(csrf -> csrf.ignoringRequestMatchers(rename));
+        .csrf(csrf -> csrf.ignoringRequestMatchers(rename, withdraw));
     return WebApiSecurity.webApi(http, mapper);
   }
 

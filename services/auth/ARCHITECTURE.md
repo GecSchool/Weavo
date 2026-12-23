@@ -53,16 +53,18 @@ classDiagram
 | `POST /auth/v1/logout` | `SessionService.logout` | 연결 | 쿠키·CSRF → 현재 세션 폐기 204 |
 | `GET /auth/v1/me` | `AccountService.me` | 연결 | JWT → 내 정보 |
 | `PATCH /auth/v1/me` | `AccountService.rename` | 연결 | JWT·이름 → 갱신된 내 정보 |
-| `DELETE /auth/v1/me` | `WithdrawalService.start` | 예정 | JWT → Control 접수 확인 후 202 |
+| `DELETE /auth/v1/me` | `WithdrawalService.start` | 연결 | JWT → Control 접수 확인 후 202 |
 | `POST /auth/v1/password-reset-requests` | `VerificationService.sendReset` | 연결 | email → 계정 유무를 드러내지 않는 202 |
 | `POST /auth/v1/password-reset-requests/confirm` | `VerificationService.confirmReset` | 연결 | email·code → reset_token |
 | `POST /auth/v1/password-resets` | `AccountService.resetPassword` | 연결 | email·reset_token·new_password → 204 |
 | `GET /auth/v1/csrf` | `SessionService.csrf` | 연결 | 허용 Origin·refresh 쿠키 → 세션 결합 csrf_token |
 | `GET /auth/v1/jwks` | `PublicKeysController.keys` | 연결 | 키 설정 → 공개 JWKS |
-| `POST /internal/v1/account-deletions/{job_id}/complete` | `WithdrawalService.complete` | 예정 | Control의 완료 통지 → 정리 후 재수신해도 204 |
+| `POST /internal/v1/account-deletions/{job_id}/complete` | `WithdrawalService.complete` | 연결 | Control의 완료 통지 → 정리 후 재수신해도 204 |
 | `GET /internal/v1/accounts/{user_id}/access-status` | `AccountStatusController.status` | 연결 | Control의 사용자 ID → access_status |
 
 프로필 요청은 Auth의 공개키와 공통 `WebApiSecurity`의 검증 규칙을 사용한다. [ProfileController](src/main/java/com/weavo/auth/account/api/ProfileController.java)는 인증된 JWT의 사용자 ID를 사용하고, 이름은 공백을 정리한 뒤 검증한다. AccountRepository는 조회·수정 모두 사용자 ID와 ACTIVE 상태로 제한한다. 이름 변경은 한 번의 `UPDATE ... RETURNING`으로 변경 후 프로필을 반환한다.
+
+[WithdrawalRecovery](src/main/java/com/weavo/auth/withdrawal/application/WithdrawalRecovery.java)는 30초마다 접수 결과가 없는 PENDING 요청을 최대 10건 조회한다. 조건부 갱신으로 재시도할 요청을 선점하고 트랜잭션 밖에서 Control을 호출한다. [V2](src/main/resources/db/migration/V2__account_cleanup_delivery.sql)의 시도 횟수로 최초 요청 거절과 재시도 중 거절을 구분한다. 완료 통지가 접수 기록보다 먼저 도착하면 503으로 재전송을 요청한다.
 
 ## 구현과 테스트 순서
 

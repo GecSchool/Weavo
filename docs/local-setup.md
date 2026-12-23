@@ -98,8 +98,10 @@ PostgreSQL 인스턴스 하나에 `weavo_auth`, `weavo_control`, `weavo_data`가
 | 호출 | 호출 측 설정 | 수신 측 설정 |
 |---|---|---|
 | Data → Control 프로젝트 권한 | Data의 `WEAVO_SERVICE_TOKEN` | Control의 `WEAVO_DATA_SERVICE_TOKEN` |
-| Control → Auth 계정 원본 | Control의 `WEAVO_SERVICE_TOKEN` | Auth의 `WEAVO_CONTROL_SERVICE_TOKEN` |
+| Control → Auth 계정 원본·정리 완료 통지 | Control의 `WEAVO_SERVICE_TOKEN` | Auth의 `WEAVO_CONTROL_SERVICE_TOKEN` |
 | Control → Ingestion 내부 조회 | Control의 `WEAVO_SERVICE_TOKEN` | Ingestion의 `WEAVO_CONTROL_SERVICE_TOKEN` |
+
+- Auth → Control 탈퇴 접수에는 Auth의 `WEAVO_CONTROL_ORIGIN`(기본 http://localhost:8082)과 `WEAVO_SERVICE_TOKEN`을 사용합니다. 발신 토큰을 설정하지 않으면 계정을 변경하기 전에 503을 반환합니다. Control의 정리 접수 API는 구현 예정이므로 Auth 테스트에서는 대역을 사용합니다.
 
 - Data의 `WEAVO_CONTROL_ORIGIN` 기본값은 http://localhost:8082입니다. 사용자 요청은 JWT를, 외부 레코드 조회는 X-API-Key를 사용합니다. Data는 Control에 검증된 주체 유형과 ID, 범위만 전달합니다.
 - Auth가 기록한 Redis 계정 상태의 유효기간은 60초입니다. Control은 누락·불명·장애 때만 Auth를 호출합니다. Auth와 Control은 같은 Redis 기본 노드를 사용합니다. 상태 캐시는 백업에서 복원하지 않습니다. Redis 연결·명령 제한은 각각 `WEAVO_REDIS_CONNECT_TIMEOUT`(500ms), `WEAVO_REDIS_TIMEOUT`(750ms)입니다.
