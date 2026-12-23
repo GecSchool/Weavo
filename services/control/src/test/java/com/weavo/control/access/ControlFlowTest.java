@@ -12,12 +12,15 @@ import com.weavo.control.collection.AppendResultProbe;
 import com.weavo.control.collection.CollectionResultProbe;
 import com.weavo.control.collection.InitialCollectionProbe;
 import com.weavo.control.collection.ManualCollectionProbe;
+import com.weavo.control.collection.ScheduledCollectionProbe;
 import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
+import com.weavo.control.collection.application.CollectionSlots;
 import com.weavo.control.collection.application.CollectionSummary;
 import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.application.ManualDispatch;
+import com.weavo.control.collection.application.ManualRequests;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
 import com.weavo.control.collection.infrastructure.CollectionInputs;
@@ -61,11 +64,16 @@ class ControlFlowTest {
   @Autowired CollectionSummary summary;
   @Autowired InitialEndResults ends;
   @Autowired ManualDispatch manualDispatch;
+  @Autowired ManualRequests manualRequests;
+  @Autowired CollectionSlots slots;
   @Autowired com.weavo.control.collection.application.ManualExecution manualExecution;
   @MockitoBean CollectionInputs collectionInputs;
 
   @Value("${weavo.aws.priority-queue:${WEAVO_PRIORITY_QUEUE:collection-priority-jobs}}")
   String priorityQueue;
+
+  @Value("${weavo.aws.scheduled-queue:${WEAVO_SCHEDULED_QUEUE:collection-scheduled-jobs}}")
+  String scheduledQueue;
 
   @Autowired com.weavo.control.job.infrastructure.JobQuery history;
 
@@ -85,6 +93,21 @@ class ControlFlowTest {
   @Test
   void manualRequestsFinishOnlyAfterTheirOwnResultsSettle() {
     new com.weavo.control.collection.ManualSummaryProbe(db, transactions, manualExecution).verify();
+  }
+
+  private ManualCollectionProbe manualFixture() {
+    return new ManualCollectionProbe(
+        db, mvc, json, transactions, manualDispatch, collectionInputs, priorityQueue);
+  }
+
+  private ScheduledCollectionProbe scheduledFixture() {
+    return new ScheduledCollectionProbe(
+        manualFixture(), slots, leases, collectionResults, scheduledQueue);
+  }
+
+  @Test
+  void deferredSlotSharesThePriorityRunWithAManualRequest() {
+    scheduledFixture().verifyRetryWithManual(manualRequests);
   }
 
   @Test
@@ -233,9 +256,7 @@ class ControlFlowTest {
                   .build();
           when(decoder.decode("manual-flow")).thenReturn(token);
           when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
-          return new ManualCollectionProbe(
-                  db, mvc, json, transactions, manualDispatch, collectionInputs, priorityQueue)
-              .observe(owner, input);
+          return manualFixture().observe(owner, input);
         };
     for (String id :
         List.of(
@@ -244,6 +265,11 @@ class ControlFlowTest {
             "control-manual-empty",
             "control-manual-queue",
             "control-latest-error")) bindings.put(id, manual);
+    var scheduled = scheduledFixture();
+    for (String id :
+        List.of(
+            "control-schedule", "control-scheduled", "control-slot", "control-schedule-removed"))
+      bindings.put(id, scheduled::observe);
     return FlowSuite.tests("control", bindings);
   }
 

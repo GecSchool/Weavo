@@ -138,3 +138,11 @@ Control은 `ingestion.completed`를 APPEND 요청의 작업, 대상, 버전과 �
 즉시 같은 회차에 합류할 수 없는 출처는 기존 수집과 적재가 끝날 때까지 기다립니다. 실제 발행에는 Ingestion의 공개 스키마·최신값 조회가 필요합니다. `WEAVO_INGESTION_ORIGIN`의 로컬 기본값은 `http://localhost:8084`이며 서비스 인증에는 `WEAVO_SERVICE_TOKEN`을 사용합니다. 조회 실패나 대상·버전 불일치는 다음 점검 때 재시도합니다. 최신값이 정상적으로 비어 있으면 FULL, 값이 있으면 INCREMENTAL로 요청합니다.
 
 `./gradlew acceptanceTest -Pscenario=control-manual-project`로 기존 작업 합류를 확인합니다. 개별 예약, 활성 출처 없음, 우선 큐 발행과 조회 실패는 각각 `control-manual-source`, `control-manual-empty`, `control-manual-queue`, `control-latest-error`로 확인합니다.
+
+### 정기 수집 요청
+
+Control은 `collection-schedule-requests`에서 `collection.schedule.triggered`를 수신합니다. `source_id`와 UTC `scheduled_at`이 같은 신호는 한 번 처리합니다. 발행 전 조회가 실패하면 예약을 유지합니다. 활성 연결별로 수집 방식을 정한 뒤 정기 실행은 300초 제한으로 `collection-scheduled-jobs`에 발행합니다. 두 큐는 각각 `WEAVO_SCHEDULE_QUEUE`와 `WEAVO_SCHEDULED_QUEUE`로 지정합니다.
+
+`./gradlew acceptanceTest -Pscenario=control-schedule`로 중복을 확인합니다. `control-slot`, `control-schedule-removed`, `control-scheduled`는 다음 회차, 비활성 출처의 지연 신호와 대상별 수집 방식을 검증합니다. EventBridge 일정 생성과 갱신은 별도 작업입니다.
+
+LocalStack을 실행하고 `WEAVO_QUEUE_TEST_AWS=http://127.0.0.1:4566`을 설정한 셸에서 `./gradlew test --tests '*LocalScheduleSignalTest' --rerun-tasks`를 실행하면 임시 큐에서 같은 신호를 두 번 수신한 뒤 큐 삭제 처리와 DB 예약 수를 확인합니다.

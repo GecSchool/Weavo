@@ -58,20 +58,9 @@ public record ManualCollectionProbe(
           "jobs",
           jobs);
     }
-    var source = UUID.randomUUID();
     var example = Messages.example("collection.execute").get("payload");
+    var source = source(example);
     var navigation = example.get("navigation");
-    db.sql(
-            """
-            INSERT INTO shared_source(source_id,list_url,navigation_revision,list_navigation_rules,status)
-            VALUES(?,?,?,CAST(? AS jsonb),'ACTIVE')
-            """)
-        .params(
-            source,
-            navigation.get("list_url").stringValue(),
-            example.get("navigation_revision").intValue(),
-            navigation.toString())
-        .update();
     var target = example.get("projects").get(0);
     var link = connect(project, source, example);
     var sourcePath = path + "/sources/" + link;
@@ -259,7 +248,7 @@ public record ManualCollectionProbe(
     return request;
   }
 
-  private boolean linked(UUID job, UUID execution, UUID link) {
+  boolean linked(UUID job, UUID execution, UUID link) {
     return db.sql(
             """
             SELECT EXISTS(SELECT 1 FROM job_execution_link
@@ -278,7 +267,7 @@ public record ManualCollectionProbe(
         .single();
   }
 
-  private int collections(UUID source) {
+  int collections(UUID source) {
     return db.sql("SELECT count(*) FROM job WHERE job_type='COLLECTION' AND source_id=?")
         .param(source)
         .query(Integer.class)
@@ -300,7 +289,24 @@ public record ManualCollectionProbe(
     return job;
   }
 
-  private UUID project(UUID owner) {
+  UUID source(JsonNode example) {
+    var source = UUID.randomUUID();
+    var navigation = example.get("navigation");
+    db.sql(
+            """
+            INSERT INTO shared_source(source_id,list_url,navigation_revision,list_navigation_rules,status)
+            VALUES(?,?,?,CAST(? AS jsonb),'ACTIVE')
+            """)
+        .params(
+            source,
+            navigation.get("list_url").stringValue(),
+            example.get("navigation_revision").intValue(),
+            navigation.toString())
+        .update();
+    return source;
+  }
+
+  UUID project(UUID owner) {
     var id = UUID.randomUUID();
     db.sql(
             """
@@ -312,7 +318,7 @@ public record ManualCollectionProbe(
     return id;
   }
 
-  private UUID connect(UUID project, UUID source, JsonNode example) {
+  UUID connect(UUID project, UUID source, JsonNode example) {
     var link = UUID.randomUUID();
     var target = example.get("projects").get(0);
     var connector = target.get("field_connectors").get(0);

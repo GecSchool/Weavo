@@ -16,17 +16,18 @@ public class ManualExecution {
   }
 
   // 요청별 QUEUED 결과가 후속 예약이다. 기존 실행에 포함되지 않은 예약은 그대로 둔다.
-  public void joinRunning(UUID source) {
+  public UUID joinRunning(UUID source) {
     lock(source);
     var current = busyCollection(source);
     if (current != null) attach(source, current);
+    return current;
   }
 
   void lock(UUID source) {
     db.sql("SELECT source_id FROM shared_source WHERE source_id=? FOR UPDATE")
         .param(source)
         .query(UUID.class)
-        .single();
+        .optional();
   }
 
   UUID busyCollection(UUID source) {

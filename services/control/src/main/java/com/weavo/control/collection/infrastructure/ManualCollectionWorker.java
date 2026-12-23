@@ -57,6 +57,9 @@ public class ManualCollectionWorker {
                 JOIN project_source s USING(project_source_id)
                 WHERE m.job_type='MANUAL' AND m.status='RUNNING' AND r.status='QUEUED'
                   AND s.source_id IS NOT NULL
+                UNION
+                SELECT source_id FROM collection_schedule_slot
+                WHERE NOT ignored AND collection_job_id IS NULL
                 """)
             .query(UUID.class)
             .list();
@@ -65,9 +68,7 @@ public class ManualCollectionWorker {
         dispatch.dispatch(source);
       } catch (RuntimeException failure) {
         LOG.warn(
-            "Manual collection deferred for source {} ({})",
-            source,
-            failure.getClass().getSimpleName());
+            "Collection deferred for source {} ({})", source, failure.getClass().getSimpleName());
       }
     }
   }
