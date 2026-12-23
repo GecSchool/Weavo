@@ -61,8 +61,8 @@ classDiagram
 | `POST /control/v1/projects/{p}/analyses/{a}/cancel` | `CandidateEditing.cancel` | 연결 | 예상 revision → 승인 전 취소 204 |
 | `POST /control/v1/projects/{p}/collect` | `CollectionService.requestProject` | 예정 | 프로젝트 전체 → 대표 작업 또는 409 |
 | `POST /control/v1/projects/{p}/sources/{s}/collect` | `CollectionService.requestSource` | 예정 | 연결 하나 → 수동 요청 작업 |
-| `GET /control/v1/projects/{p}/jobs` | `JobQuery.list` | 예정 | 프로젝트·선택 연결 → 최근 최대 5건 |
-| `GET /control/v1/jobs/{j}` | `JobQuery.find` | 예정 | 작업 ID·프로젝트 ID → 소유 범위 내 결과 |
+| `GET /control/v1/projects/{p}/jobs` | `JobController.list` | 연결 | 소유 프로젝트의 최근 작업 또는 선택 출처의 실제 수집 회차 최대 5건 |
+| `GET /control/v1/jobs/{j}` | `JobController.find` | 연결 | 작업 ID·필수 project_id → 해당 프로젝트의 참여 결과 |
 | `GET /internal/v1/projects/{p}/access` | `ProjectAccessController.check` | 연결 | Data의 주체·범위 → 접근 결정 |
 | `POST /internal/v1/project-sources:resolve` | `SourceQuery.resolve` | 예정 | Data의 연결 목록 → 출처 ID 대응 |
 | `POST /internal/v1/jobs/{job_id}/attempts:claim` | `WorkerAttemptController.claim` | 연결 | Analysis·Crawler → 실행 가능한 시도 선점 판정 |
@@ -99,6 +99,7 @@ classDiagram
 - 최초 FULL은 최대 600초, 정기는 300초, 그 외 FULL 포함은 300초, 나머지 순수 증분은 60초다. 리비전은 전부 FULL이다. Crawler가 항목 순서로 최신값을 일대일 비교한다. 3건 중 2건 일치 시 한 구간 더, 기준 1~2건은 모두 확인한 구간에서 끝낸다. 모든 참여자의 종료 여부를 확인한다.
 - 수동 요청마다 대표 job을 만들고 `job_execution_link`로 실제 수집·연결에 합류한다. 참여하지 않은 대상은 다음 회차로 넘긴다. `job_project_result`에 대상별 건수·오류를 기록한다. snapshot_ref와 대상별 can_ingest를 확인하고 같은 수집·연결에 적재 자식은 한 번만 생성한다. 새 후보가 있는 NO_CHANGE도 포함한다. 필요한 모든 적재가 끝나야 집계하고 같은 출처의 다음 작업을 연다.
 - 작업 목록은 프로젝트 최근 작업과 출처별 실제 수집 회차를 구분한다. 적재 자식을 새 수집으로 세지 않는다. 열린 `source_issue`는 최근 5회 밖에 있어도 조회한다.
+- [JobQueryService](src/main/java/com/weavo/control/job/application/JobQueryService.java)는 같은 읽기 트랜잭션에서 소유권과 삭제 상태를 확인한다. [JobQuery](src/main/java/com/weavo/control/job/infrastructure/JobQuery.java)는 공유 수집에 참여한 연결과 대표 요청의 실행 링크를 구분한다. 적재 대기 중에는 연결 결과를 진행 중으로 표시하고 정상 추출 건수를 비워 둔다. 최초 변경은 정상 APPEND 수신이 확인된 시점부터 공개 버전 1을 표시한다.
 
 ### 4. recovery · deletion
 
