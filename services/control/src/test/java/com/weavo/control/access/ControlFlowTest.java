@@ -11,13 +11,16 @@ import com.weavo.control.analysis.application.CandidateApproval;
 import com.weavo.control.collection.AppendResultProbe;
 import com.weavo.control.collection.CollectionResultProbe;
 import com.weavo.control.collection.InitialCollectionProbe;
+import com.weavo.control.collection.ManualCollectionProbe;
 import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
 import com.weavo.control.collection.application.CollectionSummary;
 import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
+import com.weavo.control.collection.application.ManualDispatch;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
+import com.weavo.control.collection.infrastructure.CollectionInputs;
 import com.weavo.control.job.JobHistoryProbe;
 import com.weavo.control.job.WorkerJobProbe;
 import com.weavo.control.job.application.JobLedger;
@@ -57,6 +60,13 @@ class ControlFlowTest {
   @Autowired AppendResults appends;
   @Autowired CollectionSummary summary;
   @Autowired InitialEndResults ends;
+  @Autowired ManualDispatch manualDispatch;
+  @Autowired com.weavo.control.collection.application.ManualExecution manualExecution;
+  @MockitoBean CollectionInputs collectionInputs;
+
+  @Value("${weavo.aws.priority-queue:${WEAVO_PRIORITY_QUEUE:collection-priority-jobs}}")
+  String priorityQueue;
+
   @Autowired com.weavo.control.job.infrastructure.JobQuery history;
 
   @Value("${weavo.aws.bucket:weavo-local-artifacts}")
@@ -71,6 +81,11 @@ class ControlFlowTest {
   @Autowired TransactionTemplate transactions;
   @MockitoBean JwtDecoder decoder;
   @MockitoBean AccountAccess accounts;
+
+  @Test
+  void manualRequestsFinishOnlyAfterTheirOwnResultsSettle() {
+    new com.weavo.control.collection.ManualSummaryProbe(db, transactions, manualExecution).verify();
+  }
 
   @Test
   void rejectedInitialChangeDoesNotStartOrCloseAnUnconfirmedChange() {
@@ -208,6 +223,27 @@ class ControlFlowTest {
         };
     bindings.put("control-recent", history);
     bindings.put("control-manual-scope", history);
+    FlowSuite.Probe manual =
+        input -> {
+          var owner = UUID.randomUUID();
+          var token =
+              Jwt.withTokenValue("manual-flow")
+                  .header("alg", "RS256")
+                  .subject(owner.toString())
+                  .build();
+          when(decoder.decode("manual-flow")).thenReturn(token);
+          when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
+          return new ManualCollectionProbe(
+                  db, mvc, json, transactions, manualDispatch, collectionInputs, priorityQueue)
+              .observe(owner, input);
+        };
+    for (String id :
+        List.of(
+            "control-manual-project",
+            "control-manual-source",
+            "control-manual-empty",
+            "control-manual-queue",
+            "control-latest-error")) bindings.put(id, manual);
     return FlowSuite.tests("control", bindings);
   }
 

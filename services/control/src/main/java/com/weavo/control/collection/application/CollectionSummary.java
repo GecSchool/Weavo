@@ -17,14 +17,17 @@ import tools.jackson.databind.ObjectMapper;
 public class CollectionSummary {
   private final JdbcClient db;
   private final ObjectMapper json;
+  private final ManualExecution manual;
   private final int window;
 
   public CollectionSummary(
       JdbcClient db,
       ObjectMapper json,
+      ManualExecution manual,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     this.db = db;
     this.json = json;
+    this.manual = manual;
     this.window = window;
   }
 
@@ -101,6 +104,7 @@ public class CollectionSummary {
     for (var row : results(collection)) {
       if (!row.pending()) reflect(collection, row, parent.isPresent());
     }
+    manual.refresh(collection);
     if (parent.isPresent() && finished(collection)) closeIfSettled(parent.get());
   }
 
@@ -152,7 +156,11 @@ public class CollectionSummary {
     }
     String status = problem == null ? "SUCCEEDED" : blocked ? "FAILED" : "NEEDS_REVIEW";
     db.sql(
-            "UPDATE job_execution_link SET status=? WHERE collection_job_id=? AND project_source_id=?")
+            """
+            UPDATE job_execution_link l SET status=? FROM job j
+            WHERE l.collection_job_id=? AND l.project_source_id=?
+              AND j.job_id=l.request_job_id AND j.job_type<>'MANUAL'
+            """)
         .params(status, collection, result.link())
         .update();
   }

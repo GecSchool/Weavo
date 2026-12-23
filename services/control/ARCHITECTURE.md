@@ -59,8 +59,8 @@ classDiagram
 | `POST /control/v1/projects/{p}/sources/{s}/recheck` | `RecoveryService.recheck` | 예정 | 열린 0건 문제 → 202 분석·작업 ID |
 | `GET /control/v1/projects/{p}/schema` | `SchemaQuery.find` | 예정 | 프로젝트 → 활성 스키마·API 버전 |
 | `POST /control/v1/projects/{p}/analyses/{a}/cancel` | `CandidateEditing.cancel` | 연결 | 예상 revision → 승인 전 취소 204 |
-| `POST /control/v1/projects/{p}/collect` | `CollectionService.requestProject` | 예정 | 프로젝트 전체 → 대표 작업 또는 409 |
-| `POST /control/v1/projects/{p}/sources/{s}/collect` | `CollectionService.requestSource` | 예정 | 연결 하나 → 수동 요청 작업 |
+| `POST /control/v1/projects/{p}/collect` | `ManualCollectionController.collect` | 연결 | 프로젝트 전체 → 대표 작업 또는 409 |
+| `POST /control/v1/projects/{p}/sources/{s}/collect` | `ManualCollectionController.collect` | 연결 | 연결 하나 → 수동 요청 작업 |
 | `GET /control/v1/projects/{p}/jobs` | `JobController.list` | 연결 | 소유 프로젝트의 최근 작업 또는 선택 출처의 실제 수집 회차 최대 5건 |
 | `GET /control/v1/jobs/{j}` | `JobController.find` | 연결 | 작업 ID·필수 project_id → 해당 프로젝트의 참여 결과 |
 | `GET /internal/v1/projects/{p}/access` | `ProjectAccessController.check` | 연결 | Data의 주체·범위 → 접근 결정 |
@@ -98,6 +98,8 @@ classDiagram
 - 수집 직전 Ingestion의 최신값 응답을 [LatestRecordCoverage.verify](src/main/java/com/weavo/control/collection/domain/LatestRecordCoverage.java)로 대조한다. 대상별 배열이 비면 FULL, 대상 자체가 빠지면 요청 전체를 보류한다. 이 규칙은 **대상 집합만** 검사한다. 최신 0~3건의 형식·활성 버전·커넥터와 연결 소유는 호출부가 다시 검사한다.
 - 최초 FULL은 최대 600초, 정기는 300초, 그 외 FULL 포함은 300초, 나머지 순수 증분은 60초다. 리비전은 전부 FULL이다. Crawler가 항목 순서로 최신값을 일대일 비교한다. 3건 중 2건 일치 시 한 구간 더, 기준 1~2건은 모두 확인한 구간에서 끝낸다. 모든 참여자의 종료 여부를 확인한다.
 - 수동 요청마다 대표 job을 만들고 `job_execution_link`로 실제 수집·연결에 합류한다. 참여하지 않은 대상은 다음 회차로 넘긴다. `job_project_result`에 대상별 건수·오류를 기록한다. snapshot_ref와 대상별 can_ingest를 확인하고 같은 수집·연결에 적재 자식은 한 번만 생성한다. 새 후보가 있는 NO_CHANGE도 포함한다. 필요한 모든 적재가 끝나야 집계하고 같은 출처의 다음 작업을 연다.
+- [ManualRequests](src/main/java/com/weavo/control/collection/application/ManualRequests.java)는 요청 시 대상별 대기 행을 먼저 기록한다. [ManualExecution](src/main/java/com/weavo/control/collection/application/ManualExecution.java)은 진행 중인 실행과 대상이 같으면 연결하고, 요청 범위 안의 수집·적재 결과만 집계한다. 별도 워커는 남은 대기 행을 재조회하므로 프로세스가 재시작되어도 예약이 유지된다.
+- [ManualDispatch](src/main/java/com/weavo/control/collection/application/ManualDispatch.java)는 공유 출처 잠금을 풀고 Ingestion에서 공개 스키마와 최신값을 조회한다. 잠금을 다시 얻어 활성 대상, 커넥터와 탐색 규칙을 재확인하고 실제 수집과 대상별 원장, 우선 큐 발행 대기를 같은 트랜잭션에 저장한다.
 - 작업 목록은 프로젝트 최근 작업과 출처별 실제 수집 회차를 구분한다. 적재 자식을 새 수집으로 세지 않는다. 열린 `source_issue`는 최근 5회 밖에 있어도 조회한다.
 - [JobQueryService](src/main/java/com/weavo/control/job/application/JobQueryService.java)는 같은 읽기 트랜잭션에서 소유권과 삭제 상태를 확인한다. [JobQuery](src/main/java/com/weavo/control/job/infrastructure/JobQuery.java)는 공유 수집에 참여한 연결과 대표 요청의 실행 링크를 구분한다. 적재 대기 중에는 연결 결과를 진행 중으로 표시하고 정상 추출 건수를 비워 둔다. 최초 변경은 정상 APPEND 수신이 확인된 시점부터 공개 버전 1을 표시한다.
 

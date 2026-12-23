@@ -130,3 +130,11 @@ Control은 `ingestion.completed`를 APPEND 요청의 작업, 대상, 버전과 �
 - 수집 작업의 상태는 워커가 마친 결과입니다. 각 출처의 상태와 정상 추출 건수에는 필요한 적재 결과까지 반영합니다. 미측정 값은 `null`로 반환합니다.
 
 `./gradlew acceptanceTest -Pscenario=control-recent`와 `./gradlew acceptanceTest -Pscenario=control-manual-scope`로 정렬, 권한, 참여 범위와 적재 전후 표시를 확인합니다.
+
+### 수동 수집
+
+`POST /control/v1/projects/{p}/collect`는 소유 프로젝트의 활성 출처 전체를, `POST /control/v1/projects/{p}/sources/{s}/collect`는 지정한 프로젝트 출처 하나를 접수합니다. 요청 본문은 없습니다. 202 응답의 `job_id`로 작업을 조회합니다. 프로젝트 전체 요청에 활성 출처가 없으면 409와 `NO_ACTIVE_SOURCES`를 반환합니다.
+
+즉시 같은 회차에 합류할 수 없는 출처는 기존 수집과 적재가 끝날 때까지 기다립니다. 실제 발행에는 Ingestion의 공개 스키마·최신값 조회가 필요합니다. `WEAVO_INGESTION_ORIGIN`의 로컬 기본값은 `http://localhost:8084`이며 서비스 인증에는 `WEAVO_SERVICE_TOKEN`을 사용합니다. 조회 실패나 대상·버전 불일치는 다음 점검 때 재시도합니다. 최신값이 정상적으로 비어 있으면 FULL, 값이 있으면 INCREMENTAL로 요청합니다.
+
+`./gradlew acceptanceTest -Pscenario=control-manual-project`로 기존 작업 합류를 확인합니다. 개별 예약, 활성 출처 없음, 우선 큐 발행과 조회 실패는 각각 `control-manual-source`, `control-manual-empty`, `control-manual-queue`, `control-latest-error`로 확인합니다.
