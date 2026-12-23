@@ -14,12 +14,14 @@ import com.weavo.control.collection.InitialCollectionProbe;
 import com.weavo.control.collection.ManualCollectionProbe;
 import com.weavo.control.collection.ScheduleRegistrationProbe;
 import com.weavo.control.collection.ScheduledCollectionProbe;
+import com.weavo.control.collection.ZeroIssueProbe;
 import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
 import com.weavo.control.collection.application.CollectionSlots;
 import com.weavo.control.collection.application.CollectionSummary;
 import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
+import com.weavo.control.collection.application.IssueObservations;
 import com.weavo.control.collection.application.ManualDispatch;
 import com.weavo.control.collection.application.ManualRequests;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
@@ -61,6 +63,7 @@ class ControlFlowTest {
   @Autowired CandidateApproval approval;
   @Autowired InitialChangeResults initialChanges;
   @Autowired CollectionResults collectionResults;
+  @Autowired IssueObservations observations;
   @Autowired AppendResults appends;
   @Autowired CollectionSummary summary;
   @Autowired InitialEndResults ends;
@@ -94,6 +97,33 @@ class ControlFlowTest {
   @Test
   void manualRequestsFinishOnlyAfterTheirOwnResultsSettle() {
     new com.weavo.control.collection.ManualSummaryProbe(db, transactions, manualExecution).verify();
+  }
+
+  private ZeroIssueProbe zeroFixture() {
+    return new ZeroIssueProbe(
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket),
+        observations);
+  }
+
+  @Test
+  void rejectsUnrelatedIngestionIssues() {
+    zeroFixture().verifyIngestion();
+  }
+
+  @Test
+  void lateFieldErrorsBelongOnlyToTheLatestPartialAppend() {
+    zeroFixture().verifyLateAppendIssue(appends);
+  }
+
+  @Test
+  void sharedEmptyListAndPerConnectionZeroHaveDifferentRecipients() {
+    zeroFixture().verifyScope();
+  }
+
+  @Test
+  void emptyInitialCollectionAbandonsOnlyAfterCompletion() {
+    zeroFixture().verifyInitial();
   }
 
   private ManualCollectionProbe manualFixture() {
@@ -233,7 +263,11 @@ class ControlFlowTest {
             "control-no-change",
             "control-no-candidates",
             "control-skip-summary")) bindings.put(id, collected::observe);
+    var zero = new ZeroIssueProbe(collected, observations);
+    for (String id : List.of("control-zero-list", "control-zero-values", "control-late-issue"))
+      bindings.put(id, zero::observe);
     var appended = new AppendResultProbe(db, json, collected, appends, summary, ends, history);
+    bindings.put("control-notify", appended::notification);
     for (String id :
         List.of(
             "control-ingest-result",

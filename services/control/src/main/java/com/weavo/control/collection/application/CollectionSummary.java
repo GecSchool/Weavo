@@ -3,7 +3,6 @@ package com.weavo.control.collection.application;
 import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
 import java.sql.Timestamp;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,16 +17,19 @@ public class CollectionSummary {
   private final JdbcClient db;
   private final ObjectMapper json;
   private final ManualExecution manual;
+  private final SourceIssues issues;
   private final int window;
 
   public CollectionSummary(
       JdbcClient db,
       ObjectMapper json,
       ManualExecution manual,
+      SourceIssues issues,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     this.db = db;
     this.json = json;
     this.manual = manual;
+    this.issues = issues;
     this.window = window;
   }
 
@@ -137,24 +139,16 @@ public class CollectionSummary {
 
   private void reflect(UUID collection, Result result, boolean initial) {
     var problem = result.problem();
-    boolean blocked = problem != null && Set.of("ACCESS_BLOCKED", "CANCELLED").contains(problem);
-    if (problem != null) {
-      db.sql(
-              """
-              INSERT INTO source_issue(issue_id,project_id,project_source_id,code,recheck_allowed,evidence,occurred_at)
-              VALUES(?,?,?,?,?,jsonb_build_object('collection_job_id',CAST(? AS text)),clock_timestamp())
-              ON CONFLICT (project_source_id,code) WHERE resolved_at IS NULL DO NOTHING
-              """)
-          .params(UUID.randomUUID(), result.project(), result.link(), problem, blocked, collection)
-          .update();
-    }
+    boolean needsReview = SourceIssues.needsReview(problem);
+    if (problem != null) issues.open(collection, result.project(), result.link(), problem);
+    issues.resolveEarlierZeros(collection, result.link(), result.written() || result.unchanged());
     if (initial) {
-      String state = result.written() ? "ACTIVE" : blocked ? "NEEDS_REVIEW" : "APPLYING";
+      String state = result.written() ? "ACTIVE" : needsReview ? "NEEDS_REVIEW" : "APPLYING";
       db.sql("UPDATE project_source SET status=? WHERE project_source_id=? AND status='APPLYING'")
           .params(state, result.link())
           .update();
     }
-    String status = problem == null ? "SUCCEEDED" : blocked ? "FAILED" : "NEEDS_REVIEW";
+    String status = problem == null ? "SUCCEEDED" : needsReview ? "FAILED" : "NEEDS_REVIEW";
     db.sql(
             """
             UPDATE job_execution_link l SET status=? FROM job j
