@@ -43,7 +43,9 @@ public class CollectionSummary {
       String error,
       boolean needsAppend,
       String append,
-      Integer normal) {
+      Integer normal,
+      UUID failureJob,
+      String failure) {
     boolean pending() {
       return needsAppend && (append == null || "QUEUED".equals(append) || "RUNNING".equals(append));
     }
@@ -118,7 +120,9 @@ public class CollectionSummary {
             SELECT s.project_id,r.project_source_id,r.status,c.collection_stop_reason,
                    coalesce(i.error->>'code',r.error->>'code'), r.can_ingest,child.status,
                    CASE WHEN r.can_ingest THEN i.normal_extracted_record_count
-                        ELSE r.normal_extracted_record_count END
+                        ELSE r.normal_extracted_record_count END,
+                   CASE WHEN i.error->>'code' IS NOT NULL THEN i.job_id ELSE c.job_id END,
+                   CASE WHEN i.error->>'code' IS NOT NULL THEN i.error::text ELSE r.error::text END
             FROM job_project_result r JOIN job c ON c.job_id=r.job_id
             JOIN project_source s ON s.project_source_id=r.project_source_id
             LEFT JOIN job child ON child.job_id=r.ingestion_job_id
@@ -135,7 +139,9 @@ public class CollectionSummary {
                 r.getString(5),
                 r.getBoolean(6),
                 r.getString(7),
-                r.getObject(8, Integer.class)))
+                r.getObject(8, Integer.class),
+                r.getObject(9, UUID.class),
+                r.getString(10)))
         .list();
   }
 
@@ -159,7 +165,13 @@ public class CollectionSummary {
                     .param(collection)
                     .query(Boolean.class)
                     .single());
-    if (problem != null) issues.open(collection, result.project(), result.link(), problem);
+    if (problem != null) {
+      issues.open(collection, result.project(), result.link(), problem);
+      if (result.failure() != null && RepairEvidence.supports(problem)) {
+        issues.recordFailure(
+            collection, result.failureJob(), result.link(), json.readTree(result.failure()), null);
+      }
+    }
     if (problem == null && (result.written() || result.unchanged()))
       issues.resolveTransientFailure(collection, result.link());
     issues.resolveEarlierZeros(collection, result.link(), result.written() || result.unchanged());

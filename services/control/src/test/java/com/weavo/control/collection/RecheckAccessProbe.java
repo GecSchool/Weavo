@@ -52,7 +52,7 @@ public record RecheckAccessProbe(CollectionResultProbe fixture, MockMvc mvc) {
               .update();
           request(project, id(payload, "source_id"), 404);
           request(project, link, 409);
-          var issues = new SourceIssues(db);
+          var issues = new SourceIssues(db, fixture.json());
           issues.open(collection, project, link, "ACCESS_BLOCKED");
           db.sql("UPDATE source_issue SET recheck_allowed=true WHERE project_source_id=?")
               .param(link)

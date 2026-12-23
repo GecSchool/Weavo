@@ -66,8 +66,10 @@ public class IssueObservations {
             .params(eventId, job, attempt)
             .update()
         == 0) return Outcome.DUPLICATE;
-    for (var participant : participants)
+    for (var participant : participants) {
       issues.open(collection, participant.project(), participant.link(), code);
+      issues.recordFailure(collection, job, participant.link(), payload.get("error"), payload);
+    }
     return Outcome.ACCEPTED;
   }
 
@@ -85,6 +87,7 @@ public class IssueObservations {
     }
     if (shared) {
       return !"EMPTY_EXTRACTION".equals(code)
+          && !RepairEvidence.fieldFailure(code)
           && fields.isEmpty()
           && p.path("project_id").isNull()
           && p.path("project_source_id").isNull()
@@ -102,8 +105,7 @@ public class IssueObservations {
   // 일부 행만 실패하면 정상 적재 결과에는 필드 오류가 없다. 최신 반복 수집의 별도 통지도 받는다.
   private UUID appendCollection(UUID job, JsonNode payload) {
     boolean fieldFailure =
-        Set.of("FIELD_EXTRACTION_FAILED", "TYPE_CONVERSION_FAILED", "PARSER_FAILED")
-            .contains(payload.path("error").path("code").stringValue());
+        RepairEvidence.fieldFailure(payload.path("error").path("code").stringValue());
     return db.sql(
             """
             SELECT c.job_id FROM job j JOIN job c ON c.job_id=j.parent_job_id AND c.source_id=j.source_id
