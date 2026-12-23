@@ -99,18 +99,7 @@ public record RecheckResultProbe(
         .isEqualTo(published ? "ACTIVE" : "NEEDS_REVIEW");
 
     var request = api.request(project, link);
-    var command =
-        fixture
-            .db()
-            .sql(
-                """
-                SELECT payload::text FROM outbox
-                WHERE job_id=? AND message_type='analysis.execute' AND worker_queue='analysis'
-                """)
-            .param(request.jobId())
-            .query((r, n) -> (ObjectNode) fixture.json().readTree(r.getString(1)))
-            .single();
-    assertThat(id(command.get("payload"), "analysis_id")).isEqualTo(request.analysisId());
+    var command = analysisCommand(request.jobId(), request.analysisId());
     if (scenario == Case.FAILED_VALIDATION) {
       var event = Messages.resultFor(command, "analysis.completed");
       var attempt = UUID.randomUUID();
@@ -280,7 +269,23 @@ public record RecheckResultProbe(
           .isOne();
   }
 
-  private void analyze(ObjectNode command, UUID project, UUID link, boolean published) {
+  ObjectNode analysisCommand(UUID job, UUID analysis) {
+    var command =
+        fixture
+            .db()
+            .sql(
+                """
+                SELECT payload::text FROM outbox
+                WHERE job_id=? AND message_type='analysis.execute' AND worker_queue='analysis'
+                """)
+            .param(job)
+            .query((r, n) -> (ObjectNode) fixture.json().readTree(r.getString(1)))
+            .single();
+    assertThat(id(command.get("payload"), "analysis_id")).isEqualTo(analysis);
+    return command;
+  }
+
+  void analyze(ObjectNode command, UUID project, UUID link, boolean published) {
     var event = Messages.resultFor(command, "analysis.completed");
     var request = command.get("payload");
     var payload = (ObjectNode) event.get("payload");
@@ -353,7 +358,7 @@ public record RecheckResultProbe(
     }
   }
 
-  private ObjectNode collect(ObjectNode command, JsonNode input, boolean partial) {
+  ObjectNode collect(ObjectNode command, JsonNode input, boolean partial) {
     var event = fixture.completed(command, input);
     var payload = (ObjectNode) event.get("payload");
     var job = id(command, "job_id");
@@ -371,6 +376,10 @@ public record RecheckResultProbe(
           Messages.example("collection-empty-extraction-null-skips").path("payload").get("error"));
     }
     assertThat(fixture.results().receive(event)).isEqualTo(Outcome.ACCEPTED);
+    return append(job, partial ? 17 : 18);
+  }
+
+  ObjectNode append(UUID job, int revision) {
     var append = command(job, "ingestion.execute");
     var completed = Messages.resultFor(append, "ingestion.completed");
     var data = (ObjectNode) completed.get("payload");
@@ -383,13 +392,13 @@ public record RecheckResultProbe(
             "connector_revision",
             "mode",
             "change_job_id")) data.set(field, append.get("payload").get(field));
-    data.put("dataset_revision", partial ? 17 : 18);
+    data.put("dataset_revision", revision);
     assertThat(appends.receive(completed)).isEqualTo(Outcome.ACCEPTED);
     assertThat(appends.receive(completed)).isEqualTo(Outcome.DUPLICATE);
     return completed;
   }
 
-  private void close(ObjectNode end, ObjectNode append) {
+  void close(ObjectNode end, ObjectNode append) {
     var payload = (ObjectNode) end.get("payload");
     payload.set("dataset_revision", append.get("payload").get("dataset_revision"));
     var committed = payload.putArray("committed_appends").addObject();

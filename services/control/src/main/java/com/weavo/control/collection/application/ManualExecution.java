@@ -1,5 +1,6 @@
 package com.weavo.control.collection.application;
 
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -15,11 +16,28 @@ public class ManualExecution {
     this.db = db;
   }
 
+  UUID queue(UUID project, List<UUID> links, UUID recheck) {
+    var job = UUID.randomUUID();
+    db.sql(
+            """
+            INSERT INTO job(job_id,project_id,parent_job_id,job_type,status,started_at)
+            VALUES(?,?,?,'MANUAL','RUNNING',clock_timestamp())
+            """)
+        .params(job, project, recheck)
+        .update();
+    for (var link : links) {
+      db.sql("INSERT INTO job_project_result(job_id,project_source_id,status) VALUES(?,?,'QUEUED')")
+          .params(job, link)
+          .update();
+    }
+    return job;
+  }
+
   // 요청별 QUEUED 결과가 후속 예약이다. 기존 실행에 포함되지 않은 예약은 그대로 둔다.
   public UUID joinRunning(UUID source) {
     lock(source);
     var current = busyCollection(source);
-    if (current != null) attach(source, current);
+    if (current != null) attach(source, current, false);
     return current;
   }
 
@@ -46,6 +64,11 @@ public class ManualExecution {
   }
 
   void attach(UUID source, UUID collection) {
+    attach(source, collection, true);
+  }
+
+  // 재확인 요청은 검증 전에 시작한 수집에 합류하지 않고 다음 신규 실행을 기다린다.
+  private void attach(UUID source, UUID collection, boolean fresh) {
     var added =
         db.sql(
                 """
@@ -55,11 +78,12 @@ public class ManualExecution {
                 JOIN project_source s ON s.project_source_id=r.project_source_id AND s.project_id=m.project_id
                 JOIN job_project_result c ON c.job_id=? AND c.project_source_id=s.project_source_id
                 WHERE m.job_type='MANUAL' AND m.status='RUNNING' AND s.source_id=? AND r.status='QUEUED'
+                  AND (? OR m.parent_job_id IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM job_execution_link l WHERE l.request_job_id=m.job_id
                                      AND l.project_source_id=r.project_source_id)
                 ON CONFLICT DO NOTHING
                 """)
-            .params(collection, source)
+            .params(collection, source, fresh)
             .update();
     if (added > 0) refresh(collection);
   }

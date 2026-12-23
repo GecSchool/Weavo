@@ -56,19 +56,7 @@ public class ManualRequests {
       return link == null ? Rejection.NO_ACTIVE_SOURCES : Rejection.PROJECT_SOURCE_NOT_FOUND;
     }
 
-    var job = UUID.randomUUID();
-    db.sql(
-            """
-            INSERT INTO job(job_id,project_id,job_type,status,started_at)
-            VALUES(?,?,'MANUAL','RUNNING',clock_timestamp())
-            """)
-        .params(job, project)
-        .update();
-    for (var target : targets) {
-      db.sql("INSERT INTO job_project_result(job_id,project_source_id,status) VALUES(?,?,'QUEUED')")
-          .params(job, target.link())
-          .update();
-    }
+    var job = execution.queue(project, targets.stream().map(Target::link).toList(), null);
     // 전체 대상을 먼저 기록한 뒤 공유 출처 잠금을 항상 같은 순서로 획득한다.
     targets.stream().map(Target::source).distinct().forEachOrdered(execution::joinRunning);
     return new Accepted(job);
