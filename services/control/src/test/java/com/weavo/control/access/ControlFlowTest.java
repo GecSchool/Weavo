@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.weavo.control.analysis.InitialAnalysisProbe;
 import com.weavo.control.analysis.application.CandidateApproval;
+import com.weavo.control.collection.ActiveRecheckProbe;
 import com.weavo.control.collection.AppendResultProbe;
 import com.weavo.control.collection.CollectionResultProbe;
 import com.weavo.control.collection.CollectionRetryProbe;
@@ -119,6 +120,17 @@ class ControlFlowTest {
     when(decoder.decode("recheck-flow")).thenReturn(token);
     when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
     return owner;
+  }
+
+  @Test
+  void aVerifiedPublicSourceCollectsAgainWithoutOpeningAChange() {
+    var collected =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    var prior =
+        new RecheckResultProbe(
+            collected, mvc, ends, rechecks, objects, collectionInputs, initialChanges, appends);
+    new ActiveRecheckProbe(prior, manualDispatch).verify(recheckOwner());
   }
 
   @Test

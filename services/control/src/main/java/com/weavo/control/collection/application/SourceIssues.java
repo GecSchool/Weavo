@@ -67,7 +67,12 @@ public class SourceIssues {
             FROM job earlier, job current_run, job_project_result r
             WHERE i.project_source_id=? AND i.resolved_at IS NULL
               AND i.evidence->>'collection_job_id'=earlier.job_id::text
-              AND current_run.job_id=? AND current_run.created_at>earlier.created_at
+              AND current_run.job_id=? AND current_run.job_id<>earlier.job_id
+              AND (current_run.created_at>earlier.created_at OR EXISTS (
+                SELECT 1 FROM job_execution_link l JOIN job m ON m.job_id=l.request_job_id
+                JOIN source_recheck q ON q.job_id=m.parent_job_id
+                WHERE l.collection_job_id=current_run.job_id AND l.project_source_id=i.project_source_id
+                  AND q.issue_id=i.issue_id AND m.job_type='MANUAL'))
               AND NOT EXISTS(SELECT 1 FROM analysis a WHERE a.analysis_id=current_run.analysis_id AND a.mode='RECHECK_SOURCE')
               AND r.job_id=current_run.job_id AND r.project_source_id=i.project_source_id
               AND ((i.code='EMPTY_LIST' AND r.list_item_count>0)

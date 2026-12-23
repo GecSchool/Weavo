@@ -8,6 +8,7 @@ import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
 import com.weavo.worker.infrastructure.messaging.MessageValidation;
 import java.sql.Timestamp;
 import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -24,6 +25,7 @@ public class RecheckResults {
   private final TransactionTemplate transactions;
   private final AnalysisSamples samples;
   private final CollectionInputs inputs;
+  private final ManualExecution execution;
   private final String bucket;
   private final int window;
 
@@ -33,6 +35,7 @@ public class RecheckResults {
       TransactionTemplate transactions,
       AnalysisSamples samples,
       CollectionInputs inputs,
+      ManualExecution execution,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     this.db = db;
@@ -40,6 +43,7 @@ public class RecheckResults {
     this.transactions = transactions;
     this.samples = samples;
     this.inputs = inputs;
+    this.execution = execution;
     this.bucket = bucket;
     this.window = window;
   }
@@ -75,7 +79,6 @@ public class RecheckResults {
       return Outcome.STALE;
     // S3와 Ingestion의 조회 중에는 프로젝트 잠금을 점유하지 않는다.
     boolean valid = request.valid() && passed(event, request);
-    if (valid && !request.missing()) return Outcome.UNHANDLED;
     boolean restart =
         valid
             && (!request.published()
@@ -86,7 +89,10 @@ public class RecheckResults {
       if (!request.equals(locked))
         throw new IllegalStateException("Recheck target changed while validating");
       if (!accept(event, request, restart)) return Outcome.STALE;
-      if (restart) begin(event, request);
+      if (restart) {
+        if (request.missing()) begin(event, request);
+        else execution.queue(event.project(), List.of(request.link()), event.job());
+      }
       return Outcome.ACCEPTED;
     });
   }
