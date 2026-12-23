@@ -107,6 +107,8 @@ V4의 `approved_change`에는 승인 당시 후보 설정과 포함 출처별 �
 
 `./gradlew acceptanceTest -Pscenario=control-initial-open`으로 승인부터 스키마 준비 요청까지 검증합니다. `control-initial-collect`와 `control-prepare-failed`는 각각 두 출처의 최초 수집 명령과 준비 실패 시 수집 차단을 검증합니다.
 
+`control-schema-check`는 최초 준비 결과가 늦을 때의 재전달을 검증합니다. Control은 Ingestion의 `GET /internal/v1/projects/{project_id}/schemas/1/prepared`를 서비스 인증으로 조회합니다. 공개 전 v1 정의에는 변경 작업 ID가 없어 일치해도 수집을 시작하지 않습니다. 조회 실패·불일치는 별도로 기록하며, 현재 변경이 여전히 준비 대기 중이면 원래 작업 ID와 본문으로 결과를 다시 요청합니다.
+
 ### 수집 결과와 적재 요청
 
 `collection.completed`는 원래 요청의 출처와 연결 목록, 수집 시도와 임대, 스키마·커넥터 버전이 모두 일치할 때 채택합니다. 연결별 정상 추출 수와 필수값 누락으로 제외한 수는 따로 기록합니다. 측정하지 못한 건수는 null로 둡니다.

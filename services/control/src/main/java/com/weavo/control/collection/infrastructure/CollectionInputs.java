@@ -25,7 +25,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** 정기·수동 수집에 쓰는 공개 정의와 연결별 최신값을 함께 확인한다. */
+/** 최초 수집의 준비 정의와 반복 수집의 공개 정의·최신값을 조회한다. */
 @Service
 public class CollectionInputs {
   public record Input(int version, JsonNode schema, JsonNode latest) {}
@@ -53,6 +53,35 @@ public class CollectionInputs {
     client = RestClient.builder().requestFactory(factory).build();
   }
 
+  /** 준비 정의만 대조한다. 현재 변경의 성공 여부는 schema.prepared로 확인해야 한다. */
+  public boolean matchesPreparedV1(UUID project, JsonNode schema) {
+    var prepared = query("/internal/v1/projects/" + project + "/schemas/1/prepared", null);
+    var version = prepared.path("schema_version");
+    if (!project.toString().equals(prepared.path("project_id").asString(""))
+        || !version.isIntegralNumber()
+        || !version.canConvertToInt()
+        || version.intValue() != 1) return false;
+    try {
+      return fields(schema).equals(fields(prepared));
+    } catch (ContractViolationException malformed) {
+      return false;
+    }
+  }
+
+  private static Map<String, JsonNode> fields(JsonNode definition) {
+    schema(definition, "$", false);
+    var fields = new HashMap<String, JsonNode>();
+    var orders = new HashSet<Integer>();
+    for (var field : definition.get("fields")) {
+      if (!field.has("description")
+          || !field.hasNonNull("display_order")
+          || !orders.add(field.get("display_order").intValue())
+          || fields.put(field.get("field_id").stringValue(), field) != null) invalid("$.fields");
+    }
+    if (fields.isEmpty()) invalid("$.fields");
+    return fields;
+  }
+
   public Map<UUID, Input> load(UUID source, List<Target> targets) {
     var links = new HashSet<UUID>();
     if (targets.isEmpty() || targets.stream().anyMatch(t -> !links.add(t.projectSourceId())))
@@ -67,7 +96,7 @@ public class CollectionInputs {
           .put("project_id", target.projectId().toString())
           .put("project_source_id", target.projectSourceId().toString());
     }
-    var result = post("/internal/v1/project-sources/latest-records:query", request);
+    var result = query("/internal/v1/project-sources/latest-records:query", request);
     var inputs = new HashMap<UUID, Input>();
     var returned = new ArrayList<Target>();
     for (var row : array(result.get("projects"), "$.projects")) {
@@ -93,7 +122,7 @@ public class CollectionInputs {
   }
 
   private Map<UUID, JsonNode> published(List<UUID> projects) {
-    var response = post("/internal/v1/project-schemas:query", Map.of("project_ids", projects));
+    var response = query("/internal/v1/project-schemas:query", Map.of("project_ids", projects));
     var rows = new HashMap<UUID, JsonNode>();
     for (var row : array(response.get("projects"), "$.projects")) {
       if (rows.put(id(row, "project_id"), row) != null) invalid("$.projects.project_id");
@@ -122,7 +151,7 @@ public class CollectionInputs {
     return UUID.fromString(row.get(name).stringValue());
   }
 
-  private JsonNode post(String path, Object request) {
+  private JsonNode query(String path, Object request) {
     if (token.isBlank()
         || token.chars().anyMatch(c -> c <= 32 || c > 126)
         || origin.getHost() == null
@@ -133,12 +162,16 @@ public class CollectionInputs {
             || "https".equalsIgnoreCase(origin.getScheme())))
       throw new IllegalStateException("Ingestion connection is not configured");
     try {
-      return client
-          .post()
-          .uri(origin.resolve(path))
-          .headers(headers -> headers.setBearerAuth(token))
-          .contentType(MediaType.APPLICATION_JSON)
-          .body(json.writeValueAsBytes(request))
+      var uri = origin.resolve(path);
+      RestClient.RequestHeadersSpec<?> call =
+          request == null
+              ? client.get().uri(uri)
+              : client
+                  .post()
+                  .uri(uri)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .body(json.writeValueAsBytes(request));
+      return call.headers(headers -> headers.setBearerAuth(token))
           .exchange((http, response) -> {
             int status = response.getStatusCode().value();
             if (status != 200)

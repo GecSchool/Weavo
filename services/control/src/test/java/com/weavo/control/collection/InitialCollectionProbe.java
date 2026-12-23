@@ -1,10 +1,19 @@
 package com.weavo.control.collection;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 import com.weavo.control.analysis.application.CandidateApproval;
 import com.weavo.control.analysis.application.InitialAnalysisResults.Outcome;
 import com.weavo.control.collection.application.InitialChangeResults;
+import com.weavo.control.collection.infrastructure.CollectionInputs;
+import com.weavo.control.job.infrastructure.OutboxPublisher;
+import com.weavo.control.job.infrastructure.WorkerCommandSender;
 import com.weavo.testing.Messages;
 import java.util.HashSet;
 import java.util.List;
@@ -74,6 +83,9 @@ public record InitialCollectionProbe(
     var event = Messages.resultFor(command, input.path("message").asString("schema.prepared"));
     var payload = (ObjectNode) event.get("payload");
     payload.put("change_job_id", change.toString());
+    if (input.has("preparedQuery")) {
+      return checkPreparation(change, command, event, input.get("preparedQuery").booleanValue());
+    }
     var wrongVersion = event.deepCopy().put("event_id", UUID.randomUUID().toString());
     ((ObjectNode) wrongVersion.get("payload")).put("schema_version", 2);
     assertThat(results.receive(wrongVersion)).isEqualTo(Outcome.STALE);
@@ -137,6 +149,58 @@ public record InitialCollectionProbe(
         "outbox", types(collections),
         "secondsPerSource", first.get("max_duration_seconds").intValue(),
         "mode", first.get("projects").get(0).get("collection_mode").stringValue());
+  }
+
+  private Object checkPreparation(
+      UUID change, ObjectNode command, ObjectNode event, boolean prepared) {
+    var sender = mock(WorkerCommandSender.class);
+    var inputs = mock(CollectionInputs.class);
+    // 프록시가 바깥 트랜잭션을 중단하지 않도록 직접 구성해 전체 시나리오를 함께 롤백한다.
+    var publisher = new OutboxPublisher(db, transactions, sender, results, inputs, 60);
+    var job = id(command, "job_id");
+    var project = id(command.get("payload"), "project_id");
+    var schema = command.get("payload").get("schema");
+    var original =
+        db.sql("SELECT payload::text FROM outbox WHERE job_id=?")
+            .param(job)
+            .query(String.class)
+            .single();
+    publishDue(publisher, job);
+    verifyNoInteractions(inputs);
+    verify(sender).send("ingestion", original);
+
+    when(inputs.matchesPreparedV1(project, schema))
+        .thenReturn(prepared)
+        .thenThrow(new IllegalStateException("Prepared schema unavailable"))
+        .thenReturn(true)
+        .thenAnswer(call -> {
+          // 조회 중 원래 작업의 결과가 도착하면 더 이상 재발행하지 않는다.
+          deliver(event, "SUCCEEDED");
+          return true;
+        });
+    // 준비 상태 조회만으로 해당 변경의 완료를 확정할 수 없으므로 같은 명령으로 결과를 복구한다.
+    for (int i = 1; i <= 3; i++) {
+      publishDue(publisher, job);
+      verify(inputs, times(i)).matchesPreparedV1(project, schema);
+      verify(sender, times(i + 1)).send("ingestion", original);
+      assertThat(commands(change, "collection.execute")).isEmpty();
+    }
+    var observed = Map.of("collections", commands(change, "collection.execute").size());
+    publishDue(publisher, job);
+    verify(inputs, times(4)).matchesPreparedV1(project, schema);
+    verifyNoMoreInteractions(sender);
+    assertThat(commands(change, "schema.prepare")).containsExactly(command);
+    assertThat(commands(change, "collection.execute")).hasSize(1);
+    return observed;
+  }
+
+  private void publishDue(OutboxPublisher publisher, UUID job) {
+    assertThat(
+            db.sql("UPDATE outbox SET next_attempt_at='-infinity' WHERE job_id=?")
+                .param(job)
+                .update())
+        .isEqualTo(1);
+    publisher.publishNext();
   }
 
   public void verifyRejectedBegin() {

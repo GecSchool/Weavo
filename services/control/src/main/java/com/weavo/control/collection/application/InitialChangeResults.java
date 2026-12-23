@@ -4,6 +4,7 @@ import com.weavo.control.analysis.application.InitialAnalysisResults.Outcome;
 import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
 import com.weavo.worker.infrastructure.messaging.MessageValidation;
 import java.sql.Timestamp;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -41,6 +42,34 @@ public class InitialChangeResults {
       JsonNode request,
       boolean current,
       boolean accepted) {}
+
+  public record Preparation(UUID project, JsonNode schema) {}
+
+  /** 조회 전후에 같은 OPEN 변경과 발행 예약이 유효한지 짧은 트랜잭션으로 확인한다. */
+  @Transactional
+  public Optional<Preparation> pendingPreparation(UUID job, UUID event, int attempt, String body) {
+    var change = lock(job, false);
+    if (change == null || !change.current() || change.accepted()) return Optional.empty();
+    var request = change.request();
+    if (!change.project().toString().equals(request.path("project_id").asString(""))
+        || !change.parent().toString().equals(request.path("change_job_id").asString(""))
+        || !request.path("schema_version").isIntegralNumber()
+        || !request.path("schema_version").canConvertToInt()
+        || request.path("schema_version").intValue() != 1) return Optional.empty();
+    boolean reserved =
+        db.sql(
+                """
+                SELECT EXISTS(SELECT 1 FROM outbox
+                  WHERE job_id=? AND event_id=? AND attempts=? AND payload=CAST(? AS jsonb)
+                    AND payload->>'job_id'=job_id::text AND payload->>'parent_job_id'=?)
+                """)
+            .params(job, event, attempt, body, change.parent().toString())
+            .query(Boolean.class)
+            .single();
+    return reserved
+        ? Optional.of(new Preparation(change.project(), request.path("schema")))
+        : Optional.empty();
+  }
 
   @Transactional
   public Outcome receive(JsonNode event) {
