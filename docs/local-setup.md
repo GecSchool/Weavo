@@ -90,7 +90,8 @@ PostgreSQL 인스턴스 하나에 `weavo_auth`, `weavo_control`, `weavo_data`가
 - Auth·Control·Data는 로컬 Redis 주소를 `REDIS_HOST`, `REDIS_PORT`로 설정합니다. Control·Ingestion의 local 프로필은 LocalStack 전용 SQS·S3 클라이언트를 생성합니다. 이 설정만으로 큐를 소비하지 않습니다.
 #### 인증 연결
 
-- Auth의 `WEAVO_PUBLIC_JWKS`에 서로 다른 kid를 가진 2048비트 이상 RSA **공개키**를 JWKS JSON으로 설정합니다. 개인키가 섞인 설정은 거부하며 미설정 시 공개키 요청은 503입니다. 로그인·토큰 발급은 후속 구현입니다.
+- Auth의 `WEAVO_PUBLIC_JWKS`에 서로 다른 kid를 가진 2048비트 이상 RSA **공개키**를 JWKS JSON으로 설정합니다. 개인키가 섞인 공개키 설정은 거부합니다. 로그인에는 같은 kid의 서명용 개인 JWK를 `WEAVO_SIGNING_JWK`로 별도 주입합니다.
+- 키를 설정하지 않은 로컬 환경에서 로그인까지 확인하려면 Auth 실행 전에 `WEAVO_EPHEMERAL_SIGNING_KEY=true`를 설정합니다. 임시 키는 재시작하면 바뀝니다. 키와 임시 키 설정이 모두 없으면 공개키 조회와 토큰 발급은 503입니다. [Auth 로그인 설정](../services/auth/README.md#로그인)을 참고하세요.
 - Control과 Data는 `WEAVO_AUTH_ORIGIN`(기본 http://localhost:8081)의 공개키를 캐시합니다. JWT의 RS256 서명, exp, UUID sub, `WEAVO_JWT_ISSUER`(기본 weavo-auth), `WEAVO_JWT_AUDIENCE`(기본 weavo-api)를 검증합니다.
 - 서비스마다 별도 내부 토큰을 주입합니다. 아래 표에서 같은 행의 두 변수는 값이 같아야 합니다. 브라우저에는 전달하지 않습니다.
 
