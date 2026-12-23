@@ -1,0 +1,194 @@
+package com.weavo.control.collection.application;
+
+import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
+import com.weavo.control.collection.infrastructure.CollectionInputs;
+import com.weavo.control.collection.infrastructure.CollectionInputs.Input;
+import com.weavo.control.job.application.JobLedger;
+import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
+import com.weavo.worker.infrastructure.messaging.MessageValidation;
+import java.sql.Timestamp;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@Service
+public class ManualDispatch {
+  private static final Logger LOG = LoggerFactory.getLogger(ManualDispatch.class);
+  private final JdbcClient db;
+  private final ObjectMapper json;
+  private final ManualExecution execution;
+  private final CollectionInputs inputs;
+  private final JobLedger ledger;
+  private final TransactionTemplate tx;
+  private final int window;
+
+  public ManualDispatch(
+      JdbcClient db,
+      ObjectMapper json,
+      ManualExecution execution,
+      CollectionInputs inputs,
+      JobLedger ledger,
+      TransactionTemplate tx,
+      @Value("${weavo.collection.start-window-seconds:600}") int window) {
+    this.db = db;
+    this.json = json;
+    this.execution = execution;
+    this.inputs = inputs;
+    this.ledger = ledger;
+    this.tx = tx;
+    this.window = window;
+  }
+
+  private record Mapping(
+      UUID project, UUID link, int revision, int navigationRevision, JsonNode rules) {}
+
+  public boolean dispatch(UUID source) {
+    List<Mapping> targets =
+        tx.execute(t -> {
+          execution.joinRunning(source);
+          if (!waiting(source) || execution.busyCollection(source) != null) return List.of();
+          return mappings(source);
+        });
+    if (targets == null || targets.isEmpty()) return false;
+
+    // 스키마·최신값 내부 HTTP는 두 DB 트랜잭션 사이에서 실행한다.
+    Map<UUID, Input> data;
+    try {
+      data =
+          inputs.load(
+              source, targets.stream().map(s -> new Target(s.project(), s.link())).toList());
+    } catch (RuntimeException unavailable) {
+      LOG.warn(
+          "Deferring collection inputs for source {} ({})",
+          source,
+          unavailable.getClass().getSimpleName());
+      return false;
+    }
+    return Boolean.TRUE.equals(
+        tx.execute(t -> {
+          execution.lock(source);
+          if (!waiting(source)
+              || execution.busyCollection(source) != null
+              || !targets.equals(mappings(source))) return false;
+          return enqueue(source, targets, data);
+        }));
+  }
+
+  private boolean waiting(UUID source) {
+    return db.sql(
+            """
+            SELECT EXISTS(SELECT 1 FROM job j JOIN job_project_result r USING(job_id)
+              JOIN project_source s USING(project_source_id)
+              JOIN project p ON p.project_id=s.project_id
+              WHERE s.source_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND s.status='ACTIVE'
+                AND j.job_type='MANUAL' AND j.status='RUNNING' AND r.status='QUEUED')
+            """)
+        .param(source)
+        .query(Boolean.class)
+        .single();
+  }
+
+  private List<Mapping> mappings(UUID source) {
+    return db.sql(
+            """
+            SELECT s.project_id,s.project_source_id,s.connector_revision,a.navigation_revision,a.list_navigation_rules::text
+              FROM shared_source a JOIN project_source s USING(source_id)
+              JOIN project p ON p.project_id=s.project_id
+              WHERE a.source_id=? AND a.status='ACTIVE' AND s.status='ACTIVE'
+                AND p.status NOT IN ('DELETING','DELETE_FAILED')
+              ORDER BY s.project_source_id FOR SHARE OF s,p
+            """)
+        .param(source)
+        .query((r, n) ->
+            new Mapping(
+                r.getObject(1, UUID.class),
+                r.getObject(2, UUID.class),
+                r.getInt(3),
+                r.getInt(4),
+                json.readTree(r.getString(5))))
+        .list();
+  }
+
+  private boolean enqueue(UUID source, List<Mapping> targets, Map<UUID, Input> data) {
+    var first = targets.getFirst();
+    var payload =
+        json.createObjectNode()
+            .put("source_id", source.toString())
+            .put("execution_reason", "MANUAL")
+            .put("navigation_revision", first.navigationRevision());
+    MessageValidation.navigation(first.rules(), "$.navigation");
+    payload.set("navigation", first.rules());
+    var projects = payload.putArray("projects");
+    boolean full = false;
+    for (var target : targets) {
+      var input = data.get(target.link());
+      if (input == null || target.revision() < 1) return false;
+      var connectors = connectors(target, input.version());
+      var fields = new HashSet<String>();
+      for (var f : input.schema().path("fields")) fields.add(f.path("field_id").asString(""));
+      if (fields.isEmpty() || fields.size() != connectors.size()) return false;
+      for (var c : connectors) if (!fields.remove(c.get("field_id").stringValue())) return false;
+      MessageValidation.fieldConnectors(connectors, "$.field_connectors");
+      boolean empty = input.latest().isEmpty();
+      full |= empty;
+      var item =
+          projects
+              .addObject()
+              .put("project_id", target.project().toString())
+              .put("project_source_id", target.link().toString())
+              .put("schema_version", input.version())
+              .put("connector_revision", target.revision())
+              .put("collection_mode", empty ? "FULL" : "INCREMENTAL");
+      item.set("schema", input.schema());
+      item.set("field_connectors", connectors);
+      item.set("latest_records", input.latest());
+    }
+    payload.put("max_duration_seconds", full ? 300 : 60);
+    var job = UUID.randomUUID();
+    var now = db.sql("SELECT clock_timestamp()").query(Timestamp.class).single().toInstant();
+    ledger.enqueue(
+        null,
+        source,
+        null,
+        new CommandEnvelope<>(
+            1,
+            "collection.execute",
+            job.toString(),
+            null,
+            now.toString(),
+            now.plusSeconds(window).toString(),
+            payload));
+    for (var target : targets) {
+      db.sql("INSERT INTO job_project_result(job_id,project_source_id,status) VALUES(?,?,'QUEUED')")
+          .params(job, target.link())
+          .update();
+    }
+    execution.attach(source, job);
+    return true;
+  }
+
+  private JsonNode connectors(Mapping target, int version) {
+    return db.sql(
+            """
+            SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                'field_id',field_id,'location',location,'detail_navigation',detail_navigation,'selector',selector,
+                'extract',CASE WHEN extract_type IS NOT NULL THEN
+                  jsonb_build_object('type',extract_type,'attribute',extract_attribute) END,
+                'parser',CASE WHEN parser_code IS NOT NULL THEN jsonb_build_object('code',parser_code) END
+              ) ORDER BY field_id),'[]'::jsonb)::text FROM field_connector
+            WHERE project_source_id=? AND schema_version=? AND connector_revision=?
+            """)
+        .params(target.link(), version, target.revision())
+        .query((r, n) -> json.readTree(r.getString(1)))
+        .single();
+  }
+}

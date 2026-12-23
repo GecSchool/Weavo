@@ -1,0 +1,198 @@
+package com.weavo.control.collection.infrastructure;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+
+import com.sun.net.httpserver.HttpServer;
+import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
+import com.weavo.testing.HttpStub;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+class CollectionInputsTest {
+  private static final String SCHEMAS = "/internal/v1/project-schemas:query";
+  private static final String LATEST = "/internal/v1/project-sources/latest-records:query";
+  private final JsonMapper json = JsonMapper.shared();
+  private final UUID project = UUID.randomUUID();
+  private final UUID source = UUID.randomUUID();
+  private final String field = UUID.randomUUID().toString();
+  private final String token = UUID.randomUUID().toString();
+  private final Target a = new Target(project, UUID.randomUUID());
+  private final Target b = new Target(project, UUID.randomUUID());
+
+  @Test
+  void authenticatesBothQueriesAndMatchesReorderedLinksWithinOneProject() throws IOException {
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    var schemaRequest = json.createObjectNode();
+    schemaRequest.putArray("project_ids").add(project.toString());
+    var latestRequest = json.createObjectNode().put("source_id", source.toString());
+    var targets = latestRequest.putArray("targets");
+    for (var target : List.of(a, b))
+      targets
+          .addObject()
+          .put("project_id", project.toString())
+          .put("project_source_id", target.projectSourceId().toString());
+    var latest = latest();
+    var rows = latest.withArray("projects");
+    var first = rows.get(0);
+    rows.addObject()
+        .put("project_id", project.toString())
+        .put("project_source_id", b.projectSourceId().toString())
+        .put("schema_version", 1)
+        .put("dataset_revision", 2)
+        .putArray("latest_records")
+        .addObject()
+        .putObject("field_values")
+        .put(field, "new");
+    rows.add(rows.remove(0));
+    expect(server, SCHEMAS, schemaRequest, schemas());
+    expect(server, LATEST, latestRequest, latest);
+    server.start();
+    try {
+      var origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+      var inputs = new CollectionInputs(origin, token, json).load(source, List.of(a, b));
+      assertThat(inputs.keySet())
+          .containsExactlyInAnyOrder(a.projectSourceId(), b.projectSourceId());
+      var full = inputs.get(a.projectSourceId());
+      assertThat(full.version()).isOne();
+      assertThat(full.schema()).isEqualTo(schemas().at("/projects/0/schema"));
+      assertThat(full.latest()).isEqualTo(first.get("latest_records"));
+      assertThat(
+              inputs.get(b.projectSourceId()).latest().at("/0/field_values/" + field).stringValue())
+          .isEqualTo("new");
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"missing", "duplicate", "private", "version", "fields"})
+  void neverRequestsLatestValuesWithoutValidPublicSchemas(String problem) throws IOException {
+    var data = schemas();
+    var rows = data.withArray("projects");
+    var row = (ObjectNode) rows.get(0);
+    switch (problem) {
+      case "missing" -> rows.removeAll();
+      case "duplicate" -> rows.add(row.deepCopy());
+      case "private" -> row.put("is_public", false);
+      case "version" -> row.put("schema_version", 0);
+      case "fields" -> row.putObject("schema").putArray("fields");
+    }
+    try (var stub = new HttpStub()) {
+      stub.expect("POST", SCHEMAS, 200, data.toString());
+      rejects(stub);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"missing", "duplicate", "source", "target", "version", "null", "four", "field"})
+  void refusesIncompleteOrIncompatibleLatestRecords(String problem) throws IOException {
+    var data = latest();
+    var rows = data.withArray("projects");
+    var row = (ObjectNode) rows.get(0);
+    switch (problem) {
+      case "missing" -> rows.removeAll();
+      case "duplicate" -> rows.add(row.deepCopy());
+      case "source" -> data.put("source_id", UUID.randomUUID().toString());
+      case "target" -> row.put("project_source_id", b.projectSourceId().toString());
+      case "version" -> row.put("schema_version", 2);
+      case "null" -> row.putNull("latest_records");
+      case "four" -> {
+        for (int i = 0; i < 4; i++)
+          row.withArray("latest_records").addObject().putObject("field_values").put(field, "value");
+      }
+      case "field" -> row.withArray("latest_records").addObject().putObject("field_values");
+    }
+    try (var stub = new HttpStub()) {
+      stub.expect("POST", SCHEMAS, 200, schemas().toString());
+      stub.expect("POST", LATEST, 200, data.toString());
+      rejects(stub);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {200, 302, 409, 503})
+  void invalidOrUnavailableResponsesNeverBecomeEmptyRecords(int status) throws IOException {
+    try (var stub = new HttpStub()) {
+      stub.expect("POST", SCHEMAS, 200, schemas().toString());
+      stub.expect("POST", LATEST, status, "invalid-private-body");
+      rejects(stub);
+    }
+  }
+
+  private void rejects(HttpStub stub) {
+    var client = new CollectionInputs(stub.origin(), token, json);
+    var failure = catchThrowable(() -> client.load(source, List.of(a)));
+    assertThat(failure).isInstanceOf(RuntimeException.class);
+    for (var cause = failure; cause != null; cause = cause.getCause()) {
+      var message = String.valueOf(cause.getMessage());
+      assertThat(message.contains("invalid-private-body") || message.contains(token)).isFalse();
+    }
+  }
+
+  private ObjectNode schemas() {
+    var response = json.createObjectNode();
+    response
+        .putArray("projects")
+        .addObject()
+        .put("project_id", project.toString())
+        .put("is_public", true)
+        .put("schema_version", 1)
+        .put("schema_metadata_revision", 0)
+        .putObject("schema")
+        .putArray("fields")
+        .addObject()
+        .put("field_id", field)
+        .put("api_name", "title")
+        .put("display_name", "제목")
+        .putNull("description")
+        .put("display_order", 0)
+        .put("type", "string")
+        .put("nullable", true);
+    return response;
+  }
+
+  private ObjectNode latest() {
+    var response = json.createObjectNode().put("source_id", source.toString());
+    response
+        .putArray("projects")
+        .addObject()
+        .put("project_id", project.toString())
+        .put("project_source_id", a.projectSourceId().toString())
+        .put("schema_version", 1)
+        .put("dataset_revision", 2)
+        .putArray("latest_records");
+    return response;
+  }
+
+  private void expect(HttpServer server, String path, JsonNode request, JsonNode response) {
+    server.createContext(
+        path,
+        exchange -> {
+          try (exchange) {
+            if (!"POST".equals(exchange.getRequestMethod())
+                || !("Bearer " + token)
+                    .equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                || !request.equals(json.readTree(exchange.getRequestBody()))) {
+              exchange.sendResponseHeaders(400, -1);
+              return;
+            }
+            var bytes = response.toString().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+          }
+        });
+  }
+}
