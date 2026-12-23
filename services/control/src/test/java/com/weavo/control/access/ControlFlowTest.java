@@ -15,6 +15,7 @@ import com.weavo.control.collection.InitialCollectionProbe;
 import com.weavo.control.collection.ManualCollectionProbe;
 import com.weavo.control.collection.RecheckAccessProbe;
 import com.weavo.control.collection.RecheckProbe;
+import com.weavo.control.collection.RecheckResultProbe;
 import com.weavo.control.collection.ScheduleRegistrationProbe;
 import com.weavo.control.collection.ScheduledCollectionProbe;
 import com.weavo.control.collection.ZeroIssueProbe;
@@ -70,6 +71,7 @@ class ControlFlowTest {
   @Autowired AppendResults appends;
   @Autowired CollectionSummary summary;
   @Autowired InitialEndResults ends;
+  @Autowired com.weavo.control.collection.application.RecheckResults rechecks;
   @Autowired ManualDispatch manualDispatch;
   @Autowired ManualRequests manualRequests;
   @Autowired CollectionSlots slots;
@@ -117,6 +119,16 @@ class ControlFlowTest {
     when(decoder.decode("recheck-flow")).thenReturn(token);
     when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
     return owner;
+  }
+
+  @Test
+  void recheckFailuresPreserveTheOpenIssueAndPublishedSources() {
+    var collected =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    new RecheckResultProbe(
+            collected, mvc, ends, rechecks, objects, collectionInputs, initialChanges, appends)
+        .verifyFailures(recheckOwner());
   }
 
   @Test
@@ -297,6 +309,20 @@ class ControlFlowTest {
       bindings.put(id, zero::observe);
     var appended = new AppendResultProbe(db, json, collected, appends, summary, ends, history);
     bindings.put("control-notify", appended::notification);
+    FlowSuite.Probe resume =
+        input ->
+            new RecheckResultProbe(
+                    collected,
+                    mvc,
+                    ends,
+                    rechecks,
+                    objects,
+                    collectionInputs,
+                    initialChanges,
+                    appends)
+                .observe(recheckOwner(), input);
+    bindings.put("control-recheck", resume);
+    bindings.put("control-recheck-published", resume);
     bindings.put(
         "control-recheck-wait",
         input -> new RecheckProbe(collected, mvc, ends).observe(recheckOwner(), input));

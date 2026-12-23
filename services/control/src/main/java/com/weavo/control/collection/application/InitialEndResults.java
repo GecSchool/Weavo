@@ -23,7 +23,13 @@ public class InitialEndResults {
   }
 
   private record Change(
-      UUID project, UUID parent, String disposition, boolean current, boolean accepted) {}
+      UUID project,
+      UUID parent,
+      String disposition,
+      boolean current,
+      boolean accepted,
+      boolean recheck,
+      boolean prepared) {}
 
   private record Target(
       UUID link, UUID ingestion, boolean committed, boolean settled, long revision) {}
@@ -44,12 +50,16 @@ public class InitialEndResults {
         || !change.parent().toString().equals(result.path("change_job_id").asString("")))
       return Outcome.STALE;
 
+    // 공개된 v1에 실패한 출처만 추가할 때는 별도 schema.prepare가 없다.
+    var recheck = change.recheck() ? RecheckChange.open(db, change.parent()).orElse(null) : null;
+    if (change.recheck() && (recheck == null || (recheck.revision() == null && !change.prepared())))
+      return Outcome.STALE;
     String status = result.path("status").asString("");
     List<Target> targets = List.of();
     if ("SUCCEEDED".equals(status)) {
-      targets = targets(change);
+      targets = targets(change, recheck);
       // 대조가 끝나지 않으면 END 작업은 QUEUED로 남아 같은 명령으로 결과를 다시 요청한다.
-      if (!matches(change, targets, result)) return Outcome.STALE;
+      if (!matches(change, recheck, targets, result)) return Outcome.STALE;
     } else if ("FAILED".equals(status)) {
       MessageValidation.messageError(result.path("error"), "$.payload.error", false);
     } else {
@@ -67,7 +77,7 @@ public class InitialEndResults {
             """)
         .params(status, eventId, result.toString(), job)
         .update();
-    if ("SUCCEEDED".equals(status)) finish(change, targets);
+    if ("SUCCEEDED".equals(status)) finish(change, recheck, targets);
     return Outcome.ACCEPTED;
   }
 
@@ -77,8 +87,20 @@ public class InitialEndResults {
             SELECT a.project_id,a.change_job_id,o.payload->'payload'->>'disposition',
                    p.current_job_id=a.change_job_id AND p.status='APPLYING'
                      AND a.end_confirmed_at IS NULL AND parent.status='RUNNING'
-                     AND child.status='QUEUED',
-                   child.accepted_event_id IS NOT NULL
+                     AND child.status='QUEUED'
+                     AND (x.mode='INITIAL' OR p.current_analysis_id=x.analysis_id),
+                   child.accepted_event_id IS NOT NULL, x.mode='RECHECK_SOURCE',
+                   EXISTS (
+                     SELECT 1 FROM job j JOIN outbox prepared USING(job_id)
+                     WHERE j.parent_job_id=parent.job_id AND j.job_type='SCHEMA_PREPARE'
+                       AND j.project_id=a.project_id AND j.analysis_id=a.analysis_id
+                       AND j.status='SUCCEEDED' AND j.accepted_event_id IS NOT NULL
+                       AND j.ingestion_result->>'change_job_id'=a.change_job_id::text
+                       AND j.ingestion_result->>'status'='SUCCEEDED'
+                       AND j.ingestion_result->'schema_version'='1'::jsonb
+                       AND prepared.message_type='schema.prepare' AND prepared.worker_queue='ingestion'
+                       AND prepared.payload->'payload'->>'change_job_id'=a.change_job_id::text
+                       AND prepared.payload->'payload'->'schema_version'='1'::jsonb)
             FROM job child JOIN job parent ON parent.job_id=child.parent_job_id
             JOIN approved_change a ON a.change_job_id=parent.job_id
             JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id
@@ -87,22 +109,12 @@ public class InitialEndResults {
             WHERE child.job_id=? AND child.job_type='DATASET_APPLY' AND parent.job_type='CHANGE'
               AND child.project_id=a.project_id AND parent.project_id=a.project_id
               AND child.analysis_id=a.analysis_id AND parent.analysis_id=a.analysis_id
-              AND x.mode='INITIAL' AND o.worker_queue='ingestion' AND o.message_type='dataset.apply'
+              AND x.mode IN ('INITIAL','RECHECK_SOURCE')
+              AND o.worker_queue='ingestion' AND o.message_type='dataset.apply'
               AND o.payload->'payload'->>'operation'='END_CHANGE'
               AND o.payload->'payload'->>'project_id'=a.project_id::text
               AND o.payload->'payload'->>'change_job_id'=a.change_job_id::text
               AND o.payload->'payload'->>'disposition' IN ('COMPLETED','ABANDONED')
-              AND EXISTS (
-                SELECT 1 FROM job j JOIN outbox prepared USING(job_id)
-                WHERE j.parent_job_id=parent.job_id AND j.job_type='SCHEMA_PREPARE'
-                  AND j.project_id=a.project_id AND j.analysis_id=a.analysis_id
-                  AND j.status='SUCCEEDED' AND j.accepted_event_id IS NOT NULL
-                  AND j.ingestion_result->>'change_job_id'=a.change_job_id::text
-                  AND j.ingestion_result->>'status'='SUCCEEDED'
-                  AND j.ingestion_result->'schema_version'='1'::jsonb
-                  AND prepared.message_type='schema.prepare' AND prepared.worker_queue='ingestion'
-                  AND prepared.payload->'payload'->>'change_job_id'=a.change_job_id::text
-                  AND prepared.payload->'payload'->'schema_version'='1'::jsonb)
             FOR UPDATE OF p,a,parent,child,o
             """)
         .param(job)
@@ -112,21 +124,27 @@ public class InitialEndResults {
                 r.getObject(2, UUID.class),
                 r.getString(3),
                 r.getBoolean(4),
-                r.getBoolean(5)))
+                r.getBoolean(5),
+                r.getBoolean(6),
+                r.getBoolean(7)))
         .optional()
+        .filter(c -> c.prepared() || c.recheck())
         .orElse(null);
   }
 
-  private List<Target> targets(Change change) {
+  private List<Target> targets(Change change, RecheckChange recheck) {
+    String mode =
+        recheck != null && recheck.revision() != null ? "APPROVED_SOURCE_APPEND" : "APPEND";
     return db.sql(
             """
             SELECT l.project_source_id,r.ingestion_job_id,i.status='SUCCEEDED',
                    s.project_id=? AND c.parent_job_id=l.request_job_id AND c.job_type='COLLECTION'
+                     AND (NOT ? OR (c.accepted_event_id IS NOT NULL AND c.source_id=s.source_id))
                      AND l.status IN ('SUCCEEDED','FAILED')
                      AND (r.ingestion_job_id IS NULL OR
                        (i.job_type='INGESTION' AND i.project_id=s.project_id
                         AND i.parent_job_id=l.collection_job_id AND i.accepted_event_id IS NOT NULL
-                        AND i.ingestion_result->>'mode'='APPEND'
+                        AND i.ingestion_result->>'mode'=?
                         AND i.ingestion_result->>'project_id'=s.project_id::text
                         AND i.ingestion_result->>'project_source_id'=l.project_source_id::text
                         AND i.ingestion_result->>'change_job_id'=l.request_job_id::text
@@ -143,7 +161,7 @@ public class InitialEndResults {
             WHERE l.request_job_id=?
             ORDER BY l.project_source_id FOR UPDATE OF l,r,s
             """)
-        .params(change.project(), change.parent())
+        .params(change.project(), change.recheck(), mode, change.parent())
         .query((r, n) ->
             new Target(
                 r.getObject(1, UUID.class),
@@ -154,7 +172,8 @@ public class InitialEndResults {
         .list();
   }
 
-  private static boolean matches(Change change, List<Target> targets, JsonNode result) {
+  private static boolean matches(
+      Change change, RecheckChange recheck, List<Target> targets, JsonNode result) {
     var appends = result.path("committed_appends");
     if (targets.isEmpty()
         || !result.path("error").isNull()
@@ -165,12 +184,16 @@ public class InitialEndResults {
         || !result.path("committed_deletions").isEmpty()
         || !result.path("replace_committed").isBoolean()
         || result.get("replace_committed").booleanValue()) return false;
+    if (recheck != null
+        && (targets.size() != 1 || !recheck.link().equals(targets.getFirst().link()))) return false;
+    // 이미 공개된 프로젝트는 추가 출처의 적재가 없어도 기존 공개 리비전을 반환한다.
+    Long published = recheck == null ? null : recheck.revision();
     var revision = result.path("dataset_revision");
-    if (appends.isEmpty()) {
+    if (appends.isEmpty() && published == null) {
       if (!revision.isNull()) return false;
     } else if (!revision.isIntegralNumber()
         || !revision.canConvertToLong()
-        || revision.longValue() < 1) return false;
+        || revision.longValue() < (published == null ? 1 : published)) return false;
     var seen = new HashSet<UUID>();
     var expected = new HashMap<String, String>();
     for (var target : targets) {
@@ -188,7 +211,7 @@ public class InitialEndResults {
     return expected.isEmpty();
   }
 
-  private void finish(Change change, List<Target> targets) {
+  private void finish(Change change, RecheckChange recheck, List<Target> targets) {
     // ABANDONED여도 이미 커밋된 연결은 공개 상태를 유지한다.
     int committed = 0;
     for (var target : targets) {
@@ -202,8 +225,18 @@ public class InitialEndResults {
     db.sql("UPDATE job SET status=?,completed_at=clock_timestamp() WHERE job_id=?")
         .params(status, change.parent())
         .update();
+    if (recheck != null && committed == 1) {
+      db.sql(
+              """
+              UPDATE source_issue SET resolved_at=clock_timestamp()
+              WHERE issue_id=? AND project_id=? AND project_source_id=? AND resolved_at IS NULL
+              """)
+          .params(recheck.issue(), change.project(), recheck.link())
+          .update();
+    }
+    boolean visible = committed > 0 || (recheck != null && recheck.revision() != null);
     db.sql("UPDATE project SET status=?,current_job_id=NULL WHERE project_id=?")
-        .params(committed == 0 ? "NEEDS_REVIEW" : "ACTIVE", change.project())
+        .params(visible ? "ACTIVE" : "NEEDS_REVIEW", change.project())
         .update();
     db.sql("UPDATE approved_change SET end_confirmed_at=clock_timestamp() WHERE change_job_id=?")
         .param(change.parent())

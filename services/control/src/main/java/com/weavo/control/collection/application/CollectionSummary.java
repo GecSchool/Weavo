@@ -146,7 +146,19 @@ public class CollectionSummary {
             && "FAILED".equals(result.status())
             && ("TECHNICAL_FAILURE".equals(problem)
                 || (problem != null && CollectionRetries.TRANSIENT.contains(problem)));
-    boolean needsReview = technical || SourceIssues.needsReview(problem);
+    boolean needsReview =
+        technical
+            || SourceIssues.needsReview(problem)
+            || (initial
+                && "FAILED".equals(result.append())
+                && db.sql(
+                        """
+                        SELECT EXISTS(SELECT 1 FROM job c JOIN analysis a USING(analysis_id)
+                          WHERE c.job_id=? AND a.mode='RECHECK_SOURCE')
+                        """)
+                    .param(collection)
+                    .query(Boolean.class)
+                    .single());
     if (problem != null) issues.open(collection, result.project(), result.link(), problem);
     if (problem == null && (result.written() || result.unchanged()))
       issues.resolveTransientFailure(collection, result.link());

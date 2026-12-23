@@ -50,7 +50,9 @@ public class ProjectSourceQuery {
                 JOIN job_project_result r USING (job_id)
                 JOIN analysis a ON a.analysis_id=j.analysis_id
                 WHERE r.project_source_id=s.project_source_id AND a.mode='RECHECK_SOURCE'
-                    AND a.project_id=s.project_id AND j.job_type='ANALYSIS' AND j.completed_at IS NULL
+                    AND a.project_id=s.project_id AND j.job_type='ANALYSIS'
+                    AND (j.completed_at IS NULL OR EXISTS (SELECT 1 FROM approved_change c
+                        WHERE c.analysis_id=a.analysis_id AND c.project_id=s.project_id AND c.end_confirmed_at IS NULL))
                 ORDER BY j.created_at DESC, j.job_id DESC LIMIT 1
             ) pending ON true
             WHERE s.project_id=:projectId

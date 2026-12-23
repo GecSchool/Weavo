@@ -3,6 +3,7 @@ package com.weavo.control.collection.application;
 import com.weavo.control.analysis.application.InitialAnalysisResults.Outcome;
 import com.weavo.worker.infrastructure.messaging.MessageValidation;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -38,7 +39,8 @@ public class AppendResults {
   public Outcome receive(JsonNode event) {
     var result = event.path("payload");
     if (!"ingestion.completed".equals(event.path("event_type").asString(""))
-        || !"APPEND".equals(result.path("mode").asString(""))) return Outcome.UNHANDLED;
+        || !Set.of("APPEND", "APPROVED_SOURCE_APPEND").contains(result.path("mode").asString("")))
+      return Outcome.UNHANDLED;
     MessageValidation.eventType(event);
     var job = UUID.fromString(event.get("job_id").stringValue());
     var eventId = UUID.fromString(event.get("event_id").stringValue());
@@ -119,26 +121,17 @@ public class AppendResults {
 
   private boolean current(Work work) {
     var change = work.request().path("change_job_id");
+    var mode = work.request().path("mode").asString("");
     boolean initial = "INITIAL".equals(work.reason());
     if (initial) {
       if (work.parent() == null
           || !work.parent().toString().equals(change.asString(""))
           || work.request().path("schema_version").asInt(-1) != 1) return false;
-      if (db.sql(
-              """
-              SELECT a.change_job_id FROM approved_change a
-              JOIN project p ON p.project_id=a.project_id AND p.current_job_id=a.change_job_id
-              JOIN job j ON j.job_id=a.change_job_id AND j.project_id=a.project_id
-              WHERE a.change_job_id=? AND a.project_id=? AND a.end_confirmed_at IS NULL
-                AND p.current_analysis_id=a.analysis_id AND p.status='APPLYING'
-                AND j.job_type='CHANGE' AND j.status='RUNNING' AND j.analysis_id=a.analysis_id
-              FOR UPDATE OF p,a,j
-              """)
-          .params(work.parent(), work.project())
-          .query(UUID.class)
-          .optional()
-          .isEmpty()) return false;
-    } else if (!change.isNull()
+      if (!mode.equals(
+          CollectionResults.appendMode(db, work.parent(), work.collection(), Set.of(work.link()))))
+        return false;
+    } else if (!"APPEND".equals(mode)
+        || !change.isNull()
         || !("SCHEDULED".equals(work.reason()) || "MANUAL".equals(work.reason()))) return false;
     return db.sql(
             """
@@ -175,6 +168,7 @@ public class AppendResults {
               AND request.message_type='ingestion.execute' AND original.message_type='collection.execute'
               AND request.payload->>'job_id'=j.job_id::text AND request.payload->>'parent_job_id'=c.job_id::text
               AND original.payload->'payload'->>'source_id'=c.source_id::text
+              AND (original.payload->'payload'->>'execution_reason'<>'INITIAL' OR c.project_id=j.project_id)
               AND EXISTS (SELECT 1 FROM jsonb_array_elements(original.payload->'payload'->'projects') t
                   WHERE t->>'project_source_id'=r.project_source_id::text AND t->>'project_id'=j.project_id::text
                     AND t->'schema_version'=request.payload->'payload'->'schema_version'

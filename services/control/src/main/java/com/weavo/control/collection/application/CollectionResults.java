@@ -87,7 +87,9 @@ public class CollectionResults {
       return Outcome.STALE;
     boolean initial = reason.equals("INITIAL");
     UUID change = initial ? work.parent() : null;
-    if (initial && (change == null || !prepared(change))) return Outcome.STALE;
+    if (initial && change == null) return Outcome.STALE;
+    var mode = initial ? appendMode(db, change, result.job(), result.results().keySet()) : "APPEND";
+    if (mode == null) return Outcome.STALE;
     var targets = targets(result, request, change);
     if (targets.isEmpty()) return Outcome.STALE;
     if (!accept(result)) return Outcome.STALE;
@@ -97,7 +99,7 @@ public class CollectionResults {
       UUID child =
           row.get("can_ingest").booleanValue()
               ? ingestion.append(
-                  result.job(), result.source(), change, entry.getValue(), result.snapshot())
+                  result.job(), result.source(), change, mode, entry.getValue(), result.snapshot())
               : null;
       var error = row.path("error");
       if (error.isNull() && "FAILED".equals(row.path("status").asString("")))
@@ -110,30 +112,45 @@ public class CollectionResults {
     return Outcome.ACCEPTED;
   }
 
-  private boolean prepared(UUID change) {
-    return db.sql(
-            """
-            SELECT a.change_job_id FROM approved_change a
-            JOIN project p ON p.project_id=a.project_id AND p.current_job_id=a.change_job_id
-            JOIN job parent ON parent.job_id=a.change_job_id
-            WHERE a.change_job_id=? AND a.end_confirmed_at IS NULL AND p.status='APPLYING'
-              AND parent.status='RUNNING' AND parent.job_type='CHANGE'
-              AND EXISTS (SELECT 1 FROM job j JOIN outbox o USING(job_id)
-                  WHERE j.parent_job_id=a.change_job_id AND j.job_type='SCHEMA_PREPARE'
-                    AND j.status='SUCCEEDED' AND j.accepted_event_id IS NOT NULL
-                    AND j.project_id=a.project_id AND j.analysis_id=a.analysis_id
-                    AND j.ingestion_result->>'change_job_id'=a.change_job_id::text
-                    AND j.ingestion_result->>'status'='SUCCEEDED'
-                    AND j.ingestion_result->>'schema_version'='1'
-                    AND o.message_type='schema.prepare'
-                  AND o.payload->'payload'->>'change_job_id'=a.change_job_id::text
-                  AND o.payload->'payload'->>'schema_version'='1')
-            FOR UPDATE OF p,a,parent
-            """)
-        .param(change)
-        .query(UUID.class)
-        .optional()
-        .isPresent();
+  private record Approval(boolean recheck, boolean prepared) {}
+
+  // 수집 결과와 적재 결과에서 같은 부모 변경, 승인 연결과 적재 모드를 확인한다.
+  static String appendMode(JdbcClient db, UUID change, UUID collection, Set<UUID> links) {
+    var approval =
+        db.sql(
+                """
+                SELECT x.mode='RECHECK_SOURCE', EXISTS (SELECT 1 FROM job j JOIN outbox o USING(job_id)
+                      WHERE j.parent_job_id=a.change_job_id AND j.job_type='SCHEMA_PREPARE'
+                        AND j.status='SUCCEEDED' AND j.accepted_event_id IS NOT NULL
+                        AND j.project_id=a.project_id AND j.analysis_id=a.analysis_id
+                        AND j.ingestion_result->>'change_job_id'=a.change_job_id::text
+                        AND j.ingestion_result->>'status'='SUCCEEDED'
+                        AND j.ingestion_result->>'schema_version'='1'
+                        AND o.message_type='schema.prepare'
+                        AND o.payload->'payload'->>'change_job_id'=a.change_job_id::text
+                        AND o.payload->'payload'->>'schema_version'='1')
+                FROM approved_change a
+                JOIN project p ON p.project_id=a.project_id AND p.current_job_id=a.change_job_id
+                JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id
+                JOIN job parent ON parent.job_id=a.change_job_id AND parent.project_id=a.project_id
+                JOIN job c ON c.parent_job_id=parent.job_id AND c.project_id=a.project_id
+                WHERE a.change_job_id=? AND a.end_confirmed_at IS NULL AND p.status='APPLYING'
+                  AND p.current_analysis_id=a.analysis_id AND parent.analysis_id=a.analysis_id
+                  AND parent.status='RUNNING' AND parent.job_type='CHANGE'
+                  AND c.job_id=? AND c.job_type='COLLECTION' AND c.analysis_id=a.analysis_id
+                FOR UPDATE OF p,a,parent
+                """)
+            .params(change, collection)
+            .query((r, n) -> new Approval(r.getBoolean(1), r.getBoolean(2)))
+            .optional()
+            .orElse(null);
+    if (approval == null) return null;
+    if (approval.recheck()) {
+      var open = RecheckChange.open(db, change).orElse(null);
+      if (open == null || !links.equals(Set.of(open.link()))) return null;
+      if (open.revision() != null) return "APPROVED_SOURCE_APPEND";
+    }
+    return approval.prepared() ? "APPEND" : null;
   }
 
   private record Mapping(UUID link, UUID project, int revision, String state, UUID current) {}
