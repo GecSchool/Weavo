@@ -218,8 +218,11 @@ class ControlFlowTest {
       bindings.put(binding, edit);
     var collection = new InitialCollectionProbe(db, json, transactions, approval, initialChanges);
     for (String id :
-        List.of("control-initial-open", "control-initial-collect", "control-prepare-failed"))
-      bindings.put(id, collection::observe);
+        List.of(
+            "control-initial-open",
+            "control-initial-collect",
+            "control-prepare-failed",
+            "control-schema-check")) bindings.put(id, collection::observe);
     var collected =
         new CollectionResultProbe(
             db, json, transactions, ledger, leases, collectionResults, bucket);
