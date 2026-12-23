@@ -87,7 +87,7 @@ Control의 `WEAVO_ANALYSIS_SERVICE_TOKEN`과 `WEAVO_CRAWLER_SERVICE_TOKEN`은 �
 
 ## 최초 분석 결과 조회
 
-Control은 `control-results`의 `analysis.completed` 중 `INITIAL`, `RETRY_SOURCE`, `REVALIDATE` 결과를 처리합니다. 현재 작업·시도·리비전과 S3 샘플을 확인한 뒤 후보와 출처별 결과를 함께 기록합니다. 동일 이벤트를 다시 받아도 결과는 한 번만 반영됩니다. 다른 메시지 종류의 소비자는 후속 기능에서 연결하며, 이 처리기는 해당 메시지를 삭제하지 않습니다.
+Control은 `control-results`의 `analysis.completed` 중 `INITIAL`, `RETRY_SOURCE`, `REVALIDATE` 결과를 처리합니다. 현재 작업·시도·리비전과 S3 샘플을 확인한 뒤 후보와 출처별 결과를 함께 기록합니다. 동일 이벤트를 다시 받아도 결과는 한 번만 반영됩니다. 분석 처리기가 맡지 않은 결과는 같은 리스너에서 최초 변경 처리기로 전달하며, 어느 쪽도 처리하지 않은 메시지는 삭제하지 않습니다.
 
 프로젝트 소유자는 `GET /control/v1/projects/{projectId}/analyses/{analysisId}`로 진행 상태, 후보 필드, 출처 규칙과 검증 샘플을 조회합니다. 테스트에서 큐 폴링을 끄려면 `weavo.analysis.results-enabled=false`를 사용합니다.
 
@@ -99,4 +99,10 @@ Control은 `control-results`의 `analysis.completed` 중 `INITIAL`, `RETRY_SOURC
 
 V4의 `approved_change`에는 승인 당시 후보 설정과 포함 출처별 불변 샘플 참조·원래 리비전·작업·시도를 보관합니다. 프로젝트 및 승인 연결은 APPLYING으로 전환합니다. 같은 트랜잭션에서 자식 작업과 `dataset.apply(BEGIN_CHANGE)` Outbox를 기록합니다. 발행기는 `ingestion-jobs`로 원래 자식 ID와 본문을 재전송합니다.
 
-수집 담당자는 `dataset.applied`의 자식 `job_id`와 상위 `change_job_id`를 대조하고 OPEN 성공을 기록한 뒤 승인 스냅샷으로 스키마 준비를 시작합니다. `end_confirmed_at`은 END_CHANGE 성공과 실제 커밋 내역 동기화가 끝났을 때 기록합니다.
+### 최초 변경과 수집 요청
+
+`dataset.applied`의 자식 `job_id`, 프로젝트 및 상위 `change_job_id`를 승인 당시의 최초 변경 명령과 대조합니다. OPEN 성공을 확인한 뒤 승인 스냅샷의 v1 정의로 `schema.prepare`를 요청합니다. 준비 결과가 성공하면 승인된 연결을 공유 출처별로 묶어 `collection.execute`를 우선 수집 큐에 보냅니다. 최초 수집은 FULL 방식이며 출처별 실행 한도는 600초입니다. 시작 대기 시간은 `weavo.collection.start-window-seconds`로 설정합니다.
+
+각 단계에서 결과 채택과 후속 작업·Outbox를 같은 트랜잭션에 기록합니다. 다른 이벤트 ID로 같은 작업의 결과가 와도 후속 작업은 한 번만 만듭니다. 준비가 실패하면 자식 작업에 실패 결과를 남기고 수집과 공개를 보류합니다. `end_confirmed_at`은 이후 END_CHANGE 성공과 실제 커밋 내역 동기화가 끝났을 때 기록합니다.
+
+`./gradlew acceptanceTest -Pscenario=control-initial-open`으로 승인부터 스키마 준비 요청까지 검증합니다. `control-initial-collect`와 `control-prepare-failed`는 각각 두 출처의 최초 수집 명령과 준비 실패 시 수집 차단을 검증합니다.

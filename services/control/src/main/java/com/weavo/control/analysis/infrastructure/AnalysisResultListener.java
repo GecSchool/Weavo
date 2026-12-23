@@ -2,6 +2,7 @@ package com.weavo.control.analysis.infrastructure;
 
 import com.weavo.control.analysis.application.CandidateEditResults;
 import com.weavo.control.analysis.application.InitialAnalysisResults;
+import com.weavo.control.collection.application.InitialChangeResults;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,13 +29,16 @@ public class AnalysisResultListener {
   private final ObjectMapper json;
   private final CandidateEditResults edits;
   private final InitialAnalysisResults results;
+  private final InitialChangeResults changes;
 
   public AnalysisResultListener(
       SqsClient sqs,
       @Value("${weavo.aws.result-queue:${WEAVO_RESULT_QUEUE:control-results}}") String queue,
       ObjectMapper json,
       InitialAnalysisResults results,
-      CandidateEditResults edits) {
+      CandidateEditResults edits,
+      InitialChangeResults changes) {
+    this.changes = changes;
     this.edits = edits;
     this.sqs = sqs;
     this.queue = queue;
@@ -57,11 +61,12 @@ public class AnalysisResultListener {
         var event = json.readTree(message.body());
         var outcome = results.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = edits.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = changes.receive(event);
         if (outcome != InitialAnalysisResults.Outcome.UNHANDLED)
           sqs.deleteMessage(b -> b.queueUrl(url).receiptHandle(message.receiptHandle()));
       } catch (RuntimeException failure) {
         LOG.warn(
-            "Analysis result not acknowledged: message={}, cause={}",
+            "Control result not acknowledged: message={}, cause={}",
             message.messageId(),
             failure.getClass().getSimpleName());
       }
