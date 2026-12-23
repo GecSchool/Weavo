@@ -2,8 +2,10 @@ package com.weavo.auth.verification.domain;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockingDetails;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -18,9 +20,12 @@ import com.weavo.auth.session.infrastructure.RefreshSessionRepository;
 import com.weavo.auth.verification.application.VerificationService;
 import com.weavo.auth.verification.infrastructure.MailClient;
 import com.weavo.auth.verification.infrastructure.VerificationStore;
+import com.weavo.auth.withdrawal.infrastructure.ControlCleanupClient;
+import com.weavo.http.AccountAccessKey;
 import com.weavo.testing.FlowSuite;
 import jakarta.servlet.http.Cookie;
 import java.text.ParseException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.mockito.Mockito;
@@ -41,15 +47,25 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class AuthFlowTest {
+  private static final String CONTROL_TOKEN = UUID.randomUUID().toString();
+
+  @DynamicPropertySource
+  static void controlIdentity(DynamicPropertyRegistry registry) {
+    registry.add("weavo.control.token", () -> CONTROL_TOKEN);
+  }
+
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper json;
   @Autowired private VerificationService service;
@@ -58,6 +74,7 @@ class AuthFlowTest {
   @Autowired private PasswordEncoder passwords;
   @MockitoSpyBean private RefreshSessionRepository sessions;
   @MockitoBean private MailClient mail;
+  @MockitoBean private ControlCleanupClient control;
 
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
@@ -72,15 +89,11 @@ class AuthFlowTest {
             this::reset,
             "auth-login",
             this::login,
-            "auth-csrf-read",
-            this::login,
-            "auth-refresh",
-            this::login,
-            "auth-csrf",
-            this::login,
-            "auth-logout",
+            "session",
             this::login,
             "auth-me",
+            this::login,
+            "withdraw",
             this::login,
             "codeWindow",
             input -> {
@@ -365,7 +378,8 @@ class AuthFlowTest {
   }
 
   private Map<String, Object> login(JsonNode input) throws Exception {
-    if (!input.has("operation") && !input.has("name")) {
+    boolean withdrawal = input.has("control") || input.has("callbacks");
+    if (!withdrawal && !input.has("operation") && !input.has("name")) {
       assertTrue(input.path("active").booleanValue() && input.path("validPassword").booleanValue());
     }
     String email = UUID.randomUUID() + "@example.org";
@@ -381,6 +395,10 @@ class AuthFlowTest {
 
       var response = signIn(email, password);
       var body = json.readTree(response.getContentAsByteArray());
+      if (withdrawal) {
+        assertEquals(200, response.getStatus());
+        return withdraw(input, user, body.path("access_token").stringValue());
+      }
       if (input.has("name")) {
         assertEquals(200, response.getStatus());
         return profile(
@@ -413,6 +431,114 @@ class AuthFlowTest {
           .update();
       db.sql("DELETE FROM account WHERE email = ?").param(email).update();
     }
+  }
+
+  private Map<String, Object> withdraw(JsonNode input, UUID user, String token) throws Exception {
+    UUID job = UUID.randomUUID();
+    var key = AccountAccessKey.forUser(user);
+    var blocked = new AtomicBoolean();
+    try {
+      assertEquals(1, activeSessions(user));
+      redis.opsForValue().set(key, "ACTIVE", Duration.ofSeconds(60));
+      Mockito.when(control.request(user))
+          .thenAnswer(call -> {
+            // Control 호출 전에 차단과 재시도 기록이 이미 커밋되어야 한다.
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            String state =
+                db.sql(
+                        """
+                        SELECT a.account_status FROM account a JOIN account_cleanup c ON c.owner_id=a.user_id
+                        WHERE a.user_id=? AND c.cleanup_job_id IS NULL
+                        """)
+                    .param(user)
+                    .query(String.class)
+                    .single();
+            assertEquals(0, activeSessions(user));
+            blocked.set(
+                "WITHDRAWING".equals(state) && "WITHDRAWING".equals(redis.opsForValue().get(key)));
+            return job;
+          });
+
+      var accepted =
+          mvc.perform(delete("/auth/v1/me").header("Authorization", "Bearer " + token))
+              .andReturn()
+              .getResponse();
+      Mockito.verify(control).request(user);
+      assertEquals(202, accepted.getStatus());
+      var body = json.readTree(accepted.getContentAsByteArray());
+      assertEquals("ACCEPTED", body.path("status").stringValue());
+      assertEquals(job.toString(), body.path("job_id").stringValue());
+      if (input.has("control")) {
+        assertEquals(202, input.path("control").intValue());
+        return Map.of(
+            "http",
+            accepted.getStatus(),
+            "blockedBeforeRequest",
+            blocked.get(),
+            "refreshSessions",
+            activeSessions(user),
+            "deleted",
+            !accountExists(user));
+      }
+
+      assertTrue(blocked.get());
+      assertTrue(accountExists(user));
+      return completeWithdrawal(user, job, input.path("callbacks").intValue());
+    } finally {
+      db.sql("DELETE FROM account_cleanup WHERE owner_id=?").param(user).update();
+      redis.delete(key);
+    }
+  }
+
+  private boolean accountExists(UUID user) {
+    return db.sql("SELECT EXISTS(SELECT 1 FROM account WHERE user_id=?)")
+        .param(user)
+        .query(Boolean.class)
+        .single();
+  }
+
+  private Map<String, Object> completeWithdrawal(UUID user, UUID job, int callbacks)
+      throws Exception {
+    assertTrue(callbacks >= 2);
+    var notice =
+        json.createObjectNode()
+            .put("owner_id", user.toString())
+            .put("status", "SUCCEEDED")
+            .putNull("error");
+    int erased = 0;
+    for (int i = 0; i < callbacks; i++) {
+      boolean existed = accountExists(user);
+      var response =
+          mvc.perform(
+                  post("/internal/v1/account-deletions/{job_id}/complete", job)
+                      .header("Authorization", "Bearer " + CONTROL_TOKEN)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(json.writeValueAsBytes(notice)))
+              .andReturn()
+              .getResponse();
+      assertEquals(204, response.getStatus());
+      assertEquals(0, response.getContentAsByteArray().length);
+      assertFalse(accountExists(user));
+      if (existed) erased++;
+      assertEquals(
+          "SUCCEEDED",
+          db.sql("SELECT status FROM account_cleanup WHERE owner_id=? AND cleanup_job_id=?")
+              .params(user, job)
+              .query(String.class)
+              .single());
+    }
+    assertEquals(
+        0,
+        db.sql("SELECT count(*) FROM refresh_session WHERE user_id=?")
+            .param(user)
+            .query(Integer.class)
+            .single());
+    boolean active =
+        db.sql("SELECT EXISTS(SELECT 1 FROM account WHERE user_id=? AND account_status='ACTIVE')")
+            .param(user)
+            .query(Boolean.class)
+            .single();
+    return Map.of("erased", erased, "active", active);
   }
 
   private Map<String, Object> profile(String name, UUID user, String email, String token)

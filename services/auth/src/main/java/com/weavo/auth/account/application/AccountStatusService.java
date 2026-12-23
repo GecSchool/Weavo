@@ -53,14 +53,15 @@ public class AccountStatusService {
   }
 
   @Transactional
-  public void beginWithdrawal(UUID userId) {
+  public boolean beginWithdrawal(UUID userId) {
     var state =
         db.sql("SELECT account_status FROM account WHERE user_id=? FOR UPDATE")
             .param(userId)
             .query(String.class)
-            .single();
-    if ("WITHDRAWING".equals(state)) return;
-    if (!"ACTIVE".equals(state)) throw new IllegalStateException("Inactive account");
+            .optional()
+            .orElse("DELETED");
+    if ("WITHDRAWING".equals(state)) return false;
+    if (!"ACTIVE".equals(state)) throw new InactiveAccount();
     // Replace a grant before committing. A late cache fill cannot overwrite this fence.
     redis
         .opsForValue()
@@ -71,5 +72,28 @@ public class AccountStatusService {
     db.sql("UPDATE refresh_session SET revoked_at=now() WHERE user_id=? AND revoked_at IS NULL")
         .param(userId)
         .update();
+    return true;
   }
+
+  public boolean lockWithdrawing(UUID userId) {
+    return db.sql(
+            "SELECT user_id FROM account WHERE user_id=? AND account_status='WITHDRAWING' FOR UPDATE")
+        .param(userId)
+        .query(UUID.class)
+        .optional()
+        .isPresent();
+  }
+
+  @Transactional
+  public void restoreAfterRejection(UUID userId) {
+    if (db.sql(
+                "UPDATE account SET account_status='ACTIVE' WHERE user_id=? AND account_status='WITHDRAWING'")
+            .param(userId)
+            .update()
+        != 1) throw new InactiveAccount();
+    // 행 잠금이 풀리기 전에 차단 캐시를 무효화한다. 이미 폐기된 세션은 복구하지 않는다.
+    redis.delete(AccountAccessKey.forUser(userId));
+  }
+
+  public static final class InactiveAccount extends RuntimeException {}
 }

@@ -72,9 +72,15 @@ Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로�
 
 `./gradlew acceptanceTest -Pscenario=auth-reset`으로 비밀번호 변경과 세션 폐기를 검증합니다. `auth-reset-private`, `auth-wrong-purpose`, `auth-reset-db`로 계정 유무에 따른 응답, 다른 목적의 증명 거절, 저장 실패 시 롤백을 각각 확인할 수 있습니다.
 
-## 다음 작업과 검증
+## 회원 탈퇴와 정리 결과
 
-[계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [이메일 인증 테스트](src/test/java/com/weavo/auth/verification/SignupVerificationTest.java)를 확인합니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. [AccountStatusService](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)는 계정 행 잠금 아래 상태를 Redis에 최대 60초 기록합니다. 탈퇴 API 구현 시 같은 트랜잭션 안에서 `beginWithdrawal`을 호출해 허용 상태를 먼저 차단하고 refresh 세션을 폐기합니다. 정리 접수·재시도와 확정 실패 시 상태 복구는 별도 구현합니다. SQL로 상태만 직접 바꾸면 캐시가 남습니다. 공개키와 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
+`DELETE /auth/v1/me`는 access JWT로 본인을 확인합니다. Redis 접근 차단 후 계정 상태를 WITHDRAWING으로 변경하고 모든 refresh 세션을 폐기하며 정리 요청을 기록합니다. 커밋 후 Control의 접수가 확인되면 작업 ID와 함께 202를 반환합니다. 첫 요청에서 접수 거절이 확정되면 계정을 복구하고 409를 반환합니다. 폐기한 세션은 다시 사용할 수 없습니다.
+
+접수 여부를 확인할 수 없으면 503을 반환하고 차단을 유지합니다. 같은 사용자의 재요청 또는 30초 주기의 자동 재확인으로 접수 결과를 복구합니다. 이미 접수된 요청은 기존 작업 ID를 반환합니다.
+
+Control이 서비스 토큰으로 `POST /internal/v1/account-deletions/{job_id}/complete`를 호출하면 소유자와 작업 ID를 대조합니다. 성공 시 계정과 세션을 삭제하고 중복 통지에 응답할 수 있도록 정리 기록을 남깁니다. 실패 시 차단 상태에서 오류 코드를 보관합니다.
+
+[인증 연결](../../docs/local-setup.md#인증-연결)과 [정리 요청 SQL](src/main/resources/db/migration/V2__account_cleanup_delivery.sql)을 참고합니다. `./gradlew acceptanceTest -Pscenario=auth-withdraw`와 `auth-callback`은 PostgreSQL과 Redis를 사용하며 Control 접수 응답은 대역으로 검증합니다.
 
 ## 코드 구조
 
