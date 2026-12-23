@@ -94,7 +94,8 @@ classDiagram
 - [InitialChangeResults](src/main/java/com/weavo/control/collection/application/InitialChangeResults.java)는 기존 결과 리스너에서 최초 승인 변경만 처리한다. Ingestion 결과의 `job_id`를 원래 발행 명령과 연결하고 진행 중인 프로젝트·변경과 승인 버전을 대조한다. OPEN 성공에만 스키마를 준비하고, 해당 준비의 성공에만 [InitialCollections](src/main/java/com/weavo/control/collection/application/InitialCollections.java)를 호출한다.
 - 원래 명령의 대상·커넥터와 현재 연결을 대조한 뒤 공유 출처 순서로 잠근다. 같은 출처의 수집·적재가 진행 중이면 결과 채택을 롤백하고 재전달을 기다린다. 최초 요청은 승인 정의와 빈 최신값 배열을 사용한다. 결과 수신, 자식 작업 종료, 다음 명령 저장을 함께 커밋한다.
 
-- 출처별 12시간 일정과 즉시 최초 작업을 분리한다. 고정 일정 이름과 예정 시각을 사용하고 등록 응답 유실은 실제 설정을 조회한다. 같은 출처·예정 시각 재수신을 한 회차로 처리한다. 정기와 우선 큐를 구분한다.
+- 출처별 12시간 일정과 즉시 최초 작업을 분리한다. 일정 생성·갱신은 별도 작업이다. [ScheduleSignalListener](src/main/java/com/weavo/control/collection/infrastructure/ScheduleSignalListener.java)는 정기 요청 큐를 소비하고 [CollectionSlots](src/main/java/com/weavo/control/collection/application/CollectionSlots.java)가 같은 공유 출처·예정 시각을 한 번 기록한 뒤에만 메시지를 삭제한다. 비활성 출처의 신호는 무시한 기록을 남긴다.
+- 기존 실행이 모든 활성 연결을 포함하면 해당 작업을 재사용한다. 미참여 대상이 있으면 이전 수집·적재가 끝날 때까지 대기한다. 예약과 수동 요청이 함께 대기하면 우선 큐로 한 번 발행한다. 실행 작업, 발행 대기 기록과 정기 예약의 연결은 함께 커밋한다.
 - 수집 직전 Ingestion의 최신값 응답을 [LatestRecordCoverage.verify](src/main/java/com/weavo/control/collection/domain/LatestRecordCoverage.java)로 대조한다. 대상별 배열이 비면 FULL, 대상 자체가 빠지면 요청 전체를 보류한다. 이 규칙은 **대상 집합만** 검사한다. 최신 0~3건의 형식·활성 버전·커넥터와 연결 소유는 호출부가 다시 검사한다.
 - 최초 FULL은 최대 600초, 정기는 300초, 그 외 FULL 포함은 300초, 나머지 순수 증분은 60초다. 리비전은 전부 FULL이다. Crawler가 항목 순서로 최신값을 일대일 비교한다. 3건 중 2건 일치 시 한 구간 더, 기준 1~2건은 모두 확인한 구간에서 끝낸다. 모든 참여자의 종료 여부를 확인한다.
 - 수동 요청마다 대표 job을 만들고 `job_execution_link`로 실제 수집·연결에 합류한다. 참여하지 않은 대상은 다음 회차로 넘긴다. `job_project_result`에 대상별 건수·오류를 기록한다. snapshot_ref와 대상별 can_ingest를 확인하고 같은 수집·연결에 적재 자식은 한 번만 생성한다. 새 후보가 있는 NO_CHANGE도 포함한다. 필요한 모든 적재가 끝나야 집계하고 같은 출처의 다음 작업을 연다.

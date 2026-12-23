@@ -26,6 +26,7 @@ public class ManualDispatch {
   private final JdbcClient db;
   private final ObjectMapper json;
   private final ManualExecution execution;
+  private final CollectionSlots slots;
   private final CollectionInputs inputs;
   private final JobLedger ledger;
   private final TransactionTemplate tx;
@@ -35,6 +36,7 @@ public class ManualDispatch {
       JdbcClient db,
       ObjectMapper json,
       ManualExecution execution,
+      CollectionSlots slots,
       CollectionInputs inputs,
       JobLedger ledger,
       TransactionTemplate tx,
@@ -42,6 +44,7 @@ public class ManualDispatch {
     this.db = db;
     this.json = json;
     this.execution = execution;
+    this.slots = slots;
     this.inputs = inputs;
     this.ledger = ledger;
     this.tx = tx;
@@ -54,9 +57,19 @@ public class ManualDispatch {
   public boolean dispatch(UUID source) {
     List<Mapping> targets =
         tx.execute(t -> {
-          execution.joinRunning(source);
-          if (!waiting(source) || execution.busyCollection(source) != null) return List.of();
-          return mappings(source);
+          var busy = execution.joinRunning(source);
+          boolean scheduled = slots.pending(source);
+          if (!scheduled && !waiting(source)) return List.of();
+          var active = mappings(source);
+          if (active.isEmpty()) {
+            slots.ignore(source);
+            return List.of();
+          }
+          if (busy != null) {
+            if (scheduled) slots.joinIfCovered(source, busy);
+            return List.of();
+          }
+          return active;
         });
     if (targets == null || targets.isEmpty()) return false;
 
@@ -76,10 +89,11 @@ public class ManualDispatch {
     return Boolean.TRUE.equals(
         tx.execute(t -> {
           execution.lock(source);
-          if (!waiting(source)
+          boolean manual = waiting(source);
+          if ((!manual && !slots.pending(source))
               || execution.busyCollection(source) != null
               || !targets.equals(mappings(source))) return false;
-          return enqueue(source, targets, data);
+          return enqueue(source, targets, data, manual);
         }));
   }
 
@@ -118,12 +132,13 @@ public class ManualDispatch {
         .list();
   }
 
-  private boolean enqueue(UUID source, List<Mapping> targets, Map<UUID, Input> data) {
+  private boolean enqueue(
+      UUID source, List<Mapping> targets, Map<UUID, Input> data, boolean manual) {
     var first = targets.getFirst();
     var payload =
         json.createObjectNode()
             .put("source_id", source.toString())
-            .put("execution_reason", "MANUAL")
+            .put("execution_reason", manual ? "MANUAL" : "SCHEDULED")
             .put("navigation_revision", first.navigationRevision());
     MessageValidation.navigation(first.rules(), "$.navigation");
     payload.set("navigation", first.rules());
@@ -152,7 +167,7 @@ public class ManualDispatch {
       item.set("field_connectors", connectors);
       item.set("latest_records", input.latest());
     }
-    payload.put("max_duration_seconds", full ? 300 : 60);
+    payload.put("max_duration_seconds", manual && !full ? 60 : 300);
     var job = UUID.randomUUID();
     var now = db.sql("SELECT clock_timestamp()").query(Timestamp.class).single().toInstant();
     ledger.enqueue(
@@ -173,6 +188,7 @@ public class ManualDispatch {
           .update();
     }
     execution.attach(source, job);
+    slots.attach(source, job);
     return true;
   }
 
