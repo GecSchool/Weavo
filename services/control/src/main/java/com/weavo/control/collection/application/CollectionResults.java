@@ -21,6 +21,7 @@ public class CollectionResults {
   private final ObjectMapper json;
   private final IngestionCommands ingestion;
   private final CollectionSummary summary;
+  private final CollectionRetries retries;
   private final String bucket;
 
   public CollectionResults(
@@ -28,11 +29,13 @@ public class CollectionResults {
       ObjectMapper json,
       IngestionCommands ingestion,
       CollectionSummary summary,
+      CollectionRetries retries,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket) {
     this.db = db;
     this.json = json;
     this.ingestion = ingestion;
     this.summary = summary;
+    this.retries = retries;
     this.bucket = bucket;
   }
 
@@ -96,8 +99,13 @@ public class CollectionResults {
               ? ingestion.append(
                   result.job(), result.source(), change, entry.getValue(), result.snapshot())
               : null;
-      recordTarget(result, link, row, child);
+      var error = row.path("error");
+      if (error.isNull() && "FAILED".equals(row.path("status").asString("")))
+        error = event.path("payload").path("error");
+      recordTarget(result, link, row, child, error);
     }
+    if (retries.enqueue(result, request, event.get("payload").get("error")))
+      return Outcome.ACCEPTED;
     summary.afterResult(result.job());
     return Outcome.ACCEPTED;
   }
@@ -218,8 +226,8 @@ public class CollectionResults {
     return true;
   }
 
-  private void recordTarget(CollectionCompletion result, UUID link, JsonNode row, UUID child) {
-    var error = row.path("error");
+  private void recordTarget(
+      CollectionCompletion result, UUID link, JsonNode row, UUID child, JsonNode error) {
     var status = row.get("status").stringValue();
     db.sql(
             """

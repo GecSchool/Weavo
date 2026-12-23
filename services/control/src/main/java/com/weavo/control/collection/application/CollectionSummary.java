@@ -59,6 +59,8 @@ public class CollectionSummary {
     String problem() {
       if (error != null) return error;
       if (unchanged()) return null;
+      if ("FAILED".equals(status)
+          && ("TECHNICAL_FAILURE".equals(reason) || "ACCESS_BLOCKED".equals(reason))) return reason;
       if ("EMPTY_LIST".equals(reason)) return reason;
       if (normal != null && normal == 0) return "EMPTY_EXTRACTION";
       if (!"SUCCEEDED".equals(status)) return reason;
@@ -139,8 +141,16 @@ public class CollectionSummary {
 
   private void reflect(UUID collection, Result result, boolean initial) {
     var problem = result.problem();
-    boolean needsReview = SourceIssues.needsReview(problem);
+    boolean technical =
+        !result.needsAppend()
+            && "FAILED".equals(result.status())
+            && ("TECHNICAL_FAILURE".equals(problem)
+                || (problem != null && CollectionRetries.TRANSIENT.contains(problem)));
+    boolean needsReview = technical || SourceIssues.needsReview(problem);
     if (problem != null) issues.open(collection, result.project(), result.link(), problem);
+    if (technical) issues.allowRecheck(result.link(), problem);
+    if (problem == null && (result.written() || result.unchanged()))
+      issues.resolveTransientFailure(collection, result.link());
     issues.resolveEarlierZeros(collection, result.link(), result.written() || result.unchanged());
     if (initial) {
       String state = result.written() ? "ACTIVE" : needsReview ? "NEEDS_REVIEW" : "APPLYING";

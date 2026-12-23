@@ -1,19 +1,29 @@
 package com.weavo.control.collection;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.weavo.control.analysis.application.InitialAnalysisResults.Outcome;
 import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionSummary;
+import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.application.IssueNotifications;
+import com.weavo.control.collection.infrastructure.CollectionInputs;
 import com.weavo.control.job.application.JobDetails;
 import com.weavo.control.job.infrastructure.JobQuery;
+import com.weavo.control.job.infrastructure.OutboxPublisher;
+import com.weavo.control.job.infrastructure.WorkerCommandSender;
 import com.weavo.testing.Messages;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
@@ -70,6 +80,85 @@ public record AppendResultProbe(
           }
           return initial(input);
         });
+  }
+
+  public Object reread(JsonNode input, InitialChangeResults changes) {
+    var transactions = collected.transactions();
+    return transactions.execute(tx -> {
+      tx.setRollbackOnly();
+      var collection = collected.collect(null, 1);
+      var command = commands(collection, "ingestion.execute").getFirst();
+      var job = id(command);
+      var sender = mock(WorkerCommandSender.class);
+      var publisher =
+          new OutboxPublisher(db, transactions, sender, changes, mock(CollectionInputs.class), 60);
+      assertThat(publisher.publishNext()).isTrue();
+
+      // 저장소 일시 장애로 완료 결과가 오지 않은 경우에만 같은 적재 명령을 재전달한다.
+      assertThat(input.get("retryable").booleanValue()).isTrue();
+      assertThat(summary.finished(collection)).isFalse();
+      makeDue(job);
+      assertThat(publisher.publishNext()).isTrue();
+      var sent = ArgumentCaptor.forClass(String.class);
+      verify(sender, times(2)).send(eq("ingestion"), sent.capture());
+      var bodies = sent.getAllValues();
+      assertThat(bodies.getLast()).isEqualTo(bodies.getFirst());
+      var replay = json.readTree(bodies.getLast());
+      assertThat(replay).isEqualTo(command);
+      var snapshot = replay.get("payload").get("snapshot_ref");
+      assertThat(snapshot.isObject()).isEqualTo(input.get("snapshot").booleanValue());
+      var attempt =
+          db.sql("SELECT active_attempt_id FROM job WHERE job_id=?")
+              .param(collection)
+              .query(UUID.class)
+              .single();
+      assertThat(snapshot.get("key").stringValue())
+          .isEqualTo("collections/" + collection + "/attempts/" + attempt + "/manifest.json");
+      assertThat(snapshot.get("bucket").stringValue()).isEqualTo(collected.bucket());
+      var target =
+          db.sql("SELECT payload::text FROM outbox WHERE job_id=?")
+              .param(collection)
+              .query((r, n) -> json.readTree(r.getString(1)))
+              .single()
+              .get("payload")
+              .get("projects")
+              .get(0);
+      for (String key : List.of("connector_revision", "schema", "field_connectors"))
+        assertThat(replay.get("payload").get(key)).isEqualTo(target.get(key));
+      assertThat(summary.finished(collection)).isFalse();
+
+      // 실패가 확정되면 receipt가 이미 있으므로 이 재전달 경로를 다시 사용하지 않는다.
+      var failure = Messages.resultFor(command, input.get("message").stringValue());
+      assertThat(appends.receive(failure)).isEqualTo(Outcome.ACCEPTED);
+      assertThat(appends.receive(failure)).isEqualTo(Outcome.DUPLICATE);
+      assertThat(status(job)).isEqualTo("FAILED");
+      makeDue(job);
+      assertThat(publisher.publishNext()).isFalse();
+      verifyNoMoreInteractions(sender);
+      assertThat(commands(collection, "ingestion.execute")).containsExactly(command);
+      boolean retryCollection =
+          db.sql(
+                  """
+                  SELECT EXISTS(SELECT 1 FROM job WHERE job_type='COLLECTION' AND job_id<>?
+                    AND source_id=(SELECT source_id FROM job WHERE job_id=?))
+                  """)
+              .params(collection, collection)
+              .query(Boolean.class)
+              .single();
+      return Map.of(
+          "retryCollection",
+          retryCollection,
+          "sameSnapshot",
+          snapshot.equals(command.get("payload").get("snapshot_ref")));
+    });
+  }
+
+  private void makeDue(UUID job) {
+    assertThat(
+            db.sql("UPDATE outbox SET next_attempt_at='-infinity' WHERE job_id=?")
+                .param(job)
+                .update())
+        .isEqualTo(1);
   }
 
   private record Delivery(UUID collection, UUID project, UUID source, UUID stored, UUID issue) {}

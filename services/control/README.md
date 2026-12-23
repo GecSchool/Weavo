@@ -157,6 +157,12 @@ Control은 활성 공유 출처별로 `collect-{source_id}` 일정을 관리합�
 
 `./gradlew acceptanceTest -Pscenario=control-register`로 등록 요청을 검증합니다. 위 LocalStack 환경 변수를 설정한 후 `./gradlew test --tests '*LocalSchedulerTest' --rerun-tasks`를 실행하면 임시 큐와 일정을 사용해 실제 등록·조회·변경·삭제를 검증합니다.
 
+### 수집 재시도와 적재 결과 재확인
+
+스냅샷이 없는 최초·수동·정기 수집에서 모든 대상이 실패하고 최상위 오류가 재시도 가능한 `SITE_UNAVAILABLE`, `BROWSER_FAILED`, `SNAPSHOT_WRITE_FAILED` 중 하나이면 남은 시간 내에 한 번만 새 수집을 요청한다. 중단 사유는 `TECHNICAL_FAILURE`여야 하며 대상별 오류와 충돌하거나 차단된 경우에는 요청하지 않는다. 원래 작업과 결과는 보존하고, 변경·수동 요청과 정기 예약은 다음 수집으로 이어진다. 수집기가 재시도 불가로 표시한 실패는 그대로 확정한다.
+
+유효한 스냅샷의 적재 결과가 미확정이면 기존 발행기가 같은 작업 ID와 스냅샷 참조, 적용 규칙으로 적재를 재요청한다. 실패 결과까지 확정된 적재는 같은 작업으로 다시 실행되지 않는다. `control-transient`, `control-read-again`은 이 두 경로를 검증한다.
+
 ### 0건 확인과 알림
 
 목록 자체가 비면 해당 수집에 참여한 연결들에 `EMPTY_LIST`를 기록합니다. 특정 연결에서만 정상 추출이 0건이면 그 연결에 `EMPTY_EXTRACTION`을 기록합니다. 기존 데이터와 정기 일정은 유지하며, 신규 데이터가 없다는 뜻의 `NO_CHANGE`는 0건으로 처리하지 않습니다.
