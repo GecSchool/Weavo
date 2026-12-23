@@ -13,6 +13,8 @@ import com.weavo.control.collection.CollectionResultProbe;
 import com.weavo.control.collection.CollectionRetryProbe;
 import com.weavo.control.collection.InitialCollectionProbe;
 import com.weavo.control.collection.ManualCollectionProbe;
+import com.weavo.control.collection.RecheckAccessProbe;
+import com.weavo.control.collection.RecheckProbe;
 import com.weavo.control.collection.ScheduleRegistrationProbe;
 import com.weavo.control.collection.ScheduledCollectionProbe;
 import com.weavo.control.collection.ZeroIssueProbe;
@@ -106,6 +108,24 @@ class ControlFlowTest {
             new CollectionResultProbe(
                 db, json, transactions, ledger, leases, collectionResults, bucket))
         .verifyLimits();
+  }
+
+  private UUID recheckOwner() {
+    var owner = UUID.randomUUID();
+    var token =
+        Jwt.withTokenValue("recheck-flow").header("alg", "RS256").subject(owner.toString()).build();
+    when(decoder.decode("recheck-flow")).thenReturn(token);
+    when(accounts.lookup(owner)).thenReturn(AccountAccess.Status.ACTIVE);
+    return owner;
+  }
+
+  @Test
+  void recheckRequiresAnOwnedSourceAndOpenZeroIssue() {
+    new RecheckAccessProbe(
+            new CollectionResultProbe(
+                db, json, transactions, ledger, leases, collectionResults, bucket),
+            mvc)
+        .verify(recheckOwner());
   }
 
   private ZeroIssueProbe zeroFixture() {
@@ -277,6 +297,9 @@ class ControlFlowTest {
       bindings.put(id, zero::observe);
     var appended = new AppendResultProbe(db, json, collected, appends, summary, ends, history);
     bindings.put("control-notify", appended::notification);
+    bindings.put(
+        "control-recheck-wait",
+        input -> new RecheckProbe(collected, mvc, ends).observe(recheckOwner(), input));
     bindings.put("control-read-again", input -> appended.reread(input, initialChanges));
     bindings.put("control-transient", new CollectionRetryProbe(collected)::observe);
     for (String id :

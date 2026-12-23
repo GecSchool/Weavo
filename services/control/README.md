@@ -157,6 +157,12 @@ Control은 활성 공유 출처별로 `collect-{source_id}` 일정을 관리합�
 
 `./gradlew acceptanceTest -Pscenario=control-register`로 등록 요청을 검증합니다. 위 LocalStack 환경 변수를 설정한 후 `./gradlew test --tests '*LocalSchedulerTest' --rerun-tasks`를 실행하면 임시 큐와 일정을 사용해 실제 등록·조회·변경·삭제를 검증합니다.
 
+### 0건 출처 재확인 요청
+
+로그인한 소유자는 `POST /control/v1/projects/{p}/sources/{s}/recheck`로 목록 또는 정상 추출 0건인 연결의 재확인을 요청한다. `s`는 프로젝트 출처 ID다. 본문 없이 보내며 202 응답의 `job_id`, `analysis_id`로 접수 상태를 조회한다. 같은 연결의 요청이 진행 중이면 같은 ID를 반환한다. 접근할 수 없는 프로젝트나 연결은 404, 재확인 가능한 0건 문제 또는 승인 설정이 없으면 409다.
+
+이전 변경이 닫히지 않았으면 `current_recheck`에 접수를 표시하고 분석 요청을 보류한다. 종료 확인 후 같은 문제와 승인 설정이 유효한 경우에만 단일 출처의 `analysis.execute`를 발행한다. 문제가 이미 해결되었거나 설정이 바뀌면 대기 작업을 취소한다. 기존 공개 데이터와 수집 일정은 유지한다. `control-recheck-wait`는 접수부터 이전 변경 종료 후 발행까지 검증한다.
+
 ### 수집 재시도와 적재 결과 재확인
 
 스냅샷이 없는 최초·수동·정기 수집에서 모든 대상이 실패하고 최상위 오류가 재시도 가능한 `SITE_UNAVAILABLE`, `BROWSER_FAILED`, `SNAPSHOT_WRITE_FAILED` 중 하나이면 남은 시간 내에 한 번만 새 수집을 요청한다. 중단 사유는 `TECHNICAL_FAILURE`여야 하며 대상별 오류와 충돌하거나 차단된 경우에는 요청하지 않는다. 원래 작업과 결과는 보존하고, 변경·수동 요청과 정기 예약은 다음 수집으로 이어진다. 수집기가 재시도 불가로 표시한 실패는 그대로 확정한다.
