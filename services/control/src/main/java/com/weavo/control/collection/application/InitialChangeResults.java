@@ -74,7 +74,7 @@ public class InitialChangeResults {
     db.sql(
             """
             UPDATE job SET status=?,completed_at=clock_timestamp(),accepted_event_id=?,
-              accepted_result_ref=CAST(? AS jsonb) WHERE job_id=?
+              ingestion_result=CAST(? AS jsonb) WHERE job_id=?
             """)
         .params(status, eventId, json.writeValueAsString(payload), job)
         .update();
@@ -131,7 +131,7 @@ public class InitialChangeResults {
                      AND parent.status='RUNNING' AND child.status='QUEUED'
                      AND (child.job_id=b.job_id OR
                           (b.status='SUCCEEDED' AND b.accepted_event_id IS NOT NULL
-                           AND b.accepted_result_ref->>'change_state'='OPEN')) AS current_change,
+                           AND b.ingestion_result->>'change_state'='OPEN')) AS current_change,
                    child.accepted_event_id IS NOT NULL AS accepted
             FROM job child JOIN job parent ON parent.job_id=child.parent_job_id
             JOIN approved_change c ON c.change_job_id=parent.job_id
