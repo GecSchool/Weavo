@@ -118,7 +118,7 @@ class SignupVerificationTest {
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
-    mvc.perform(post("/auth/v1/logout").contentType(MediaType.APPLICATION_JSON).content("{}"))
+    mvc.perform(post("/auth/v1/jwks").contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isForbidden());
     verifyNoInteractions(mail);
   }

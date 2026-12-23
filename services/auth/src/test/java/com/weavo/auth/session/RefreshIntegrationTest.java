@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.weavo.auth.session.domain.RefreshToken;
 import com.weavo.auth.session.infrastructure.TokenIssuer;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
@@ -45,8 +46,11 @@ class RefreshIntegrationTest {
   private static final String WEB = "https://web.example.org";
   private static final String READ = "/auth/v1/csrf";
   private static final String REFRESH = "/auth/v1/refresh";
+  private static final String LOGOUT = "/auth/v1/logout";
   private static final String COOKIE = "weavo_refresh";
   private final UUID user = UUID.randomUUID();
+  private final String email = user + "@example.org";
+  private final String password = UUID.randomUUID().toString();
   private String original;
   private String csrf;
 
@@ -58,12 +62,16 @@ class RefreshIntegrationTest {
 
   @BeforeEach
   void login() throws Exception {
-    String email = user + "@example.org";
-    String password = UUID.randomUUID().toString();
     db.sql(
             "INSERT INTO account (user_id,email,password_hash,display_name,account_status) VALUES (?,?,?,'test','ACTIVE')")
         .params(user, email, passwords.encode(password))
         .update();
+    var response = signIn();
+    original = response.getCookie(COOKIE).getValue();
+    csrf = csrfValue(response);
+  }
+
+  private MockHttpServletResponse signIn() throws Exception {
     var response =
         perform(
             post("/auth/v1/login")
@@ -71,8 +79,7 @@ class RefreshIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsBytes(Map.of("email", email, "password", password))));
     assertEquals(200, response.getStatus());
-    original = response.getCookie(COOKIE).getValue();
-    csrf = csrfValue(response);
+    return response;
   }
 
   @AfterEach
@@ -198,6 +205,63 @@ class RefreshIntegrationTest {
             .query(Integer.class)
             .single());
     assertDenied(perform(get(READ).cookie(cookie()).header("Origin", WEB)), 401);
+  }
+
+  @Test
+  void deniedLogoutLeavesTheSessionUsable() throws Exception {
+    assertDenied(perform(post(LOGOUT).header("Origin", WEB).header("X-CSRF-Token", csrf)), 401);
+    var unknown = new RefreshToken();
+    assertDenied(
+        perform(
+            post(LOGOUT)
+                .header("Origin", WEB)
+                .cookie(new Cookie(COOKIE, unknown.cookieValue()))
+                .header("X-CSRF-Token", unknown.csrf())),
+        401);
+    assertDenied(perform(post(LOGOUT).cookie(cookie()).header("Origin", WEB)), 403);
+    assertDenied(logout(csrf + "x"), 403);
+    assertDenied(
+        perform(
+            post(LOGOUT)
+                .cookie(cookie())
+                .header("Origin", "https://other.example.org")
+                .header("X-CSRF-Token", csrf)),
+        403);
+    assertEquals(200, refresh(csrf).getStatus());
+  }
+
+  @Test
+  void logoutIsIdempotentAndOnlyRevokesTheMatchingSession() throws Exception {
+    var second = signIn();
+    String otherCsrf = csrfValue(second);
+    assertDenied(logout(otherCsrf), 403);
+    var response = logout(csrf);
+    assertEquals(204, response.getStatus());
+    assertEquals(0, response.getContentAsByteArray().length);
+    var cleared = response.getCookie(COOKIE);
+    assertNotNull(cleared);
+    assertEquals(0, cleared.getMaxAge());
+    assertEquals("/auth/v1", cleared.getPath());
+    assertTrue(cleared.isHttpOnly() && cleared.getSecure());
+    assertTrue(response.getHeader("Set-Cookie").contains("SameSite=None"));
+    assertDenied(logout(otherCsrf), 403);
+    var replay = logout(csrf);
+    assertEquals(204, replay.getStatus());
+    assertEquals(0, replay.getContentAsByteArray().length);
+    assertDenied(perform(get(READ).cookie(cookie()).header("Origin", WEB)), 401);
+    assertDenied(refresh(csrf), 401);
+    var renewed =
+        perform(
+            post(REFRESH)
+                .cookie(second.getCookie(COOKIE))
+                .header("Origin", WEB)
+                .header("X-CSRF-Token", otherCsrf));
+    assertEquals(200, renewed.getStatus());
+  }
+
+  private MockHttpServletResponse logout(String submitted) throws Exception {
+    return perform(
+        post(LOGOUT).cookie(cookie()).header("Origin", WEB).header("X-CSRF-Token", submitted));
   }
 
   private Cookie cookie() {

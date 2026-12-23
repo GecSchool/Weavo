@@ -67,6 +67,8 @@ class AuthFlowTest {
             this::login,
             "auth-csrf",
             this::login,
+            "auth-logout",
+            this::login,
             "codeWindow",
             input -> {
               var created = Instant.parse("2026-01-01T00:00:00Z");
@@ -241,8 +243,25 @@ class AuthFlowTest {
       return Map.of("csrfReturned", matches);
     }
 
-    assertEquals("refresh", input.path("operation").stringValue());
     assertTrue(matches);
+    if ("logout".equals(input.path("operation").stringValue())) {
+      assertTrue(input.path("csrf").booleanValue());
+      var response =
+          mvc.perform(
+                  post("/auth/v1/logout")
+                      .cookie(cookie)
+                      .header("Origin", "http://localhost")
+                      .header("X-CSRF-Token", csrf))
+              .andReturn()
+              .getResponse();
+      assertEquals(0, response.getContentAsByteArray().length);
+      assertTrue(validAccessToken(login.path("access_token"), user));
+      var old = refresh(cookie, csrf);
+      assertEquals(401, old.getStatus());
+      return Map.of("http", response.getStatus(), "oldAccepted", old.getStatus() / 100 == 2);
+    }
+
+    assertEquals("refresh", input.path("operation").stringValue());
     if (input.has("csrf") && !input.path("csrf").booleanValue()) {
       var denied = refresh(cookie, null);
       assertEquals(403, denied.getStatus());

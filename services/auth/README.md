@@ -43,7 +43,13 @@ Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로�
 2. `POST /auth/v1/refresh`에 같은 쿠키와 `X-CSRF-Token` 헤더를 전송합니다. 본문은 필요 없습니다. 성공 시 200과 새 `access_token`, `csrf_token`, `weavo_refresh` 쿠키를 반환합니다. 두 응답은 모두 캐시하지 않습니다.
 3. 만료·폐기된 세션이나 비활성 계정에는 401을 반환합니다. CSRF 값이 없거나 다르면 403을 반환하고 세션을 유지합니다. 동시 갱신은 한 건만 성공합니다. 웹에서는 갱신 요청을 공유하고 회전 후 응답이 유실되면 다시 로그인합니다.
 
-`./gradlew acceptanceTest -Pscenario=auth-refresh`로 회전과 이전 쿠키 거절을 확인합니다. `auth-csrf-read`는 CSRF 복원, `auth-csrf`는 헤더 누락 시 세션 유지를 확인합니다. 로그아웃 API는 후속 작업입니다.
+`./gradlew acceptanceTest -Pscenario=auth-refresh`로 회전과 이전 쿠키 거절을 확인합니다. `auth-csrf-read`는 CSRF 복원, `auth-csrf`는 헤더 누락 시 세션 유지를 확인합니다.
+
+## 로그아웃
+
+`POST /auth/v1/logout`에 `weavo_refresh` 쿠키와 해당 세션의 `X-CSRF-Token` 헤더를 보냅니다. 요청 본문은 필요 없습니다. 성공하면 현재 세션만 폐기하고 쿠키를 만료시킨 뒤 본문 없이 204를 반환합니다. 유효한 동일 요청을 다시 보내도 204입니다. 잘못된 CSRF 값은 403, 없거나 유효하지 않은 세션은 401로 거절합니다.
+
+다른 로그인 세션은 유지됩니다. 웹은 로그아웃 성공 후 메모리의 access token과 CSRF 값을 지웁니다. 이미 발급된 access token은 만료 시각까지 유효합니다. `./gradlew acceptanceTest -Pscenario=auth-logout`으로 로그아웃과 이전 쿠키의 갱신 거절을 확인합니다.
 
 ## 다음 작업과 검증
 
