@@ -24,7 +24,7 @@ Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로�
 
 번호와 증명은 Redis에 해시로 저장합니다. 로컬은 기동마다 임의의 키를 쓰므로 재시작하면 다시 인증해야 합니다. 여러 인스턴스에서 실행할 때는 동일한 비밀값을 `WEAVO_VERIFICATION_SECRET`으로 주입합니다. 키와 인증번호, 증명 원문을 로그에 남기지 않습니다.
 
-가입 흐름 테스트는 로컬 PostgreSQL과 Redis를 사용하며 메일 발송만 대역으로 처리합니다. `./gradlew acceptanceTest -Pscenario=auth-signup`으로 가입과 증명 재사용 거절을 검증할 수 있습니다. 같은 방식으로 `auth-issue-code`, `auth-confirm`, `auth-password-invalid`를 선택합니다. 마지막 항목은 현재 가입 시 비밀번호 오류를 고쳐 재제출하는 경우를 검증합니다.
+가입 흐름 테스트는 로컬 PostgreSQL과 Redis를 사용하며 메일 발송만 대역으로 처리합니다. `./gradlew acceptanceTest -Pscenario=auth-signup`으로 가입과 증명 재사용 거절을 검증할 수 있습니다. 같은 방식으로 `auth-issue-code`, `auth-confirm`, `auth-password-invalid`를 선택합니다. 마지막 항목은 가입과 비밀번호 초기화에서 입력 오류를 고쳐 같은 증명으로 다시 제출하는 경우를 검증합니다.
 
 ## 로그인
 
@@ -61,6 +61,16 @@ Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로�
 인증이 없거나 토큰이 유효하지 않으면 401, 계정이 없거나 활성 상태가 아니면 403을 반환합니다. 공개키나 계정 정보를 확인할 수 없으면 503을 반환합니다.
 
 `./gradlew acceptanceTest -Pscenario=auth-me`로 가입과 로그인 후 이름을 바꾸고 재조회하여 사용자 ID와 이메일이 유지되는지 확인합니다.
+
+## 비밀번호 초기화
+
+1. `POST /auth/v1/password-reset-requests`에 `email`을 보냅니다. 가입 여부와 개별 발송 결과에 관계없이 본문 없는 202로 접수를 알립니다. 메일은 활성 계정에만 백그라운드로 발송합니다. 재발송 제한 중에도 응답은 동일합니다. 메일 설정이나 저장소 등 공통 장애로 접수할 수 없으면 503을 반환합니다.
+2. `POST /auth/v1/password-reset-requests/confirm`에 같은 `email`과 6자리 문자열 `code`를 보냅니다. 번호는 5분간 유효하고 5회 틀리면 폐기됩니다. 성공하면 10분간 유효한 일회용 `reset_token`을 반환합니다. 재발송하면 이전 초기화 번호와 증명은 무효가 됩니다. 가입 인증과는 별도로 관리합니다.
+3. `POST /auth/v1/password-resets`에 `email`, `reset_token`, `new_password`를 보냅니다. 성공하면 본문 없이 204를 반환하고 해당 계정의 모든 refresh 세션을 폐기합니다. 기존 access token은 만료 시각까지 유효합니다. 새 비밀번호로 다시 로그인합니다.
+
+422 `INVALID_PASSWORD`라면 비밀번호만 수정해 유효한 증명으로 재시도할 수 있습니다. 증명이 만료되거나 저장 오류·응답 유실로 변경 결과가 불분명하면 인증번호를 다시 요청합니다.
+
+`./gradlew acceptanceTest -Pscenario=auth-reset`으로 비밀번호 변경과 세션 폐기를 검증합니다. `auth-reset-private`, `auth-wrong-purpose`, `auth-reset-db`로 계정 유무에 따른 응답, 다른 목적의 증명 거절, 저장 실패 시 롤백을 각각 확인할 수 있습니다.
 
 ## 다음 작업과 검증
 

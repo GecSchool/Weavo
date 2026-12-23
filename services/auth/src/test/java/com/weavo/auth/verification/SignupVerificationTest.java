@@ -172,21 +172,21 @@ class SignupVerificationTest {
   @Test
   void lateFailureCannotRevokeANewerCode() {
     var store = new VerificationStore(redis, Duration.ZERO);
-    assertTrue(store.issue(email, "old", "first"));
-    assertTrue(store.issue(email, "new", "second"));
-    assertFalse(store.finishDelivery(email, "old", false));
-    assertTrue(store.finishDelivery(email, "new", true));
-    assertFalse(store.confirm(email, "first", "proof"));
-    assertTrue(store.confirm(email, "second", "proof"));
+    assertTrue(store.issue(key, "old", "first"));
+    assertTrue(store.issue(key, "new", "second"));
+    assertFalse(store.finishDelivery(key, "old", false));
+    assertTrue(store.finishDelivery(key, "new", true));
+    assertFalse(store.confirm(key, "first", "proof"));
+    assertTrue(store.confirm(key, "second", "proof"));
   }
 
   @Test
   void cooldownPreservesTheAcceptedCode() {
     var store = new VerificationStore(redis, Duration.ofMinutes(1));
-    assertTrue(store.issue(email, "first", "old"));
-    assertTrue(store.finishDelivery(email, "first", true));
-    assertFalse(store.issue(email, "second", "new"));
-    assertTrue(store.confirm(email, "old", "proof"));
+    assertTrue(store.issue(key, "first", "old"));
+    assertTrue(store.finishDelivery(key, "first", true));
+    assertFalse(store.issue(key, "second", "new"));
+    assertTrue(store.confirm(key, "old", "proof"));
   }
 
   @Test

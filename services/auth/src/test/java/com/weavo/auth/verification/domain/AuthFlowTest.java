@@ -1,5 +1,6 @@
 package com.weavo.auth.verification.domain;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockingDetails;
@@ -13,6 +14,7 @@ import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.SignedJWT;
+import com.weavo.auth.session.infrastructure.RefreshSessionRepository;
 import com.weavo.auth.verification.application.VerificationService;
 import com.weavo.auth.verification.infrastructure.MailClient;
 import com.weavo.auth.verification.infrastructure.VerificationStore;
@@ -20,21 +22,27 @@ import com.weavo.testing.FlowSuite;
 import jakarta.servlet.http.Cookie;
 import java.text.ParseException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -47,6 +55,8 @@ class AuthFlowTest {
   @Autowired private VerificationService service;
   @Autowired private StringRedisTemplate redis;
   @Autowired private JdbcClient db;
+  @Autowired private PasswordEncoder passwords;
+  @MockitoSpyBean private RefreshSessionRepository sessions;
   @MockitoBean private MailClient mail;
 
   @TestFactory
@@ -58,8 +68,8 @@ class AuthFlowTest {
             this::verification,
             "auth-signup",
             this::signup,
-            "auth-password-invalid",
-            this::signup,
+            "reset",
+            this::reset,
             "auth-login",
             this::login,
             "auth-csrf-read",
@@ -86,9 +96,13 @@ class AuthFlowTest {
 
   private List<String> issueCodes(String email) {
     service.issue(email);
+    return deliveredCodes(email, "sendSignupCode");
+  }
+
+  private List<String> deliveredCodes(String email, String method) {
     var codes =
         mockingDetails(mail).getInvocations().stream()
-            .filter(call -> call.getMethod().getName().equals("sendSignupCode"))
+            .filter(call -> call.getMethod().getName().equals(method))
             .filter(call -> email.equals(call.getArgument(0)))
             .map(call -> call.getArgument(1, String.class))
             .toList();
@@ -184,6 +198,172 @@ class AuthFlowTest {
     }
   }
 
+  private Map<String, Object> reset(JsonNode input) throws Exception {
+    UUID user = UUID.randomUUID();
+    String email = user + "@example.org";
+    String original = "A1!" + UUID.randomUUID();
+    String next = "B2!" + UUID.randomUUID();
+    String before = passwords.encode(original);
+    db.sql(
+            "INSERT INTO account (user_id,email,password_hash,display_name,account_status) VALUES (?,?,?,'test','ACTIVE')")
+        .params(user, email, before)
+        .update();
+    try {
+      if (input.has("accounts")) {
+        assertTrue(input.path("accounts").get(0).booleanValue());
+        assertTrue(!input.path("accounts").get(1).booleanValue());
+        return resetPrivacy(email);
+      }
+      if (input.has("proof")) {
+        assertEquals("signup", input.path("proof").stringValue());
+        String signupProof = service.confirm(email, issueCodes(email).getFirst());
+        assertInvalidProof(changePassword(email, signupProof, next));
+        return Map.of("passwordChanged", !before.equals(passwordHash(user)));
+      }
+
+      assertEquals(202, requestReset(email).getStatus());
+      String code = deliveredCodes(email, "sendResetCode").getFirst();
+      var confirmation =
+          postJson(
+              "/auth/v1/password-reset-requests/confirm", Map.of("email", email, "code", code));
+      assertEquals(200, confirmation.getStatus());
+      var token = json.readTree(confirmation.getContentAsByteArray()).path("reset_token");
+      assertTrue(token.isString() && !token.stringValue().isBlank());
+      String proof = token.stringValue();
+      if (input.has("invalidNewPassword") && input.path("invalidNewPassword").booleanValue()) {
+        // 동일 시나리오에서 가입·초기화 양쪽 모두 입력 오류 후 증명을 유지해야 한다.
+        assertEquals(Map.of("proofConsumed", false, "passwordChanged", false), signup(input));
+        var rejected = changePassword(email, proof, "short");
+        assertEquals(422, rejected.getStatus());
+        var error = json.readTree(rejected.getContentAsByteArray()).path("error");
+        assertEquals("INVALID_PASSWORD", error.path("code").stringValue());
+        boolean changed = !before.equals(passwordHash(user));
+        var corrected = changePassword(email, proof, next);
+        assertEquals(204, corrected.getStatus());
+        assertTrue(passwords.matches(next, passwordHash(user)));
+        return Map.of("proofConsumed", corrected.getStatus() != 204, "passwordChanged", changed);
+      }
+
+      boolean dbFailure =
+          input.has("dbFailureAfterConsume") && input.path("dbFailureAfterConsume").booleanValue();
+      if (!dbFailure) assertTrue(input.path("validResetProof").booleanValue());
+      int count = dbFailure ? 1 : input.path("sessions").intValue();
+      var logins = new ArrayList<MockHttpServletResponse>();
+      for (int i = 0; i < count; i++) {
+        var login = signIn(email, original);
+        assertEquals(200, login.getStatus());
+        logins.add(login);
+      }
+      assertEquals(count, activeSessions(user));
+      if (dbFailure) {
+        failResetAfterWrite(user, before, email, proof, next);
+        assertEquals(count, activeSessions(user));
+      } else {
+        var response = changePassword(email, proof, next);
+        assertEquals(204, response.getStatus());
+        assertEquals(0, response.getContentAsByteArray().length);
+      }
+      var replay = changePassword(email, proof, original);
+      assertInvalidProof(replay);
+      boolean reusable = replay.getStatus() / 100 == 2;
+      boolean changed = !before.equals(passwordHash(user));
+      if (dbFailure) return Map.of("proofReusable", reusable, "passwordChanged", changed);
+
+      int remaining = activeSessions(user);
+      for (var login : logins) {
+        var body = json.readTree(login.getContentAsByteArray());
+        assertTrue(validAccessToken(body.path("access_token"), user));
+        var profile = readProfile("Bearer " + body.path("access_token").stringValue());
+        assertEquals(user.toString(), profile.path("user_id").stringValue());
+        var old = refresh(login.getCookie("weavo_refresh"), body.path("csrf_token").stringValue());
+        assertEquals(401, old.getStatus());
+      }
+      assertEquals(401, signIn(email, original).getStatus());
+      assertEquals(200, signIn(email, next).getStatus());
+      return Map.of("sessions", remaining, "proofReusable", reusable, "passwordChanged", changed);
+    } finally {
+      String signup = VerificationStore.signupKey(email);
+      String reset = VerificationStore.resetKey(email);
+      redis.delete(List.of(signup, signup + ":cooldown", reset, reset + ":cooldown"));
+      db.sql("DELETE FROM refresh_session WHERE user_id=?").param(user).update();
+      db.sql("DELETE FROM account WHERE user_id=?").param(user).update();
+    }
+  }
+
+  private Map<String, Object> resetPrivacy(String email) throws Exception {
+    String absent = UUID.randomUUID() + "@example.org";
+    String key = VerificationStore.resetKey(absent);
+    try {
+      var known = requestReset(email);
+      var unknown = requestReset(absent);
+      assertEquals(0, known.getContentAsByteArray().length);
+      deliveredCodes(email, "sendResetCode");
+      return Map.of(
+          "http", List.of(known.getStatus(), unknown.getStatus()),
+          "sameBody",
+              Arrays.equals(known.getContentAsByteArray(), unknown.getContentAsByteArray()));
+    } finally {
+      redis.delete(List.of(key, key + ":cooldown"));
+    }
+  }
+
+  private void failResetAfterWrite(
+      UUID user, String before, String email, String proof, String next) throws Exception {
+    // 실제 두 쓰기 직후에만 실패시켜 같은 트랜잭션으로 롤백되는지 확인한다.
+    Mockito.doAnswer(
+            call -> {
+              call.callRealMethod();
+              assertTrue(!before.equals(passwordHash(user)));
+              assertEquals(0, activeSessions(user));
+              throw new DataAccessResourceFailureException("simulated write failure");
+            })
+        .when(sessions)
+        .revokeAll(user);
+    try {
+      var failed = changePassword(email, proof, next);
+      assertEquals(503, failed.getStatus());
+      Mockito.verify(sessions).revokeAll(user);
+      var error = json.readTree(failed.getContentAsByteArray()).path("error");
+      assertTrue(error.path("retryable").isBoolean() && !error.path("retryable").booleanValue());
+    } finally {
+      Mockito.reset(sessions);
+    }
+  }
+
+  private String passwordHash(UUID user) {
+    return db.sql("SELECT password_hash FROM account WHERE user_id=?")
+        .param(user)
+        .query(String.class)
+        .single();
+  }
+
+  private int activeSessions(UUID user) {
+    return db.sql("SELECT count(*) FROM refresh_session WHERE user_id=? AND revoked_at IS NULL")
+        .param(user)
+        .query(Integer.class)
+        .single();
+  }
+
+  private MockHttpServletResponse requestReset(String email) throws Exception {
+    var response = postJson("/auth/v1/password-reset-requests", Map.of("email", email));
+    String key = VerificationStore.resetKey(email);
+    await().until(() -> !redis.opsForHash().hasKey(key, "pending"));
+    return response;
+  }
+
+  private MockHttpServletResponse changePassword(String email, String proof, String password)
+      throws Exception {
+    return postJson(
+        "/auth/v1/password-resets",
+        Map.of("email", email, "reset_token", proof, "new_password", password));
+  }
+
+  private void assertInvalidProof(MockHttpServletResponse response) {
+    assertEquals(400, response.getStatus());
+    var error = json.readTree(response.getContentAsByteArray()).path("error");
+    assertEquals("INVALID_RESET_TOKEN", error.path("code").stringValue());
+  }
+
   private Map<String, Object> login(JsonNode input) throws Exception {
     if (!input.has("operation") && !input.has("name")) {
       assertTrue(input.path("active").booleanValue() && input.path("validPassword").booleanValue());
@@ -199,14 +379,7 @@ class AuthFlowTest {
           UUID.fromString(
               json.readTree(signup.getContentAsByteArray()).path("user_id").stringValue());
 
-      var response =
-          mvc.perform(
-                  post("/auth/v1/login")
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(
-                          json.writeValueAsBytes(Map.of("email", email, "password", password))))
-              .andReturn()
-              .getResponse();
+      var response = signIn(email, password);
       var body = json.readTree(response.getContentAsByteArray());
       if (input.has("name")) {
         assertEquals(200, response.getStatus());
@@ -370,8 +543,16 @@ class AuthFlowTest {
   private MockHttpServletResponse submit(String email, String proof, String password)
       throws Exception {
     var body = Map.of("email", email, "password", password, "verification_token", proof);
+    return postJson("/auth/v1/signup", body);
+  }
+
+  private MockHttpServletResponse signIn(String email, String password) throws Exception {
+    return postJson("/auth/v1/login", Map.of("email", email, "password", password));
+  }
+
+  private MockHttpServletResponse postJson(String path, Map<String, String> body) throws Exception {
     return mvc.perform(
-            post("/auth/v1/signup")
+            post(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsBytes(body)))
         .andReturn()

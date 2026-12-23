@@ -85,6 +85,9 @@ public class AuthSecurity {
     var issue = paths.matcher(HttpMethod.POST, "/auth/v1/email-verifications");
     var confirm = paths.matcher(HttpMethod.POST, "/auth/v1/email-verifications/confirm");
     var signup = paths.matcher(HttpMethod.POST, "/auth/v1/signup");
+    var resetRequest = paths.matcher(HttpMethod.POST, "/auth/v1/password-reset-requests");
+    var resetConfirm = paths.matcher(HttpMethod.POST, "/auth/v1/password-reset-requests/confirm");
+    var resetPassword = paths.matcher(HttpMethod.POST, "/auth/v1/password-resets");
     var login = paths.matcher(HttpMethod.POST, "/auth/v1/login");
     var restore = paths.matcher(HttpMethod.GET, "/auth/v1/csrf");
     var refresh = paths.matcher(HttpMethod.POST, "/auth/v1/refresh");
@@ -95,15 +98,38 @@ public class AuthSecurity {
     sessionWriteCors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-Token"));
     var cors = new UrlBasedCorsConfigurationSource();
     cors.registerCorsConfiguration("/auth/v1/login", sessionCors);
+    cors.registerCorsConfiguration("/auth/v1/password-reset-requests", sessionCors);
+    cors.registerCorsConfiguration("/auth/v1/password-reset-requests/confirm", sessionCors);
+    cors.registerCorsConfiguration("/auth/v1/password-resets", sessionCors);
     cors.registerCorsConfiguration("/auth/v1/csrf", restoreCors);
     cors.registerCorsConfiguration("/auth/v1/refresh", sessionWriteCors);
     cors.registerCorsConfiguration("/auth/v1/logout", sessionWriteCors);
     return http.cors(config -> config.configurationSource(cors))
         // refresh와 logout은 refresh 쿠키에 결합된 CSRF 값을 검증한다.
-        .csrf(csrf -> csrf.ignoringRequestMatchers(issue, confirm, signup, login, refresh, logout))
+        .csrf(csrf ->
+            csrf.ignoringRequestMatchers(
+                issue,
+                confirm,
+                signup,
+                login,
+                refresh,
+                logout,
+                resetRequest,
+                resetConfirm,
+                resetPassword))
         .authorizeHttpRequests(rules ->
             rules
-                .requestMatchers(issue, confirm, signup, login, restore, refresh, logout)
+                .requestMatchers(
+                    issue,
+                    confirm,
+                    signup,
+                    login,
+                    restore,
+                    refresh,
+                    logout,
+                    resetRequest,
+                    resetConfirm,
+                    resetPassword)
                 .permitAll()
                 .requestMatchers("/actuator/health", "/auth/v1/jwks")
                 .permitAll()

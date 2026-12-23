@@ -23,6 +23,9 @@ classDiagram
     VerificationService --> VerificationStore
     VerificationService --> MailClient
     SignupController --> AccountService
+    PasswordResetController --> AccountService
+    AccountService --> RefreshSessionRepository
+    VerificationService --> AccountRepository
     ProfileController --> AccountService
     AccountService --> NewPasswordPolicy
     AccountService --> VerificationService
@@ -51,9 +54,9 @@ classDiagram
 | `GET /auth/v1/me` | `AccountService.me` | 연결 | JWT → 내 정보 |
 | `PATCH /auth/v1/me` | `AccountService.rename` | 연결 | JWT·이름 → 갱신된 내 정보 |
 | `DELETE /auth/v1/me` | `WithdrawalService.start` | 예정 | JWT → Control 접수 확인 후 202 |
-| `POST /auth/v1/password-reset-requests` | `VerificationService.sendReset` | 예정 | email → 계정 유무를 드러내지 않는 202 |
-| `POST /auth/v1/password-reset-requests/confirm` | `VerificationService.confirmReset` | 예정 | email·code → reset_token |
-| `POST /auth/v1/password-resets` | `AccountService.resetPassword` | 예정 | email·reset_token·new_password → 204 |
+| `POST /auth/v1/password-reset-requests` | `VerificationService.sendReset` | 연결 | email → 계정 유무를 드러내지 않는 202 |
+| `POST /auth/v1/password-reset-requests/confirm` | `VerificationService.confirmReset` | 연결 | email·code → reset_token |
+| `POST /auth/v1/password-resets` | `AccountService.resetPassword` | 연결 | email·reset_token·new_password → 204 |
 | `GET /auth/v1/csrf` | `SessionService.csrf` | 연결 | 허용 Origin·refresh 쿠키 → 세션 결합 csrf_token |
 | `GET /auth/v1/jwks` | `PublicKeysController.keys` | 연결 | 키 설정 → 공개 JWKS |
 | `POST /internal/v1/account-deletions/{job_id}/complete` | `WithdrawalService.complete` | 예정 | Control의 완료 통지 → 정리 후 재수신해도 204 |
@@ -70,6 +73,12 @@ classDiagram
 5. **withdrawal**에서 [AccountStatusService.beginWithdrawal](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)과 정리 요청 기록을 한 DB 트랜잭션으로 묶는다. Redis의 허용 상태를 먼저 차단하고 세션을 폐기한다. 커밋 후 Control로 정리를 요청한다. 응답 유실 시 차단을 유지한 채 같은 소유자로 재조회·재요청한다. 접수 전 확정 실패만 상태와 캐시를 복원한다. 접수와 정리 완료를 구분한다. 정리 실패 통지도 기록 후 204로 응답하되 성공으로 처리하지 않는다.
 
 [Auth SQL](src/main/resources/db/migration/V1__accounts.sql)에서 AccountRepository는 `account`, RefreshSessionRepository는 `refresh_session`, CleanupRepository는 `account_cleanup`을 맡는다. 로그인·탈퇴 경합, 초기화 토큰의 가입 사용, 중복 확인, 새 번호 발송 후 이전 실패, Control 응답 유실·완료 재전달을 각각 검증한다. 로그에는 번호·토큰·쿠키·키 원문을 남기지 않는다.
+
+## 비밀번호 초기화
+
+VerificationService는 인증 목적별로 Redis 키와 해시 입력을 구분한다. 초기화 요청은 SMTP 결과를 기다리지 않고 접수한다. 발송은 프로세스 내 작업으로 처리하며 발급 건이 아직 유효할 때만 한 번 재시도한다. 발송에 실패한 건은 확인할 수 없으며 프로세스가 종료되면 미완료 건은 만료된다. 사용자는 새 번호를 요청할 수 있다.
+
+번호를 증명으로 교체할 때 발급 당시 계정 ID를 유지한다. AccountService는 새 비밀번호를 검증하고 Redis에서 증명을 한 번 소비한다. 로그인·갱신과 같은 계정 행을 잠근 뒤 ID·이메일·활성 상태를 확인해 비밀번호를 변경하고 모든 refresh 세션을 폐기한다. DB가 롤백되어도 소비한 증명은 복구되지 않는다.
 
 ## 흐름 테스트
 
