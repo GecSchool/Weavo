@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.weavo.control.analysis.InitialAnalysisProbe;
+import com.weavo.control.analysis.application.CandidateApproval;
+import com.weavo.control.collection.InitialCollectionProbe;
+import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
 import com.weavo.control.job.WorkerJobProbe;
@@ -18,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -39,6 +43,8 @@ class ControlFlowTest {
   @Autowired com.weavo.control.job.application.WorkerLeases leases;
   @MockitoBean com.weavo.control.analysis.infrastructure.AnalysisObjects objects;
   @Autowired com.weavo.control.analysis.application.CandidateEditResults editResults;
+  @Autowired CandidateApproval approval;
+  @Autowired InitialChangeResults initialChanges;
   @Autowired ProjectCreationService projects;
   @Autowired JobLedger ledger;
   @Autowired com.weavo.control.job.infrastructure.OutboxPublisher outbox;
@@ -48,6 +54,12 @@ class ControlFlowTest {
   @Autowired TransactionTemplate transactions;
   @MockitoBean JwtDecoder decoder;
   @MockitoBean AccountAccess accounts;
+
+  @Test
+  void rejectedInitialChangeDoesNotStartOrCloseAnUnconfirmedChange() {
+    new InitialCollectionProbe(db, json, transactions, approval, initialChanges)
+        .verifyRejectedBegin();
+  }
 
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
@@ -134,6 +146,10 @@ class ControlFlowTest {
     for (String binding :
         List.of("retrySource", "retryResult", "editCandidate", "cancel", "approve"))
       bindings.put(binding, edit);
+    var collection = new InitialCollectionProbe(db, json, transactions, approval, initialChanges);
+    for (String id :
+        List.of("control-initial-open", "control-initial-collect", "control-prepare-failed"))
+      bindings.put(id, collection::observe);
     return FlowSuite.tests("control", bindings);
   }
 
