@@ -74,6 +74,17 @@ public class SessionService {
     return issue(userId);
   }
 
+  @Transactional
+  public void logout(String cookie, String csrf) {
+    var current = RefreshToken.fromCookie(cookie).orElseThrow(InvalidSession::new);
+    var hash = current.hash();
+    var session = sessions.lockForLogout(hash).orElseThrow(InvalidSession::new);
+    if (!current.matchesCsrf(csrf)) throw new InvalidCsrf();
+    if (!session.revoked() && !sessions.revokeActive(session.userId(), hash)) {
+      throw new InvalidSession();
+    }
+  }
+
   private Login issue(UUID userId) {
     var now = Instant.now();
     var refresh = new RefreshToken();

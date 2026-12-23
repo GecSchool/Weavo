@@ -59,20 +59,22 @@ public class AuthSecurity {
     var login = paths.matcher(HttpMethod.POST, "/auth/v1/login");
     var restore = paths.matcher(HttpMethod.GET, "/auth/v1/csrf");
     var refresh = paths.matcher(HttpMethod.POST, "/auth/v1/refresh");
+    var logout = paths.matcher(HttpMethod.POST, "/auth/v1/logout");
     var restoreCors = new CorsConfiguration(sessionCors);
     restoreCors.setAllowedMethods(List.of("GET"));
-    var refreshCors = new CorsConfiguration(sessionCors);
-    refreshCors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-Token"));
+    var sessionWriteCors = new CorsConfiguration(sessionCors);
+    sessionWriteCors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-Token"));
     var cors = new UrlBasedCorsConfigurationSource();
     cors.registerCorsConfiguration("/auth/v1/login", sessionCors);
     cors.registerCorsConfiguration("/auth/v1/csrf", restoreCors);
-    cors.registerCorsConfiguration("/auth/v1/refresh", refreshCors);
+    cors.registerCorsConfiguration("/auth/v1/refresh", sessionWriteCors);
+    cors.registerCorsConfiguration("/auth/v1/logout", sessionWriteCors);
     return http.cors(config -> config.configurationSource(cors))
-        // refresh는 Spring HTTP 세션 대신 refresh 쿠키에 결합된 CSRF 값을 검증한다.
-        .csrf(csrf -> csrf.ignoringRequestMatchers(issue, confirm, signup, login, refresh))
+        // refresh와 logout은 refresh 쿠키에 결합된 CSRF 값을 검증한다.
+        .csrf(csrf -> csrf.ignoringRequestMatchers(issue, confirm, signup, login, refresh, logout))
         .authorizeHttpRequests(rules ->
             rules
-                .requestMatchers(issue, confirm, signup, login, restore, refresh)
+                .requestMatchers(issue, confirm, signup, login, restore, refresh, logout)
                 .permitAll()
                 .requestMatchers("/actuator/health", "/auth/v1/jwks")
                 .permitAll()

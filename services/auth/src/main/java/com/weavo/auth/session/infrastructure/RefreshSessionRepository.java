@@ -29,6 +29,24 @@ public class RefreshSessionRepository {
         .optional();
   }
 
+  public record LogoutSession(UUID userId, boolean revoked) {}
+
+  public Optional<LogoutSession> lockForLogout(String tokenHash) {
+    // 정상 요청 재전달을 판별하기 위해 이미 폐기한 세션도 조회한다.
+    return db.sql(
+            """
+            SELECT s.user_id, s.revoked_at IS NOT NULL AS revoked
+            FROM refresh_session s JOIN account a ON a.user_id = s.user_id
+            WHERE s.token_hash = ? AND a.account_status = 'ACTIVE'
+              AND (s.revoked_at IS NOT NULL OR s.expires_at > statement_timestamp())
+            FOR UPDATE OF s
+            """)
+        .param(tokenHash)
+        .query((row, index) ->
+            new LogoutSession(row.getObject("user_id", UUID.class), row.getBoolean("revoked")))
+        .optional();
+  }
+
   public boolean revokeActive(UUID userId, String tokenHash) {
     // 계정 잠금을 기다린 시간도 만료 판정에 반영한다.
     return db.sql(

@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.Duration;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -66,16 +67,31 @@ public class SessionController {
     return sessionResponse(sessions.refresh(cookie, csrf), origin);
   }
 
+  @PostMapping("/auth/v1/logout")
+  ResponseEntity<Void> logout(
+      @CookieValue(value = "weavo_refresh", required = false) String cookie,
+      @RequestHeader(value = "X-CSRF-Token", required = false) String csrf,
+      @RequestHeader(value = HttpHeaders.ORIGIN, required = false) String origin) {
+    sessions.logout(cookie, csrf);
+    return ResponseEntity.noContent()
+        .cacheControl(CacheControl.noStore())
+        .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO, origin).toString())
+        .build();
+  }
+
+  private ResponseCookie refreshCookie(String value, Duration lifetime, String origin) {
+    return ResponseCookie.from("weavo_refresh", value)
+        .httpOnly(true)
+        .secure(true)
+        .sameSite(sessionCors.checkOrigin(origin) == null ? "Lax" : "None")
+        .path("/auth/v1")
+        .maxAge(lifetime)
+        .build();
+  }
+
   private ResponseEntity<LoginResponse> sessionResponse(
       SessionService.Login session, String origin) {
-    var cookie =
-        ResponseCookie.from("weavo_refresh", session.refreshCookie())
-            .httpOnly(true)
-            .secure(true)
-            .sameSite(sessionCors.checkOrigin(origin) == null ? "Lax" : "None")
-            .path("/auth/v1")
-            .maxAge(session.lifetime())
-            .build();
+    var cookie = refreshCookie(session.refreshCookie(), session.lifetime(), origin);
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .header(HttpHeaders.SET_COOKIE, cookie.toString())
