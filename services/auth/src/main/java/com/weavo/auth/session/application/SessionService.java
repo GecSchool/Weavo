@@ -50,7 +50,31 @@ public class SessionService {
       throw new InvalidCredentials();
     }
 
-    var userId = account.get().userId();
+    return issue(account.get().userId());
+  }
+
+  @Transactional(readOnly = true)
+  public String csrf(String cookie) {
+    var current = RefreshToken.fromCookie(cookie).orElseThrow(InvalidSession::new);
+    sessions.activeOwner(current.hash()).orElseThrow(InvalidSession::new);
+    return current.csrf();
+  }
+
+  @Transactional
+  public Login refresh(String cookie, String csrf) {
+    var current = RefreshToken.fromCookie(cookie).orElseThrow(InvalidSession::new);
+    var hash = current.hash();
+    var userId = sessions.activeOwner(hash).orElseThrow(InvalidSession::new);
+    if (!current.matchesCsrf(csrf)) throw new InvalidCsrf();
+
+    // 탈퇴·초기화와 같은 순서로 계정을 잠근 뒤 세션을 다시 확인하면서 폐기한다.
+    if (!accounts.lockActive(userId) || !sessions.revokeActive(userId, hash)) {
+      throw new InvalidSession();
+    }
+    return issue(userId);
+  }
+
+  private Login issue(UUID userId) {
     var now = Instant.now();
     var refresh = new RefreshToken();
     var access = tokens.issue(userId, now);
@@ -67,4 +91,8 @@ public class SessionService {
   }
 
   public static final class InvalidCredentials extends RuntimeException {}
+
+  public static final class InvalidSession extends RuntimeException {}
+
+  public static final class InvalidCsrf extends RuntimeException {}
 }

@@ -7,18 +7,35 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Optional;
+import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 public final class RefreshToken {
   private static final SecureRandom RANDOM = new SecureRandom();
   private static final Base64.Encoder URL = Base64.getUrlEncoder().withoutPadding();
+  private static final Pattern COOKIE = Pattern.compile("[A-Za-z0-9_-]{43}");
   private final String value;
 
   public RefreshToken() {
     byte[] bytes = new byte[32];
     RANDOM.nextBytes(bytes);
     value = URL.encodeToString(bytes);
+  }
+
+  private RefreshToken(String value) {
+    this.value = value;
+  }
+
+  public static Optional<RefreshToken> fromCookie(String value) {
+    if (value == null || !COOKIE.matcher(value).matches()) return Optional.empty();
+    return Optional.of(new RefreshToken(value));
+  }
+
+  public boolean matchesCsrf(String supplied) {
+    return supplied != null
+        && MessageDigest.isEqual(csrf().getBytes(US_ASCII), supplied.getBytes(US_ASCII));
   }
 
   public String cookieValue() {

@@ -33,9 +33,17 @@ Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로�
 - **로컬 실행** 시 별도의 키가 없다면 Auth를 실행할 PowerShell에서 `$env:WEAVO_EPHEMERAL_SIGNING_KEY="true"`를 설정하고 `.\gradlew.bat bootRun`을 실행합니다. local·test 프로필에서 두 키 설정이 모두 비어 있을 때만 임시 키를 생성합니다. 재시작하면 키가 바뀝니다.
 - **공유 환경**에서는 `WEAVO_SIGNING_JWK`에 단일 RSA 서명용 개인 JWK를, `WEAVO_PUBLIC_JWKS`에 같은 kid와 공개 부분을 포함하는 JWKS를 설정합니다. 서명 알고리즘은 RS256입니다. 공개키만 있으면 JWKS 조회는 가능하지만 토큰을 발급하지 않습니다. 개인키는 비밀 설정으로 주입하며 저장소나 로그에 기록하지 않습니다.
 - **수명**은 `WEAVO_ACCESS_TTL`(기본 10m), `WEAVO_REFRESH_TTL`(기본 14d, 초 단위)로 설정합니다. DB에는 refresh 값의 SHA-256 해시와 만료 시각만 저장합니다. CSRF 값은 해당 refresh 값에 결합됩니다.
-- **브라우저**에서 쿠키의 경로는 `/auth/v1`이며 기본은 SameSite=Lax입니다. 별도 사이트에서 로그인할 때만 `WEAVO_AUTH_ALLOWED_ORIGINS`에 허용할 정확한 Origin을 쉼표로 구분해 설정합니다. 목록에 일치하는 요청에는 자격 증명 CORS와 SameSite=None을 적용합니다.
+- **브라우저**에서 쿠키의 경로는 `/auth/v1`이며 기본은 SameSite=Lax입니다. 웹과 API의 출처가 다르면 Auth의 `WEAVO_AUTH_ALLOWED_ORIGINS`에 허용할 정확한 Origin을 쉼표로 구분해 설정합니다. 목록에 일치하는 로그인·갱신 요청에는 자격 증명 CORS와 SameSite=None을 적용합니다. 로컬 Next.js 프록시에서 웹 Origin과 Auth가 보는 요청 호스트가 다르면 `http://localhost:3000`을 허용 목록에 추가합니다.
 
-`./gradlew acceptanceTest -Pscenario=auth-login`은 가입부터 로그인, 공개키를 이용한 JWT 검증과 쿠키 발급까지 확인합니다. CSRF 복원·refresh 회전·로그아웃 API는 후속 작업입니다.
+`./gradlew acceptanceTest -Pscenario=auth-login`은 가입부터 로그인, 공개키를 이용한 JWT 검증과 쿠키 발급까지 확인합니다.
+
+## 로그인 복원과 갱신
+
+1. 웹을 새로고침하면 쿠키를 포함해 `GET /auth/v1/csrf`를 호출합니다. 같은 출처 또는 허용 목록의 Origin을 확인합니다. 브라우저가 Origin을 생략하면 `Sec-Fetch-Site: same-origin`이 필요합니다. 유효한 세션이면 쿠키를 바꾸지 않고 `csrf_token`만 반환합니다.
+2. `POST /auth/v1/refresh`에 같은 쿠키와 `X-CSRF-Token` 헤더를 전송합니다. 본문은 필요 없습니다. 성공 시 200과 새 `access_token`, `csrf_token`, `weavo_refresh` 쿠키를 반환합니다. 두 응답은 모두 캐시하지 않습니다.
+3. 만료·폐기된 세션이나 비활성 계정에는 401을 반환합니다. CSRF 값이 없거나 다르면 403을 반환하고 세션을 유지합니다. 동시 갱신은 한 건만 성공합니다. 웹에서는 갱신 요청을 공유하고 회전 후 응답이 유실되면 다시 로그인합니다.
+
+`./gradlew acceptanceTest -Pscenario=auth-refresh`로 회전과 이전 쿠키 거절을 확인합니다. `auth-csrf-read`는 CSRF 복원, `auth-csrf`는 헤더 누락 시 세션 유지를 확인합니다. 로그아웃 API는 후속 작업입니다.
 
 ## 다음 작업과 검증
 
