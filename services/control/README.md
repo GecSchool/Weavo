@@ -156,3 +156,11 @@ Control은 활성 공유 출처별로 `collect-{source_id}` 일정을 관리합�
 로컬 프로필에서는 LocalStack의 기본 그룹과 개발용 큐·역할 ARN을 사용합니다. `WEAVO_SCHEDULER_ENABLED=false`로 일정 관리를 끌 수 있습니다. 다른 환경에서 활성화하려면 `WEAVO_SCHEDULER_ENABLED=true`와 `WEAVO_SCHEDULE_GROUP`, `WEAVO_SCHEDULE_QUEUE_ARN`, `WEAVO_SCHEDULE_ROLE_ARN`을 설정합니다. 그룹과 실행 역할은 미리 준비합니다. 전송 재시도 기본값은 3회, 최대 이벤트 경과 시간은 3600초입니다. 운영 정책에 맞춰 `weavo.scheduler.max-retries`와 `weavo.scheduler.max-event-age-seconds`로 설정합니다.
 
 `./gradlew acceptanceTest -Pscenario=control-register`로 등록 요청을 검증합니다. 위 LocalStack 환경 변수를 설정한 후 `./gradlew test --tests '*LocalSchedulerTest' --rerun-tasks`를 실행하면 임시 큐와 일정을 사용해 실제 등록·조회·변경·삭제를 검증합니다.
+
+### 0건 확인과 알림
+
+목록 자체가 비면 해당 수집에 참여한 연결들에 `EMPTY_LIST`를 기록합니다. 특정 연결에서만 정상 추출이 0건이면 그 연결에 `EMPTY_EXTRACTION`을 기록합니다. 기존 데이터와 정기 일정은 유지하며, 신규 데이터가 없다는 뜻의 `NO_CHANGE`는 0건으로 처리하지 않습니다.
+
+알림을 켠 프로젝트에는 같은 미해결 문제당 발송 대기를 한 건만 만듭니다. 메일 공급자가 정해지면 `IssueNotifications.Sender`를 빈으로 등록합니다. 공급자는 소유자 계정 ID로 수신자를 확인하고 지원하는 경우 문제 ID를 멱등 키로 사용합니다. 공급자가 없는 환경에서는 발송 대기 상태를 유지합니다. `weavo.notifications.max-attempts`의 기본값은 최초 발송을 포함해 3회이고 `weavo.notifications.poll-ms`는 5000입니다.
+
+`./gradlew acceptanceTest -Pscenario=control-zero-list`로 확인합니다. `control-zero-values`, `control-late-issue`는 연결별 범위와 순서 변경을, `control-notify`는 메일 발송 대역의 오류 후 재시도와 적재 결과 유지를 검증합니다.

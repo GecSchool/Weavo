@@ -6,13 +6,16 @@ import com.weavo.control.analysis.application.InitialAnalysisResults.Outcome;
 import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionSummary;
 import com.weavo.control.collection.application.InitialEndResults;
+import com.weavo.control.collection.application.IssueNotifications;
 import com.weavo.control.job.application.JobDetails;
 import com.weavo.control.job.infrastructure.JobQuery;
 import com.weavo.testing.Messages;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -67,6 +70,123 @@ public record AppendResultProbe(
           }
           return initial(input);
         });
+  }
+
+  private record Delivery(UUID collection, UUID project, UUID source, UUID stored, UUID issue) {}
+
+  public Object notification(JsonNode input) {
+    var transactions = collected.transactions();
+    var fixture =
+        transactions.execute(tx -> {
+          var collection = collected.collect(null, 2);
+          var jobs = commands(collection, "ingestion.execute");
+          var request = jobs.getLast().get("payload");
+          var project = UUID.fromString(request.get("project_id").stringValue());
+          db.sql("UPDATE project SET email_enabled=? WHERE project_id=?")
+              .params(input.get("enabled").booleanValue(), project)
+              .update();
+          append(jobs.getFirst(), true);
+          var empty = Messages.resultFor(jobs.getLast(), "ingestion-failed");
+          var result = (ObjectNode) empty.get("payload");
+          for (var key :
+              List.of(
+                  "project_id",
+                  "project_source_id",
+                  "source_id",
+                  "mode",
+                  "schema_version",
+                  "connector_revision",
+                  "change_job_id")) result.set(key, request.get(key));
+          result
+              .put("normal_extracted_record_count", 0)
+              .set(
+                  "error",
+                  Messages.example("collection-empty-extraction-null-skips")
+                      .path("payload")
+                      .get("error"));
+          assertThat(appends.receive(empty)).isEqualTo(Outcome.ACCEPTED);
+          assertThat(appends.receive(empty)).isEqualTo(Outcome.DUPLICATE);
+          var issue =
+              db.sql(
+                      """
+                      SELECT issue_id FROM issue_notification JOIN source_issue USING(issue_id)
+                      WHERE project_id=? AND code='EMPTY_EXTRACTION' AND recheck_allowed
+                      """)
+                  .param(project)
+                  .query(UUID.class)
+                  .single();
+          return new Delivery(
+              collection,
+              project,
+              UUID.fromString(request.get("source_id").stringValue()),
+              id(jobs.getFirst()),
+              issue);
+        });
+    try {
+      var attempts = new ArrayList<UUID>();
+      var mail =
+          new IssueNotifications(
+              db,
+              transactions,
+              notice -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                attempts.add(notice.issueId());
+                if (attempts.size() == 1 && input.get("mailFailed").booleanValue())
+                  throw new IllegalStateException("Simulated provider outage");
+              },
+              3);
+      assertThat(mail.sendNext()).isTrue();
+      assertThat(
+              db.sql(
+                      "SELECT attempts=1 AND delivered_at IS NULL FROM issue_notification WHERE issue_id=?")
+                  .param(fixture.issue())
+                  .query(Boolean.class)
+                  .single())
+          .isTrue();
+      boolean ingested = status(fixture.stored()).equals("SUCCEEDED");
+      db.sql("UPDATE issue_notification SET next_attempt_at=clock_timestamp() WHERE issue_id=?")
+          .param(fixture.issue())
+          .update();
+      assertThat(mail.sendNext()).isTrue();
+      assertThat(mail.sendNext()).isFalse();
+      assertThat(attempts).containsExactly(fixture.issue(), fixture.issue());
+      assertThat(
+              db.sql(
+                      "SELECT attempts=2 AND delivered_at IS NOT NULL FROM issue_notification WHERE issue_id=?")
+                  .param(fixture.issue())
+                  .query(Boolean.class)
+                  .single())
+          .isTrue();
+      int retries =
+          db.sql(
+                  """
+                  SELECT count(*) FROM job j JOIN outbox o USING(job_id)
+                  WHERE j.parent_job_id=? AND j.job_type='INGESTION' AND o.attempts>0
+                  """)
+              .param(fixture.collection())
+              .query(Integer.class)
+              .single();
+      assertThat(commands(fixture.collection(), "ingestion.execute")).hasSize(2);
+      return Map.of("ingested", ingested, "ingestionRetries", retries);
+    } finally {
+      transactions.executeWithoutResult(tx -> cleanup(fixture));
+    }
+  }
+
+  private void cleanup(Delivery fixture) {
+    var job = fixture.collection();
+    db.sql("DELETE FROM source_issue WHERE issue_id=?").param(fixture.issue()).update();
+    for (var table : List.of("worker_attempt", "received_event", "outbox", "job_project_result"))
+      db.sql(
+              "DELETE FROM "
+                  + table
+                  + " WHERE job_id=? OR job_id IN (SELECT job_id FROM job WHERE parent_job_id=?)")
+          .params(job, job)
+          .update();
+    db.sql("DELETE FROM job WHERE parent_job_id=? OR job_id=?").params(job, job).update();
+    db.sql("DELETE FROM project_source WHERE project_id=?").param(fixture.project()).update();
+    db.sql("DELETE FROM project WHERE project_id=?").param(fixture.project()).update();
+    db.sql("DELETE FROM shared_source WHERE source_id=?").param(fixture.source()).update();
   }
 
   public void verifyPendingRecovery() {

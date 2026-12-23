@@ -6,6 +6,7 @@ import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
 import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
+import com.weavo.control.collection.application.IssueObservations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,6 +37,7 @@ public class AnalysisResultListener {
   private final CollectionResults collections;
   private final AppendResults appends;
   private final InitialEndResults ends;
+  private final IssueObservations observations;
 
   public AnalysisResultListener(
       SqsClient sqs,
@@ -46,7 +48,9 @@ public class AnalysisResultListener {
       InitialChangeResults changes,
       CollectionResults collections,
       AppendResults appends,
-      InitialEndResults ends) {
+      InitialEndResults ends,
+      IssueObservations observations) {
+    this.observations = observations;
     this.appends = appends;
     this.ends = ends;
     this.collections = collections;
@@ -78,6 +82,8 @@ public class AnalysisResultListener {
           outcome = collections.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = appends.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = ends.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
+          outcome = observations.receive(event);
         if (outcome != InitialAnalysisResults.Outcome.UNHANDLED)
           sqs.deleteMessage(b -> b.queueUrl(url).receiptHandle(message.receiptHandle()));
       } catch (RuntimeException failure) {

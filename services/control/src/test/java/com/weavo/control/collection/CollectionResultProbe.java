@@ -169,7 +169,7 @@ public record CollectionResultProbe(
         .single();
   }
 
-  private ObjectNode completed(ObjectNode command, JsonNode input) {
+  ObjectNode completed(ObjectNode command, JsonNode input) {
     var event = Messages.resultFor(command, input.path("message").asString("collection.completed"));
     var payload = (ObjectNode) event.get("payload");
     var attempt = UUID.randomUUID();
@@ -217,7 +217,7 @@ public record CollectionResultProbe(
     return event;
   }
 
-  private ObjectNode enqueue(JsonNode input, UUID change) {
+  ObjectNode enqueue(JsonNode input, UUID change) {
     var now = db.sql("SELECT clock_timestamp()").query(Timestamp.class).single().toInstant();
     var job = UUID.randomUUID();
     var command = Messages.example("collection.execute", now).put("job_id", job.toString());
