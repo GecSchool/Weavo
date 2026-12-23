@@ -8,7 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.weavo.control.analysis.InitialAnalysisProbe;
 import com.weavo.control.analysis.application.CandidateApproval;
+import com.weavo.control.collection.CollectionResultProbe;
 import com.weavo.control.collection.InitialCollectionProbe;
+import com.weavo.control.collection.application.CollectionResults;
 import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -45,6 +48,11 @@ class ControlFlowTest {
   @Autowired com.weavo.control.analysis.application.CandidateEditResults editResults;
   @Autowired CandidateApproval approval;
   @Autowired InitialChangeResults initialChanges;
+  @Autowired CollectionResults collectionResults;
+
+  @Value("${weavo.aws.bucket:weavo-local-artifacts}")
+  String bucket;
+
   @Autowired ProjectCreationService projects;
   @Autowired JobLedger ledger;
   @Autowired com.weavo.control.job.infrastructure.OutboxPublisher outbox;
@@ -150,6 +158,16 @@ class ControlFlowTest {
     for (String id :
         List.of("control-initial-open", "control-initial-collect", "control-prepare-failed"))
       bindings.put(id, collection::observe);
+    var collected =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    for (String id :
+        List.of(
+            "control-ingest-targets",
+            "control-collection-result",
+            "control-no-change",
+            "control-no-candidates",
+            "control-skip-summary")) bindings.put(id, collected::observe);
     return FlowSuite.tests("control", bindings);
   }
 

@@ -2,6 +2,7 @@ package com.weavo.control.analysis.infrastructure;
 
 import com.weavo.control.analysis.application.CandidateEditResults;
 import com.weavo.control.analysis.application.InitialAnalysisResults;
+import com.weavo.control.collection.application.CollectionResults;
 import com.weavo.control.collection.application.InitialChangeResults;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,6 +31,7 @@ public class AnalysisResultListener {
   private final CandidateEditResults edits;
   private final InitialAnalysisResults results;
   private final InitialChangeResults changes;
+  private final CollectionResults collections;
 
   public AnalysisResultListener(
       SqsClient sqs,
@@ -37,7 +39,9 @@ public class AnalysisResultListener {
       ObjectMapper json,
       InitialAnalysisResults results,
       CandidateEditResults edits,
-      InitialChangeResults changes) {
+      InitialChangeResults changes,
+      CollectionResults collections) {
+    this.collections = collections;
     this.changes = changes;
     this.edits = edits;
     this.sqs = sqs;
@@ -62,6 +66,8 @@ public class AnalysisResultListener {
         var outcome = results.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = edits.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = changes.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
+          outcome = collections.receive(event);
         if (outcome != InitialAnalysisResults.Outcome.UNHANDLED)
           sqs.deleteMessage(b -> b.queueUrl(url).receiptHandle(message.receiptHandle()));
       } catch (RuntimeException failure) {

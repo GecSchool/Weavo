@@ -1,0 +1,250 @@
+package com.weavo.control.collection.application;
+
+import com.weavo.control.analysis.application.InitialAnalysisResults.Outcome;
+import com.weavo.control.collection.domain.CollectionCompletion;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@Service
+public class CollectionResults {
+  private final JdbcClient db;
+  private final ObjectMapper json;
+  private final IngestionCommands ingestion;
+  private final String bucket;
+
+  public CollectionResults(
+      JdbcClient db,
+      ObjectMapper json,
+      IngestionCommands ingestion,
+      @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket) {
+    this.db = db;
+    this.json = json;
+    this.ingestion = ingestion;
+    this.bucket = bucket;
+  }
+
+  private record Work(
+      UUID parent,
+      UUID source,
+      UUID attempt,
+      boolean accepted,
+      boolean current,
+      JsonNode command) {}
+
+  @Transactional
+  public Outcome receive(JsonNode event) {
+    if (!"collection.completed".equals(event.path("event_type").asString("")))
+      return Outcome.UNHANDLED;
+    var result = CollectionCompletion.parse(event, bucket);
+    var work =
+        db.sql(
+                """
+                SELECT j.parent_job_id,j.source_id,j.active_attempt_id,j.accepted_event_id IS NOT NULL,
+                  j.status='RUNNING' AND j.lease_expires_at>clock_timestamp() AND j.run_deadline>clock_timestamp(),
+                  (o.payload->'payload')::text
+                FROM job j JOIN outbox o USING(job_id)
+                WHERE j.job_id=? AND j.job_type='COLLECTION' AND o.message_type='collection.execute'
+                  AND o.worker_queue IN ('priority','scheduled')
+                FOR UPDATE OF j
+                """)
+            .param(result.job())
+            .query((r, n) ->
+                new Work(
+                    r.getObject(1, UUID.class),
+                    r.getObject(2, UUID.class),
+                    r.getObject(3, UUID.class),
+                    r.getBoolean(4),
+                    r.getBoolean(5),
+                    json.readTree(r.getString(6))))
+            .optional()
+            .orElse(null);
+    if (work == null) return Outcome.STALE;
+    if (work.accepted()) return Outcome.DUPLICATE;
+    var request = work.command();
+    String reason = request.path("execution_reason").asString("");
+    if (!Set.of("INITIAL", "SCHEDULED", "MANUAL").contains(reason)) return Outcome.UNHANDLED;
+    if (!work.current()
+        || !result.attempt().equals(work.attempt())
+        || !result.source().equals(work.source())
+        || !result.source().toString().equals(request.path("source_id").asString(""))
+        || result.navigation() != request.path("navigation_revision").asInt(-1))
+      return Outcome.STALE;
+    boolean initial = reason.equals("INITIAL");
+    UUID change = initial ? work.parent() : null;
+    if (initial && (change == null || !prepared(change))) return Outcome.STALE;
+    var targets = targets(result, request, change);
+    if (targets.isEmpty()) return Outcome.STALE;
+    if (!accept(result)) return Outcome.STALE;
+    for (var entry : targets.entrySet()) {
+      UUID link = entry.getKey();
+      JsonNode row = result.results().get(link);
+      UUID child =
+          row.get("can_ingest").booleanValue()
+              ? ingestion.append(
+                  result.job(), result.source(), change, entry.getValue(), result.snapshot())
+              : null;
+      recordTarget(result, link, row, child);
+    }
+    return Outcome.ACCEPTED;
+  }
+
+  private boolean prepared(UUID change) {
+    return db.sql(
+            """
+            SELECT a.change_job_id FROM approved_change a
+            JOIN project p ON p.project_id=a.project_id AND p.current_job_id=a.change_job_id
+            JOIN job parent ON parent.job_id=a.change_job_id
+            WHERE a.change_job_id=? AND a.end_confirmed_at IS NULL AND p.status='APPLYING'
+              AND parent.status='RUNNING' AND parent.job_type='CHANGE'
+              AND EXISTS (SELECT 1 FROM job j JOIN outbox o USING(job_id)
+                  WHERE j.parent_job_id=a.change_job_id AND j.job_type='SCHEMA_PREPARE'
+                    AND j.status='SUCCEEDED' AND j.accepted_event_id IS NOT NULL
+                    AND j.project_id=a.project_id AND j.analysis_id=a.analysis_id
+                    AND j.ingestion_result->>'change_job_id'=a.change_job_id::text
+                    AND j.ingestion_result->>'status'='SUCCEEDED'
+                    AND j.ingestion_result->>'schema_version'='1'
+                    AND o.message_type='schema.prepare'
+                  AND o.payload->'payload'->>'change_job_id'=a.change_job_id::text
+                  AND o.payload->'payload'->>'schema_version'='1')
+            FOR UPDATE OF p,a,parent
+            """)
+        .param(change)
+        .query(UUID.class)
+        .optional()
+        .isPresent();
+  }
+
+  private record Mapping(UUID link, UUID project, int revision, String state, UUID current) {}
+
+  private Map<UUID, JsonNode> targets(CollectionCompletion result, JsonNode command, UUID change) {
+    var targets = new HashMap<UUID, JsonNode>();
+    for (var t : command.path("projects")) {
+      var link = UUID.fromString(t.get("project_source_id").stringValue());
+      var row = result.results().get(link);
+      if (targets.put(link, t) != null
+          || row == null
+          || !t.get("project_id").equals(row.get("project_id"))
+          || !t.get("schema_version").equals(row.get("schema_version"))
+          || !t.get("connector_revision").equals(row.get("connector_revision"))) return Map.of();
+    }
+    if (!targets.keySet().equals(result.results().keySet())) return Map.of();
+    var mappings =
+        db.sql(
+                """
+                SELECT s.project_source_id,s.project_id,s.connector_revision,s.status,p.current_job_id
+                FROM job_project_result r JOIN project_source s USING(project_source_id)
+                JOIN shared_source src USING(source_id)
+                JOIN project p ON p.project_id=s.project_id
+                WHERE r.job_id=? AND src.source_id=? AND src.status='ACTIVE'
+                  AND src.navigation_revision=? AND r.ingestion_job_id IS NULL
+                ORDER BY s.project_source_id FOR UPDATE OF src,s,p,r
+                """)
+            .params(result.job(), result.source(), result.navigation())
+            .query((r, n) ->
+                new Mapping(
+                    r.getObject(1, UUID.class),
+                    r.getObject(2, UUID.class),
+                    r.getInt(3),
+                    r.getString(4),
+                    r.getObject(5, UUID.class)))
+            .list();
+    if (mappings.size() != targets.size()) return Map.of();
+    for (var m : mappings) {
+      var t = targets.get(m.link());
+      if (t == null
+          || !m.project().toString().equals(t.path("project_id").asString(""))
+          || m.revision() != t.path("connector_revision").asInt(-1)) return Map.of();
+      if (change == null) {
+        if (!"ACTIVE".equals(m.state())) return Map.of();
+      } else if (!"APPLYING".equals(m.state())
+          || !change.equals(m.current())
+          || t.path("schema_version").asInt(-1) != 1) return Map.of();
+    }
+    return targets;
+  }
+
+  // 시간 검사는 다른 작업의 잠금이 풀리기를 기다린 뒤에 한 번 더 수행한다.
+  private boolean accept(CollectionCompletion result) {
+    var ref =
+        json.createObjectNode()
+            .put("bucket", bucket)
+            .put(
+                "key",
+                "collections/" + result.job() + "/attempts/" + result.attempt() + "/result.json");
+    int accepted =
+        db.sql(
+                """
+                UPDATE job SET status=?,completed_at=?,accepted_event_id=?,accepted_result_ref=CAST(? AS jsonb),
+                  collection_stop_reason=?,lease_expires_at=NULL
+                WHERE job_id=? AND status='RUNNING' AND accepted_event_id IS NULL
+                  AND active_attempt_id=? AND lease_expires_at>clock_timestamp() AND run_deadline>clock_timestamp()
+                  AND NOT EXISTS(SELECT 1 FROM received_event WHERE event_id=?)
+                """)
+            .params(
+                result.status(),
+                Timestamp.from(result.finished()),
+                result.event(),
+                ref.toString(),
+                result.reason(),
+                result.job(),
+                result.attempt(),
+                result.event())
+            .update();
+    if (accepted == 0) return false;
+    db.sql("INSERT INTO received_event(event_id,job_id,attempt_id) VALUES(?,?,?)")
+        .params(result.event(), result.job(), result.attempt())
+        .update();
+    if (!result.snapshot().isNull()
+        && result.results().values().stream()
+            .anyMatch(row -> row.path("can_ingest").booleanValue())) {
+      db.sql("UPDATE shared_source SET latest_snapshot_ref=CAST(? AS jsonb) WHERE source_id=?")
+          .params(result.snapshot().toString(), result.source())
+          .update();
+    }
+    return true;
+  }
+
+  private void recordTarget(CollectionCompletion result, UUID link, JsonNode row, UUID child) {
+    var error = row.path("error");
+    var status = row.get("status").stringValue();
+    db.sql(
+            """
+            UPDATE job_project_result SET status=?,started_at=?,completed_at=?,duration_ms=?,
+              list_item_count=?,normal_extracted_record_count=?,null_skipped_record_count=?,
+              error=CAST(? AS jsonb),can_ingest=?,ingestion_job_id=?
+            WHERE job_id=? AND project_source_id=?
+            """)
+        .params(
+            status,
+            Timestamp.from(result.started()),
+            Timestamp.from(result.finished()),
+            Duration.between(result.started(), result.finished()).toMillis(),
+            result.listCount(),
+            count(row, "normal_extracted_record_count"),
+            count(row, "null_skipped_record_count"),
+            error.isNull() ? null : error.toString(),
+            row.get("can_ingest").booleanValue(),
+            child,
+            result.job(),
+            link)
+        .update();
+    db.sql(
+            "UPDATE job_execution_link SET status=? WHERE collection_job_id=? AND project_source_id=?")
+        .params(child == null ? status : "RUNNING", result.job(), link)
+        .update();
+  }
+
+  private static Long count(JsonNode result, String key) {
+    return result.hasNonNull(key) ? result.get(key).longValue() : null;
+  }
+}

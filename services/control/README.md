@@ -106,3 +106,11 @@ V4의 `approved_change`에는 승인 당시 후보 설정과 포함 출처별 �
 각 단계에서 결과 채택과 후속 작업·Outbox를 같은 트랜잭션에 기록합니다. 다른 이벤트 ID로 같은 작업의 결과가 와도 후속 작업은 한 번만 만듭니다. 준비가 실패하면 자식 작업에 실패 결과를 남기고 수집과 공개를 보류합니다. `end_confirmed_at`은 이후 END_CHANGE 성공과 실제 커밋 내역 동기화가 끝났을 때 기록합니다.
 
 `./gradlew acceptanceTest -Pscenario=control-initial-open`으로 승인부터 스키마 준비 요청까지 검증합니다. `control-initial-collect`와 `control-prepare-failed`는 각각 두 출처의 최초 수집 명령과 준비 실패 시 수집 차단을 검증합니다.
+
+### 수집 결과와 적재 요청
+
+`collection.completed`는 원래 요청의 출처와 연결 목록, 수집 시도와 임대, 스키마·커넥터 버전이 모두 일치할 때 채택합니다. 연결별 정상 추출 수와 필수값 누락으로 제외한 수는 따로 기록합니다. 측정하지 못한 건수는 null로 둡니다.
+
+유효한 스냅샷과 적재 후보가 있는 연결마다 `ingestion.execute`를 한 번만 기록합니다. 최초 APPEND는 상위 승인 변경 ID를 전달하고, 정기·수동 APPEND는 null을 전달합니다. NO_CHANGE로 끝나더라도 앞서 찾은 새 후보가 있으면 적재를 요청합니다. 새 후보가 없으면 이전 스냅샷을 유지합니다.
+
+V5에서 수집 결과와 적재 작업의 연결, 종료 사유와 집계 열을 추가하고 Ingestion 응답을 워커의 S3 참조와 분리합니다. `./gradlew acceptanceTest -Pscenario=control-ingest-targets`로 연결별 적재 대상을 확인합니다. 같은 방법으로 `control-collection-result`, `control-no-change`, `control-no-candidates`, `control-skip-summary`를 실행합니다.
