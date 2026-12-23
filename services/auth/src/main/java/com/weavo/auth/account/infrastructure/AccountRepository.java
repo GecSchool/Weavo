@@ -29,6 +29,15 @@ public class AccountRepository {
         .optional();
   }
 
+  public boolean lockActive(UUID userId) {
+    return db.sql(
+            "SELECT user_id FROM account WHERE user_id=? AND account_status='ACTIVE' FOR UPDATE")
+        .param(userId)
+        .query(UUID.class)
+        .optional()
+        .isPresent();
+  }
+
   public boolean insertActive(UUID id, String email, String passwordHash, String displayName) {
     return db.sql(
                 """

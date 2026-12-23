@@ -16,6 +16,7 @@ import com.weavo.auth.verification.application.VerificationService;
 import com.weavo.auth.verification.infrastructure.MailClient;
 import com.weavo.auth.verification.infrastructure.VerificationStore;
 import com.weavo.testing.FlowSuite;
+import jakarta.servlet.http.Cookie;
 import java.text.ParseException;
 import java.time.Instant;
 import java.util.List;
@@ -59,6 +60,12 @@ class AuthFlowTest {
             "auth-password-invalid",
             this::signup,
             "auth-login",
+            this::login,
+            "auth-csrf-read",
+            this::login,
+            "auth-refresh",
+            this::login,
+            "auth-csrf",
             this::login,
             "codeWindow",
             input -> {
@@ -173,7 +180,9 @@ class AuthFlowTest {
   }
 
   private Map<String, Object> login(JsonNode input) throws Exception {
-    assertTrue(input.path("active").booleanValue() && input.path("validPassword").booleanValue());
+    if (!input.has("operation")) {
+      assertTrue(input.path("active").booleanValue() && input.path("validPassword").booleanValue());
+    }
     String email = UUID.randomUUID() + "@example.org";
     String key = VerificationStore.signupKey(email);
     try {
@@ -196,6 +205,11 @@ class AuthFlowTest {
       var body = json.readTree(response.getContentAsByteArray());
       var csrf = body.path("csrf_token");
       var cookie = response.getCookie("weavo_refresh");
+      if (input.has("operation")) {
+        assertEquals(200, response.getStatus());
+        assertTrue(cookie != null && csrf.isString() && !csrf.stringValue().isBlank());
+        return session(input, user, cookie, body);
+      }
       return Map.of(
           "http",
           response.getStatus(),
@@ -216,6 +230,58 @@ class AuthFlowTest {
           .update();
       db.sql("DELETE FROM account WHERE email = ?").param(email).update();
     }
+  }
+
+  private Map<String, Object> session(JsonNode input, UUID user, Cookie cookie, JsonNode login)
+      throws Exception {
+    String csrf = readCsrf(cookie);
+    boolean matches = csrf.equals(login.path("csrf_token").stringValue());
+    if ("csrf".equals(input.path("operation").stringValue())) {
+      assertTrue(input.path("validCookie").booleanValue());
+      return Map.of("csrfReturned", matches);
+    }
+
+    assertEquals("refresh", input.path("operation").stringValue());
+    assertTrue(matches);
+    if (input.has("csrf") && !input.path("csrf").booleanValue()) {
+      var denied = refresh(cookie, null);
+      assertEquals(403, denied.getStatus());
+      boolean rotated = denied.containsHeader("Set-Cookie") || !csrf.equals(readCsrf(cookie));
+      return Map.of("rotated", rotated, "accepted", denied.getStatus() / 100 == 2);
+    }
+
+    assertTrue(input.path("reuse").booleanValue());
+    var response = refresh(cookie, csrf);
+    assertEquals(200, response.getStatus());
+    var next = response.getCookie("weavo_refresh");
+    assertTrue(next != null && next.getSecure() && next.isHttpOnly());
+    var body = json.readTree(response.getContentAsByteArray());
+    assertTrue(validAccessToken(body.path("access_token"), user));
+    assertTrue(!login.path("access_token").equals(body.path("access_token")));
+    String nextCsrf = readCsrf(next);
+    assertTrue(nextCsrf.equals(body.path("csrf_token").stringValue()));
+    boolean rotated = !cookie.getValue().equals(next.getValue()) && !csrf.equals(nextCsrf);
+    var replay = refresh(cookie, csrf);
+    assertEquals(401, replay.getStatus());
+    return Map.of("rotated", rotated, "oldAccepted", replay.getStatus() / 100 == 2);
+  }
+
+  private String readCsrf(Cookie cookie) throws Exception {
+    var response =
+        mvc.perform(get("/auth/v1/csrf").cookie(cookie).header("Origin", "http://localhost"))
+            .andReturn()
+            .getResponse();
+    assertEquals(200, response.getStatus());
+    assertTrue(response.getHeader("Cache-Control").contains("no-store"));
+    var csrf = json.readTree(response.getContentAsByteArray()).path("csrf_token");
+    assertTrue(csrf.isString() && !csrf.stringValue().isBlank());
+    return csrf.stringValue();
+  }
+
+  private MockHttpServletResponse refresh(Cookie cookie, String csrf) throws Exception {
+    var request = post("/auth/v1/refresh").cookie(cookie).header("Origin", "http://localhost");
+    if (csrf != null) request.header("X-CSRF-Token", csrf);
+    return mvc.perform(request).andReturn().getResponse();
   }
 
   private boolean validAccessToken(JsonNode accessToken, UUID user) throws Exception {

@@ -39,7 +39,7 @@ public class AuthSecurity {
   }
 
   @Bean
-  CorsConfiguration loginCors(@Value("${weavo.auth.allowed-origins}") List<String> origins) {
+  CorsConfiguration sessionCors(@Value("${weavo.auth.allowed-origins}") List<String> origins) {
     var cors = new CorsConfiguration();
     cors.setAllowedOrigins(origins);
     cors.setAllowCredentials(true);
@@ -50,20 +50,29 @@ public class AuthSecurity {
   }
 
   @Bean
-  SecurityFilterChain authEndpoints(HttpSecurity http, CorsConfiguration loginCors)
+  SecurityFilterChain authEndpoints(HttpSecurity http, CorsConfiguration sessionCors)
       throws Exception {
     var paths = PathPatternRequestMatcher.withDefaults();
     var issue = paths.matcher(HttpMethod.POST, "/auth/v1/email-verifications");
     var confirm = paths.matcher(HttpMethod.POST, "/auth/v1/email-verifications/confirm");
     var signup = paths.matcher(HttpMethod.POST, "/auth/v1/signup");
     var login = paths.matcher(HttpMethod.POST, "/auth/v1/login");
+    var restore = paths.matcher(HttpMethod.GET, "/auth/v1/csrf");
+    var refresh = paths.matcher(HttpMethod.POST, "/auth/v1/refresh");
+    var restoreCors = new CorsConfiguration(sessionCors);
+    restoreCors.setAllowedMethods(List.of("GET"));
+    var refreshCors = new CorsConfiguration(sessionCors);
+    refreshCors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-Token"));
     var cors = new UrlBasedCorsConfigurationSource();
-    cors.registerCorsConfiguration("/auth/v1/login", loginCors);
+    cors.registerCorsConfiguration("/auth/v1/login", sessionCors);
+    cors.registerCorsConfiguration("/auth/v1/csrf", restoreCors);
+    cors.registerCorsConfiguration("/auth/v1/refresh", refreshCors);
     return http.cors(config -> config.configurationSource(cors))
-        .csrf(csrf -> csrf.ignoringRequestMatchers(issue, confirm, signup, login))
+        // refresh는 Spring HTTP 세션 대신 refresh 쿠키에 결합된 CSRF 값을 검증한다.
+        .csrf(csrf -> csrf.ignoringRequestMatchers(issue, confirm, signup, login, refresh))
         .authorizeHttpRequests(rules ->
             rules
-                .requestMatchers(issue, confirm, signup, login)
+                .requestMatchers(issue, confirm, signup, login, restore, refresh)
                 .permitAll()
                 .requestMatchers("/actuator/health", "/auth/v1/jwks")
                 .permitAll()
