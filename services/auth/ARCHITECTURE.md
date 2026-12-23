@@ -23,6 +23,7 @@ classDiagram
     VerificationService --> VerificationStore
     VerificationService --> MailClient
     SignupController --> AccountService
+    ProfileController --> AccountService
     AccountService --> NewPasswordPolicy
     AccountService --> VerificationService
     AccountService --> PasswordEncoder
@@ -47,8 +48,8 @@ classDiagram
 | `POST /auth/v1/login` | `SessionService.login` | 연결 | 기존 계정 검증 → access token·refresh 쿠키·CSRF |
 | `POST /auth/v1/refresh` | `SessionService.refresh` | 연결 | 쿠키·CSRF → 회전된 세션과 토큰 |
 | `POST /auth/v1/logout` | `SessionService.logout` | 연결 | 쿠키·CSRF → 현재 세션 폐기 204 |
-| `GET /auth/v1/me` | `AccountService.me` | 예정 | JWT → 내 정보 |
-| `PATCH /auth/v1/me` | `AccountService.rename` | 예정 | JWT·이름 → 갱신된 내 정보 |
+| `GET /auth/v1/me` | `AccountService.me` | 연결 | JWT → 내 정보 |
+| `PATCH /auth/v1/me` | `AccountService.rename` | 연결 | JWT·이름 → 갱신된 내 정보 |
 | `DELETE /auth/v1/me` | `WithdrawalService.start` | 예정 | JWT → Control 접수 확인 후 202 |
 | `POST /auth/v1/password-reset-requests` | `VerificationService.sendReset` | 예정 | email → 계정 유무를 드러내지 않는 202 |
 | `POST /auth/v1/password-reset-requests/confirm` | `VerificationService.confirmReset` | 예정 | email·code → reset_token |
@@ -57,6 +58,8 @@ classDiagram
 | `GET /auth/v1/jwks` | `PublicKeysController.keys` | 연결 | 키 설정 → 공개 JWKS |
 | `POST /internal/v1/account-deletions/{job_id}/complete` | `WithdrawalService.complete` | 예정 | Control의 완료 통지 → 정리 후 재수신해도 204 |
 | `GET /internal/v1/accounts/{user_id}/access-status` | `AccountStatusController.status` | 연결 | Control의 사용자 ID → access_status |
+
+프로필 요청은 Auth의 공개키와 공통 `WebApiSecurity`의 검증 규칙을 사용한다. [ProfileController](src/main/java/com/weavo/auth/account/api/ProfileController.java)는 인증된 JWT의 사용자 ID를 사용하고, 이름은 공백을 정리한 뒤 검증한다. AccountRepository는 조회·수정 모두 사용자 ID와 ACTIVE 상태로 제한한다. 이름 변경은 한 번의 `UPDATE ... RETURNING`으로 변경 후 프로필을 반환한다.
 
 ## 구현과 테스트 순서
 

@@ -1,5 +1,6 @@
 package com.weavo.auth.account.infrastructure;
 
+import com.weavo.auth.account.domain.AccountProfile;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,6 +37,29 @@ public class AccountRepository {
         .query(UUID.class)
         .optional()
         .isPresent();
+  }
+
+  public Optional<AccountProfile> findActiveProfile(UUID userId) {
+    return db.sql(
+            """
+            SELECT user_id, email, display_name AS name FROM account
+            WHERE user_id = ? AND account_status = 'ACTIVE'
+            """)
+        .param(userId)
+        .query(AccountProfile.class)
+        .optional();
+  }
+
+  public Optional<AccountProfile> renameActive(UUID userId, String name) {
+    return db.sql(
+            """
+            UPDATE account SET display_name = ?
+            WHERE user_id = ? AND account_status = 'ACTIVE'
+            RETURNING user_id, email, display_name AS name
+            """)
+        .params(name, userId)
+        .query(AccountProfile.class)
+        .optional();
   }
 
   public boolean insertActive(UUID id, String email, String passwordHash, String displayName) {

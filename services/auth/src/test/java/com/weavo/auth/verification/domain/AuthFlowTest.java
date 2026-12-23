@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockingDetails;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.nimbusds.jose.JOSEException;
@@ -68,6 +69,8 @@ class AuthFlowTest {
             "auth-csrf",
             this::login,
             "auth-logout",
+            this::login,
+            "auth-me",
             this::login,
             "codeWindow",
             input -> {
@@ -182,7 +185,7 @@ class AuthFlowTest {
   }
 
   private Map<String, Object> login(JsonNode input) throws Exception {
-    if (!input.has("operation")) {
+    if (!input.has("operation") && !input.has("name")) {
       assertTrue(input.path("active").booleanValue() && input.path("validPassword").booleanValue());
     }
     String email = UUID.randomUUID() + "@example.org";
@@ -205,6 +208,11 @@ class AuthFlowTest {
               .andReturn()
               .getResponse();
       var body = json.readTree(response.getContentAsByteArray());
+      if (input.has("name")) {
+        assertEquals(200, response.getStatus());
+        return profile(
+            input.path("name").stringValue(), user, email, body.path("access_token").stringValue());
+      }
       var csrf = body.path("csrf_token");
       var cookie = response.getCookie("weavo_refresh");
       if (input.has("operation")) {
@@ -232,6 +240,38 @@ class AuthFlowTest {
           .update();
       db.sql("DELETE FROM account WHERE email = ?").param(email).update();
     }
+  }
+
+  private Map<String, Object> profile(String name, UUID user, String email, String token)
+      throws Exception {
+    String bearer = "Bearer " + token;
+    var before = readProfile(bearer);
+    assertEquals(user.toString(), before.path("user_id").stringValue());
+    assertEquals(email, before.path("email").stringValue());
+    assertEquals(email.substring(0, email.indexOf('@')), before.path("name").stringValue());
+    var response =
+        mvc.perform(
+                patch("/auth/v1/me")
+                    .header("Authorization", bearer)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsBytes(Map.of("name", name))))
+            .andReturn()
+            .getResponse();
+    assertEquals(200, response.getStatus());
+    var updated = json.readTree(response.getContentAsByteArray());
+    var after = readProfile(bearer);
+    assertTrue(updated.equals(after));
+    assertEquals(email, after.path("email").stringValue());
+    return Map.of(
+        "name", after.path("name").stringValue(),
+        "ownerChanged", !before.path("user_id").equals(after.path("user_id")));
+  }
+
+  private JsonNode readProfile(String bearer) throws Exception {
+    var response =
+        mvc.perform(get("/auth/v1/me").header("Authorization", bearer)).andReturn().getResponse();
+    assertEquals(200, response.getStatus());
+    return json.readTree(response.getContentAsByteArray());
   }
 
   private Map<String, Object> session(JsonNode input, UUID user, Cookie cookie, JsonNode login)

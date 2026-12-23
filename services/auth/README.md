@@ -51,6 +51,17 @@ Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로�
 
 다른 로그인 세션은 유지됩니다. 웹은 로그아웃 성공 후 메모리의 access token과 CSRF 값을 지웁니다. 이미 발급된 access token은 만료 시각까지 유효합니다. `./gradlew acceptanceTest -Pscenario=auth-logout`으로 로그아웃과 이전 쿠키의 갱신 거절을 확인합니다.
 
+## 내 정보 조회와 표시명 변경
+
+두 요청 모두 로그인 시 받은 access JWT를 Authorization 헤더에 Bearer 방식으로 보냅니다. 현재 계정은 검증된 JWT의 `sub`로 결정합니다.
+
+- `GET /auth/v1/me`는 본인의 `user_id`, `email`, `name`을 반환합니다.
+- `PATCH /auth/v1/me`에 `{"name":"테스트"}`를 보내면 표시명만 바꾸고 기존 사용자 ID와 이메일, 새 이름을 반환합니다. 이름은 앞뒤 공백을 제거한 뒤 1~50자여야 합니다. 잘못된 이름은 422 `INVALID_NAME`으로 거절합니다.
+
+인증이 없거나 토큰이 유효하지 않으면 401, 계정이 없거나 활성 상태가 아니면 403을 반환합니다. 공개키나 계정 정보를 확인할 수 없으면 503을 반환합니다.
+
+`./gradlew acceptanceTest -Pscenario=auth-me`로 가입과 로그인 후 이름을 바꾸고 재조회하여 사용자 ID와 이메일이 유지되는지 확인합니다.
+
 ## 다음 작업과 검증
 
 [계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [이메일 인증 테스트](src/test/java/com/weavo/auth/verification/SignupVerificationTest.java)를 확인합니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. [AccountStatusService](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)는 계정 행 잠금 아래 상태를 Redis에 최대 60초 기록합니다. 탈퇴 API 구현 시 같은 트랜잭션 안에서 `beginWithdrawal`을 호출해 허용 상태를 먼저 차단하고 refresh 세션을 폐기합니다. 정리 접수·재시도와 확정 실패 시 상태 복구는 별도 구현합니다. SQL로 상태만 직접 바꾸면 캐시가 남습니다. 공개키와 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
