@@ -54,8 +54,12 @@ record RepairEvidence(String scope, String stage, Set<String> fields) {
     // 상세 화면 접근 오류도 NAVIGATION_FAILED다. 필드 근거가 있으면 해당 연결에 한정한다.
     String scope = "PROJECT_SOURCE";
     if (!fieldFailure(code) && fields.isEmpty()) {
-      if (!Set.of("LIST_ACCESS", "LIST_NAVIGATION", "LIST_EXTRACTION", "DETAIL_RETURN")
-          .contains(stage)) return null;
+      boolean changedList =
+          "DETAIL_NAVIGATION".equals(stage)
+              && "LIST_CHANGED".equals(details.path("reason").asString(""));
+      if (!changedList
+          && !Set.of("LIST_ACCESS", "LIST_NAVIGATION", "LIST_EXTRACTION", "DETAIL_RETURN")
+              .contains(stage)) return null;
       scope = "SOURCE";
     }
     return new RepairEvidence(scope, STAGES.contains(stage) ? stage : null, fields);

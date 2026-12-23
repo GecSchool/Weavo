@@ -430,6 +430,14 @@ public record ZeroIssueProbe(CollectionResultProbe fixture, IssueObservations ob
           assertThat(saved.path("stage").stringValue()).isEqualTo("FINAL_EXTRACTION");
           assertThat(saved.has("details")).isFalse();
           assertThat(saved.has("message")).isFalse();
+          if (!reported) {
+            assertThat(saved.path("reported").booleanValue()).isFalse();
+            assertThat(observations.receive(copy(notice))).isEqualTo(Outcome.STALE);
+            ((ObjectNode) notice.path("payload").get("error")).put("code", "PARSER_FAILED");
+            assertThat(observations.receive(notice)).isEqualTo(Outcome.ACCEPTED);
+            assertThat(observations.receive(notice)).isEqualTo(Outcome.DUPLICATE);
+            assertReported(collection, link, notice);
+          }
         });
   }
 
