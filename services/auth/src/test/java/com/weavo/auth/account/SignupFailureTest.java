@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.weavo.auth.account.api.SignupController;
 import com.weavo.auth.account.application.AccountService;
 import com.weavo.auth.account.infrastructure.AccountRepository;
+import com.weavo.auth.session.infrastructure.RefreshSessionRepository;
 import com.weavo.auth.verification.application.VerificationService;
 import com.weavo.http.ApiExceptionHandler;
 import java.util.Map;
@@ -32,7 +33,9 @@ class SignupFailureTest {
   private final AccountRepository repository = mock(AccountRepository.class);
   private final MockMvc mvc =
       MockMvcBuilders.standaloneSetup(
-              new SignupController(new AccountService(verification, encoder, repository)))
+              new SignupController(
+                  new AccountService(
+                      verification, encoder, repository, mock(RefreshSessionRepository.class))))
           .setControllerAdvice(new ApiExceptionHandler())
           .build();
 

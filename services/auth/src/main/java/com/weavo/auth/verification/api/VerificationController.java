@@ -8,6 +8,7 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.concurrent.RejectedExecutionException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
 @RestController
-@RequestMapping("/auth/v1/email-verifications")
+@RequestMapping("/auth/v1")
 public class VerificationController {
   private final VerificationService service;
 
@@ -29,16 +30,35 @@ public class VerificationController {
     this.service = service;
   }
 
-  @PostMapping
+  @PostMapping("/email-verifications")
   ResponseEntity<Void> issue(@Valid @RequestBody IssueRequest request) {
     service.issue(request.email());
     return ResponseEntity.accepted().build();
   }
 
-  @PostMapping("/confirm")
+  @PostMapping("/email-verifications/confirm")
   ResponseEntity<ProofResponse> confirm(@Valid @RequestBody ConfirmRequest request) {
     String proof = service.confirm(request.email(), request.code().stringValue());
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ProofResponse(proof));
+  }
+
+  @PostMapping("/password-reset-requests")
+  ResponseEntity<Void> sendReset(@Valid @RequestBody IssueRequest request) {
+    service.sendReset(request.email());
+    return ResponseEntity.accepted().build();
+  }
+
+  @PostMapping("/password-reset-requests/confirm")
+  ResponseEntity<ResetProof> confirmReset(@Valid @RequestBody ConfirmRequest request) {
+    var proof = service.confirmReset(request.email(), request.code().stringValue());
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ResetProof(proof));
+  }
+
+  record ResetProof(@JsonProperty("reset_token") String resetToken) {
+    @Override
+    public String toString() {
+      return "ResetProof[redacted]";
+    }
   }
 
   record IssueRequest(@NotBlank @Email @Size(max = 254) String email) {}
@@ -71,7 +91,11 @@ public class VerificationController {
         .body(ApiError.of("CODE_SUPERSEDED", "인증번호가 만료되었거나 새로 발급되었습니다.", false));
   }
 
-  @ExceptionHandler({MailException.class, DataAccessException.class})
+  @ExceptionHandler({
+    MailException.class,
+    DataAccessException.class,
+    RejectedExecutionException.class
+  })
   ResponseEntity<ApiError> unavailable() {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
         .body(ApiError.of("SERVICE_UNAVAILABLE", "이메일 인증을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.", true));

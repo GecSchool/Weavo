@@ -60,6 +60,13 @@ public class RefreshSessionRepository {
         == 1;
   }
 
+  public void revokeAll(UUID userId) {
+    db.sql(
+            "UPDATE refresh_session SET revoked_at = statement_timestamp() WHERE user_id=? AND revoked_at IS NULL")
+        .param(userId)
+        .update();
+  }
+
   public void insert(UUID userId, String tokenHash, Instant expiresAt) {
     int inserted =
         db.sql(

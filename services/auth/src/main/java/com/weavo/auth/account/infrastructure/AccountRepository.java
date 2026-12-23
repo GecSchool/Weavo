@@ -39,6 +39,21 @@ public class AccountRepository {
         .isPresent();
   }
 
+  public Optional<UUID> activeIdByEmail(String email) {
+    return db.sql("SELECT user_id FROM account WHERE email=? AND account_status='ACTIVE'")
+        .param(email)
+        .query(UUID.class)
+        .optional();
+  }
+
+  public boolean changePassword(UUID userId, String email, String passwordHash) {
+    return db.sql(
+                "UPDATE account SET password_hash=? WHERE user_id=? AND email=? AND account_status='ACTIVE'")
+            .params(passwordHash, userId, email)
+            .update()
+        == 1;
+  }
+
   public Optional<AccountProfile> findActiveProfile(UUID userId) {
     return db.sql(
             """
