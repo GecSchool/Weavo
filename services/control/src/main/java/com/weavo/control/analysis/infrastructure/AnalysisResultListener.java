@@ -10,6 +10,7 @@ import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.application.IssueObservations;
 import com.weavo.control.collection.application.RecheckResults;
 import com.weavo.control.collection.application.RepairResults;
+import com.weavo.control.collection.application.RevisionResults;
 import com.weavo.control.collection.application.RevisionStart;
 import com.weavo.control.collection.application.RevisionWrites;
 import org.slf4j.Logger;
@@ -48,6 +49,7 @@ public class AnalysisResultListener {
   private final ConnectorSync sync;
   private final RevisionStart revisions;
   private final RevisionWrites preparations;
+  private final RevisionResults switches;
 
   public AnalysisResultListener(
       SqsClient sqs,
@@ -64,9 +66,11 @@ public class AnalysisResultListener {
       ConnectorSync sync,
       RevisionStart revisions,
       RevisionWrites preparations,
+      RevisionResults switches,
       IssueObservations observations) {
     this.revisions = revisions;
     this.preparations = preparations;
+    this.switches = switches;
     this.sync = sync;
     this.repairs = repairs;
     this.rechecks = rechecks;
@@ -101,6 +105,7 @@ public class AnalysisResultListener {
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = repairs.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = sync.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = revisions.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = switches.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
           outcome = preparations.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = changes.receive(event);

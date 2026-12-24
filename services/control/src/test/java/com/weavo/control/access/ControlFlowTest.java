@@ -21,6 +21,7 @@ import com.weavo.control.collection.RepairActivationProbe;
 import com.weavo.control.collection.RepairRequestProbe;
 import com.weavo.control.collection.RepairResultProbe;
 import com.weavo.control.collection.RevisionProbe;
+import com.weavo.control.collection.RevisionSwitchProbe;
 import com.weavo.control.collection.ScheduleRegistrationProbe;
 import com.weavo.control.collection.ScheduledCollectionProbe;
 import com.weavo.control.collection.ZeroIssueProbe;
@@ -37,7 +38,9 @@ import com.weavo.control.collection.application.ManualRequests;
 import com.weavo.control.collection.application.RepairActivation;
 import com.weavo.control.collection.application.RepairRequests;
 import com.weavo.control.collection.application.RepairResults;
+import com.weavo.control.collection.application.RevisionResults;
 import com.weavo.control.collection.application.RevisionStart;
+import com.weavo.control.collection.application.RevisionSwitch;
 import com.weavo.control.collection.application.RevisionWrites;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
@@ -89,6 +92,8 @@ class ControlFlowTest {
   @Autowired RepairResults repairResults;
   @Autowired RevisionStart revisionStart;
   @Autowired RevisionWrites revisionWrites;
+  @Autowired RevisionSwitch revisionSwitch;
+  @Autowired RevisionResults revisionResults;
   @Autowired RepairActivation repairActivation;
   @Autowired ConnectorSync connectorSync;
   @Autowired CollectionSlots slots;
@@ -363,6 +368,14 @@ class ControlFlowTest {
             "control-guard",
             "control-revision-fail",
             "control-revise-user")) bindings.put(id, revision::observe);
+    var replacement =
+        new RevisionSwitchProbe(revision, revisionSwitch, revisionResults, initialChanges);
+    for (String id :
+        List.of(
+            "control-replace-result",
+            "control-reconcile",
+            "control-schema-reconcile",
+            "control-already-applied")) bindings.put(id, replacement::observe);
     var repairs =
         new RepairRequestProbe(
             manualFixture(), manualRequests, collected, observations, appends, repairRequests);

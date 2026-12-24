@@ -89,6 +89,8 @@ classDiagram
 
 - `RevisionStart`는 승인한 전체 출처와 `SCHEMA_REVISION` 변경의 OPEN 및 스키마 준비 응답을 대조한다. `RevisionCollections`는 활성 커넥터를 보존하고 승인한 후보로 출처별 FULL을 예약한다. 수동 요청과 정기 슬롯은 이 수집에 합류하지 않는다.
 - `RevisionWrites`는 승인된 버전으로 수행한 PREPARE의 결과를 채택한다. `RevisionFinish`는 부모 변경을 잠그고 모든 연결의 준비 결과를 집계한다. 전원 성공은 전환 대기, 실패·0건은 변경 포기다. 종료 확인 전까지 미종료 승인 변경을 유지한다.
+- `RevisionSwitch`가 모든 연결의 승인 버전·적재 작업·정상 건수를 다시 대조하고 프로젝트의 기존 쓰기가 끝나면 `READY`에서 `REPLACING`으로 전환한다. `RevisionResults`는 공개된 프로젝트·버전·활성 연결을 대조하고 커넥터 이력을 보존하면서 새 규칙과 종료 명령을 한 트랜잭션에 저장한다.
+- `ENDING`에서 적용 여부가 일치하는 종료 결과를 받으면 `CLOSED`로 기록하고 변경 잠금을 해제한다. `ALREADY_APPLIED`는 원래 교체 작업 ID를 대조하고, 그 결과가 아직 없을 때 원본 Outbox를 재전달한다. 확인한 교체와 종료 명령은 중복 생성하지 않는다.
 
 - [AppendResults](src/main/java/com/weavo/control/collection/application/AppendResults.java)는 APPEND 자식의 응답과 수집 작업을 대조하고, [CollectionSummary](src/main/java/com/weavo/control/collection/application/CollectionSummary.java)가 수집·적재 결과를 연결별로 집계한다. 최초 변경 행을 잠근 뒤 종료 가능 여부와 중복 요청을 검사한다. [InitialEndResults](src/main/java/com/weavo/control/collection/application/InitialEndResults.java)는 CLOSED 응답의 실제 커밋 목록과 승인 대상의 성공한 적재 작업을 대조한다. 프로젝트·출처 상태 반영과 승인 잠금 해제는 한 트랜잭션에서 처리한다.
 

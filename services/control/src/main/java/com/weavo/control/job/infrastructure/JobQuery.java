@@ -123,7 +123,7 @@ public class JobQuery {
         job.status(),
         job.created(),
         results,
-        "CHANGE".equals(job.type()) ? initialChange(project, job) : null);
+        "CHANGE".equals(job.type()) ? approvedChange(project, job) : null);
   }
 
   private Source source(ResultSet row, int index) throws SQLException {
@@ -144,11 +144,15 @@ public class JobQuery {
     return time == null ? null : time.toInstant();
   }
 
-  // v1은 해당 최초 변경의 정상 APPEND가 확인된 시점부터 공개된다.
-  private Change initialChange(UUID project, Job job) {
+  // 교체가 전송된 뒤에는 버전을 추정하지 않고 Data가 회신한 공개 버전을 사용한다.
+  private Change approvedChange(UUID project, Job job) {
     return db.sql(
             """
-            SELECT a.end_confirmed_at IS NOT NULL AS closed,
+            SELECT x.mode,a.end_confirmed_at IS NOT NULL AS closed,
+              (SELECT (j.ingestion_result->>'schema_version')::integer
+               FROM revision_preparation v JOIN job j ON j.job_id=v.apply_job_id
+               WHERE v.change_job_id=a.change_job_id AND j.accepted_event_id IS NOT NULL
+                 AND j.parent_job_id=a.change_job_id) AS public_version,
               EXISTS (SELECT 1 FROM job_execution_link l WHERE l.request_job_id=a.change_job_id
                 AND l.status='NEEDS_REVIEW') AS held,
               EXISTS (SELECT 1 FROM job i WHERE i.project_id=a.project_id AND i.job_type='INGESTION'
@@ -157,7 +161,7 @@ public class JobQuery {
                 AND i.ingestion_result->>'mode'='APPEND' AND i.ingestion_result->>'schema_version'='1'
                 AND (i.ingestion_result->>'normal_extracted_record_count')::bigint>0) AS published
             FROM approved_change a JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id
-            WHERE a.change_job_id=? AND a.project_id=? AND x.mode='INITIAL'
+            WHERE a.change_job_id=? AND a.project_id=? AND x.mode IN ('INITIAL','SCHEMA_REVISION')
             """)
         .params(job.id(), project)
         .query((row, n) -> {
@@ -165,6 +169,9 @@ public class JobQuery {
           if ("FAILED".equals(job.status()) || "CANCELLED".equals(job.status())) state = "FAILED";
           else if (row.getBoolean("closed")) state = "COMPLETED";
           else state = row.getBoolean("held") ? "HELD" : "APPLYING";
+          if ("SCHEMA_REVISION".equals(row.getString("mode")))
+            return new Change(
+                "SCHEMA_REVISION", state, row.getObject("public_version", Integer.class), false);
           return new Change("INITIAL", state, row.getBoolean("published") ? 1 : null, false);
         })
         .optional()
