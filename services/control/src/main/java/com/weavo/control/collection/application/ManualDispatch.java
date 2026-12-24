@@ -28,6 +28,7 @@ public class ManualDispatch {
   private final ManualExecution execution;
   private final CollectionSlots slots;
   private final CollectionInputs inputs;
+  private final ActiveConnectors rules;
   private final JobLedger ledger;
   private final TransactionTemplate tx;
   private final int window;
@@ -38,6 +39,7 @@ public class ManualDispatch {
       ManualExecution execution,
       CollectionSlots slots,
       CollectionInputs inputs,
+      ActiveConnectors rules,
       JobLedger ledger,
       TransactionTemplate tx,
       @Value("${weavo.collection.start-window-seconds:600}") int window) {
@@ -46,6 +48,7 @@ public class ManualDispatch {
     this.execution = execution;
     this.slots = slots;
     this.inputs = inputs;
+    this.rules = rules;
     this.ledger = ledger;
     this.tx = tx;
     this.window = window;
@@ -147,7 +150,7 @@ public class ManualDispatch {
     for (var target : targets) {
       var input = data.get(target.link());
       if (input == null || target.revision() < 1) return false;
-      var connectors = connectors(target, input.version());
+      var connectors = rules.load(target.link(), input.version(), target.revision());
       var fields = new HashSet<String>();
       for (var f : input.schema().path("fields")) fields.add(f.path("field_id").asString(""));
       if (fields.isEmpty() || fields.size() != connectors.size()) return false;
@@ -190,21 +193,5 @@ public class ManualDispatch {
     execution.attach(source, job);
     slots.attach(source, job);
     return true;
-  }
-
-  private JsonNode connectors(Mapping target, int version) {
-    return db.sql(
-            """
-            SELECT COALESCE(jsonb_agg(jsonb_build_object(
-                'field_id',field_id,'location',location,'detail_navigation',detail_navigation,'selector',selector,
-                'extract',CASE WHEN extract_type IS NOT NULL THEN
-                  jsonb_build_object('type',extract_type,'attribute',extract_attribute) END,
-                'parser',CASE WHEN parser_code IS NOT NULL THEN jsonb_build_object('code',parser_code) END
-              ) ORDER BY field_id),'[]'::jsonb)::text FROM field_connector
-            WHERE project_source_id=? AND schema_version=? AND connector_revision=?
-            """)
-        .params(target.link(), version, target.revision())
-        .query((r, n) -> json.readTree(r.getString(1)))
-        .single();
   }
 }
