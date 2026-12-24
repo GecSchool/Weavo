@@ -17,6 +17,7 @@ import com.weavo.control.collection.ManualCollectionProbe;
 import com.weavo.control.collection.RecheckAccessProbe;
 import com.weavo.control.collection.RecheckProbe;
 import com.weavo.control.collection.RecheckResultProbe;
+import com.weavo.control.collection.RepairRequestProbe;
 import com.weavo.control.collection.ScheduleRegistrationProbe;
 import com.weavo.control.collection.ScheduledCollectionProbe;
 import com.weavo.control.collection.ZeroIssueProbe;
@@ -29,6 +30,7 @@ import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.application.IssueObservations;
 import com.weavo.control.collection.application.ManualDispatch;
 import com.weavo.control.collection.application.ManualRequests;
+import com.weavo.control.collection.application.RepairRequests;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
 import com.weavo.control.collection.infrastructure.CollectionInputs;
@@ -75,6 +77,7 @@ class ControlFlowTest {
   @Autowired com.weavo.control.collection.application.RecheckResults rechecks;
   @Autowired ManualDispatch manualDispatch;
   @Autowired ManualRequests manualRequests;
+  @Autowired RepairRequests repairRequests;
   @Autowired CollectionSlots slots;
   @Autowired com.weavo.control.collection.application.ManualExecution manualExecution;
   @MockitoBean CollectionInputs collectionInputs;
@@ -328,6 +331,15 @@ class ControlFlowTest {
             "control-no-change",
             "control-no-candidates",
             "control-skip-summary")) bindings.put(id, collected::observe);
+    var repairs =
+        new RepairRequestProbe(
+            manualFixture(), manualRequests, collected, observations, appends, repairRequests);
+    for (String id :
+        List.of(
+            "control-navigation",
+            "control-connector",
+            "control-connector-wait",
+            "control-missing-baseline")) bindings.put(id, repairs::observe);
     var zero = new ZeroIssueProbe(collected, observations);
     for (String id : List.of("control-zero-list", "control-zero-values", "control-late-issue"))
       bindings.put(id, zero::observe);
