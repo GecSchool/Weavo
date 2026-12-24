@@ -132,7 +132,8 @@ public class AppendResults {
         return false;
     } else if (!"APPEND".equals(mode)
         || !change.isNull()
-        || !("SCHEDULED".equals(work.reason()) || "MANUAL".equals(work.reason()))) return false;
+        || work.reason() == null
+        || !Set.of("SCHEDULED", "MANUAL", "RECOVERY").contains(work.reason())) return false;
     return db.sql(
             """
             SELECT project_source_id FROM project_source

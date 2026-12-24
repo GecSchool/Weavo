@@ -4,6 +4,7 @@ import com.weavo.control.analysis.application.CandidateEditResults;
 import com.weavo.control.analysis.application.InitialAnalysisResults;
 import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
+import com.weavo.control.collection.application.ConnectorSync;
 import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.application.IssueObservations;
@@ -42,6 +43,7 @@ public class AnalysisResultListener {
   private final IssueObservations observations;
   private final RecheckResults rechecks;
   private final RepairResults repairs;
+  private final ConnectorSync sync;
 
   public AnalysisResultListener(
       SqsClient sqs,
@@ -55,7 +57,9 @@ public class AnalysisResultListener {
       InitialEndResults ends,
       RecheckResults rechecks,
       RepairResults repairs,
+      ConnectorSync sync,
       IssueObservations observations) {
+    this.sync = sync;
     this.repairs = repairs;
     this.rechecks = rechecks;
     this.observations = observations;
@@ -87,6 +91,7 @@ public class AnalysisResultListener {
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = edits.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = rechecks.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = repairs.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = sync.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = changes.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
           outcome = collections.receive(event);

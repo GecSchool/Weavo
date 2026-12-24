@@ -17,6 +17,7 @@ import com.weavo.control.collection.ManualCollectionProbe;
 import com.weavo.control.collection.RecheckAccessProbe;
 import com.weavo.control.collection.RecheckProbe;
 import com.weavo.control.collection.RecheckResultProbe;
+import com.weavo.control.collection.RepairActivationProbe;
 import com.weavo.control.collection.RepairRequestProbe;
 import com.weavo.control.collection.RepairResultProbe;
 import com.weavo.control.collection.ScheduleRegistrationProbe;
@@ -26,11 +27,13 @@ import com.weavo.control.collection.application.AppendResults;
 import com.weavo.control.collection.application.CollectionResults;
 import com.weavo.control.collection.application.CollectionSlots;
 import com.weavo.control.collection.application.CollectionSummary;
+import com.weavo.control.collection.application.ConnectorSync;
 import com.weavo.control.collection.application.InitialChangeResults;
 import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.application.IssueObservations;
 import com.weavo.control.collection.application.ManualDispatch;
 import com.weavo.control.collection.application.ManualRequests;
+import com.weavo.control.collection.application.RepairActivation;
 import com.weavo.control.collection.application.RepairRequests;
 import com.weavo.control.collection.application.RepairResults;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
@@ -81,6 +84,8 @@ class ControlFlowTest {
   @Autowired ManualRequests manualRequests;
   @Autowired RepairRequests repairRequests;
   @Autowired RepairResults repairResults;
+  @Autowired RepairActivation repairActivation;
+  @Autowired ConnectorSync connectorSync;
   @Autowired CollectionSlots slots;
   @Autowired com.weavo.control.collection.application.ManualExecution manualExecution;
   @MockitoBean CollectionInputs collectionInputs;
@@ -357,6 +362,10 @@ class ControlFlowTest {
     var repaired = new RepairResultProbe(repairs, repairResults, objects);
     bindings.put("control-navigation-review", repaired::observe);
     bindings.put("control-connector-review", repaired::observe);
+    var activation = new RepairActivationProbe(repaired, repairActivation, connectorSync);
+    for (String id :
+        List.of("control-navigation-recover", "control-connector-sync", "control-connector-result"))
+      bindings.put(id, activation::observe);
     var zero = new ZeroIssueProbe(collected, observations);
     for (String id : List.of("control-zero-list", "control-zero-values", "control-late-issue"))
       bindings.put(id, zero::observe);

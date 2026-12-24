@@ -70,6 +70,13 @@ public class IssueObservations {
       issues.open(collection, participant.project(), participant.link(), code);
       issues.recordFailure(collection, job, participant.link(), payload.get("error"), payload);
     }
+    // 부분 적재의 필드 오류 통지는 성공 응답보다 늦게 도착할 수 있다.
+    if (!crawler) {
+      db.sql(
+              "UPDATE source_repair SET status='NEEDS_REVIEW' WHERE recovery_job_id=? AND status='RESOLVED'")
+          .param(collection)
+          .update();
+    }
     return Outcome.ACCEPTED;
   }
 
@@ -188,7 +195,7 @@ public class IssueObservations {
                 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(issue->'field_ids') f(id)
                   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(t->'schema'->'fields') field
                     WHERE field->>'field_id'=f.id))))
-              AND ((o.payload->'payload'->>'execution_reason' IN ('MANUAL','SCHEDULED')
+              AND ((o.payload->'payload'->>'execution_reason' IN ('MANUAL','SCHEDULED','RECOVERY')
                   AND s.status='ACTIVE' AND p.status NOT IN ('DELETING','DELETE_FAILED'))
                 OR (o.payload->'payload'->>'execution_reason'='INITIAL' AND s.status='APPLYING'
                   AND t->'schema_version'='1'::jsonb AND p.status='APPLYING'
