@@ -10,6 +10,8 @@ import com.weavo.control.collection.application.InitialEndResults;
 import com.weavo.control.collection.application.IssueObservations;
 import com.weavo.control.collection.application.RecheckResults;
 import com.weavo.control.collection.application.RepairResults;
+import com.weavo.control.collection.application.RevisionStart;
+import com.weavo.control.collection.application.RevisionWrites;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,6 +46,8 @@ public class AnalysisResultListener {
   private final RecheckResults rechecks;
   private final RepairResults repairs;
   private final ConnectorSync sync;
+  private final RevisionStart revisions;
+  private final RevisionWrites preparations;
 
   public AnalysisResultListener(
       SqsClient sqs,
@@ -58,7 +62,11 @@ public class AnalysisResultListener {
       RecheckResults rechecks,
       RepairResults repairs,
       ConnectorSync sync,
+      RevisionStart revisions,
+      RevisionWrites preparations,
       IssueObservations observations) {
+    this.revisions = revisions;
+    this.preparations = preparations;
     this.sync = sync;
     this.repairs = repairs;
     this.rechecks = rechecks;
@@ -92,6 +100,9 @@ public class AnalysisResultListener {
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = rechecks.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = repairs.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = sync.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = revisions.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
+          outcome = preparations.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = changes.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
           outcome = collections.receive(event);

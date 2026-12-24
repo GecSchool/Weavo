@@ -87,6 +87,9 @@ classDiagram
 
 ### 3. collection · schedule
 
+- `RevisionStart`는 승인한 전체 출처와 `SCHEMA_REVISION` 변경의 OPEN 및 스키마 준비 응답을 대조한다. `RevisionCollections`는 활성 커넥터를 보존하고 승인한 후보로 출처별 FULL을 예약한다. 수동 요청과 정기 슬롯은 이 수집에 합류하지 않는다.
+- `RevisionWrites`는 승인된 버전으로 수행한 PREPARE의 결과를 채택한다. `RevisionFinish`는 부모 변경을 잠그고 모든 연결의 준비 결과를 집계한다. 전원 성공은 전환 대기, 실패·0건은 변경 포기다. 종료 확인 전까지 미종료 승인 변경을 유지한다.
+
 - [AppendResults](src/main/java/com/weavo/control/collection/application/AppendResults.java)는 APPEND 자식의 응답과 수집 작업을 대조하고, [CollectionSummary](src/main/java/com/weavo/control/collection/application/CollectionSummary.java)가 수집·적재 결과를 연결별로 집계한다. 최초 변경 행을 잠근 뒤 종료 가능 여부와 중복 요청을 검사한다. [InitialEndResults](src/main/java/com/weavo/control/collection/application/InitialEndResults.java)는 CLOSED 응답의 실제 커밋 목록과 승인 대상의 성공한 적재 작업을 대조한다. 프로젝트·출처 상태 반영과 승인 잠금 해제는 한 트랜잭션에서 처리한다.
 
 - [CollectionCompletion](src/main/java/com/weavo/control/collection/domain/CollectionCompletion.java)은 Crawler 결과의 형식과 수집 작업·시도별 manifest 경로를 검증한다. [CollectionResults](src/main/java/com/weavo/control/collection/application/CollectionResults.java)는 원본 명령과 현재 매핑을 대조하고 DB 잠금을 획득한 후에도 임대와 실행 기한이 유효한 경우에만 결과를 채택한다. 결과와 연결별 집계, 스냅샷 및 [IngestionCommands](src/main/java/com/weavo/control/collection/application/IngestionCommands.java)의 적재 요청은 함께 커밋한다. `job_project_result.ingestion_job_id`로 적재가 필요한 연결을 식별한다.

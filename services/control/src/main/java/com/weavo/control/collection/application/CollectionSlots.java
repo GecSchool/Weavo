@@ -75,6 +75,11 @@ public class CollectionSlots {
 
   // 한 연결이라도 기존 회차에 없으면 현재 수집과 필요한 적재가 끝난 뒤 처리한다.
   void joinIfCovered(UUID source, UUID job) {
+    if (db.sql(
+            "SELECT EXISTS(SELECT 1 FROM outbox WHERE job_id=? AND payload->'payload'->>'execution_reason'='REVISION')")
+        .param(job)
+        .query(Boolean.class)
+        .single()) return;
     boolean missing =
         db.sql(
                 """
