@@ -181,7 +181,9 @@ Control은 활성 공유 출처별로 `collect-{source_id}` 일정을 관리합�
 
 `RepairRequests.dispatch(sourceId)`는 수동·정기 수집과 후속 적재를 마친 뒤 미해결 오류를 확인한다. 공유 목록 이동 오류는 활성 연결 전체를, 필드 및 개별 상세 화면 오류는 해당 연결만 대상으로 한다. 공개 스키마와 최신값 조회가 실패하면 다음 호출까지 보류한다. 최신값이 0건인 연결은 승인 샘플을 사용하고 이마저 없으면 확인이 필요하다고 기록한다.
 
-V11 마이그레이션을 적용한 PostgreSQL에서 `control-navigation`, `control-missing-baseline`, `control-connector`, `control-connector-wait`로 확인할 수 있다. 현재는 복구 요청 생성과 Outbox 저장까지 연결했다. 결과 수신과 적용을 연결할 때 자동 호출을 시작한다.
+복구 분석 결과를 받으면 요청·임대와 현재 대상이 일치하는지 확인하고 샘플을 검증한다. 검증을 통과한 후보는 `VERIFIED`로 보관한다. 공유 탐색 실패 시 필드 검토 근거가 확인된 연결은 별도로 표시하며, 스키마 변경이 필요한 커넥터는 승인 대기로 남긴다. 이 단계에서는 운영 규칙을 변경하거나 문제를 해결 처리하지 않는다.
+
+V11 마이그레이션을 적용한 PostgreSQL에서 `control-navigation`, `control-missing-baseline`, `control-connector`, `control-connector-wait`, `control-navigation-review`, `control-connector-review`로 확인할 수 있다. 자동 호출은 적용과 재수집 경로를 연결할 때 시작한다.
 
 ### 수집 재시도와 적재 결과 재확인
 

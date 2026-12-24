@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -34,15 +35,31 @@ public record RepairRequestProbe(
     AppendResults appends,
     RepairRequests repairs) {
   public Object observe(JsonNode input) {
+    return exercise(input, null);
+  }
+
+  Object withAnalysis(boolean shared, BiFunction<ObjectNode, List<Target>, Object> afterDispatch) {
+    var input = fixture.json().createObjectNode();
+    if (shared) {
+      input.putArray("affected").add("A").add("B");
+      input.putArray("latest").add(1).add(1);
+      input.putArray("approvedSample").add(false).add(false);
+    } else input.put("partialIngested", true);
+    return exercise(input, afterDispatch);
+  }
+
+  private Object exercise(
+      JsonNode input, BiFunction<ObjectNode, List<Target>, Object> afterDispatch) {
     return fixture
         .transactions()
         .execute(tx -> {
           tx.setRollbackOnly();
-          return exercise(input);
+          return dispatch(input, afterDispatch);
         });
   }
 
-  private Object exercise(JsonNode input) {
+  private Object dispatch(
+      JsonNode input, BiFunction<ObjectNode, List<Target>, Object> afterDispatch) {
     boolean shared = !input.has("partialIngested");
     var example = Messages.example("collection.execute").get("payload");
     var source = manual.source(example);
@@ -87,6 +104,11 @@ public record RepairRequestProbe(
       for (var key : List.of("source_id", "project_id", "project_source_id"))
         result.set(key, append.get("payload").get(key));
       assertThat(appends.receive(done)).isEqualTo(Outcome.ACCEPTED);
+      // 같은 출처의 다른 활성 프로젝트가 있어도 복구 대상은 오류가 난 연결 하나다.
+      if (afterDispatch != null) {
+        var other = manual.project(UUID.randomUUID());
+        targets.add(new Target(other, manual.connect(other, source, example)));
+      }
     }
     doThrow(new IllegalStateException("latest unavailable"))
         .doReturn(latest)
@@ -127,6 +149,7 @@ public record RepairRequestProbe(
                 .query(Integer.class)
                 .single())
         .isOne();
+    if (afterDispatch != null) return afterDispatch.apply(analysis, targets);
     var payload = analysis.get("payload");
     var context = payload.get("failure_context");
     assertThat(id(context, "source_job_id")).isEqualTo(collection);
