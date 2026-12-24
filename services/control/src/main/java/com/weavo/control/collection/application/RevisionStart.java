@@ -199,7 +199,7 @@ public class RevisionStart {
         && !result.get("replace_committed").booleanValue();
   }
 
-  private static JsonNode schema(JsonNode candidate) {
+  static JsonNode schema(JsonNode candidate) {
     var schema = candidate.path("schema").deepCopy();
     MessageValidation.schema(schema, "$.payload.schema", false);
     var ids = new HashSet<String>();

@@ -146,7 +146,7 @@ class RevisionCollections {
     }
   }
 
-  private static Map<UUID, JsonNode> approved(JsonNode candidate, JsonNode begin, JsonNode schema) {
+  static Map<UUID, JsonNode> approved(JsonNode candidate, JsonNode begin, JsonNode schema) {
     var ids = new HashSet<UUID>();
     for (var id : begin.path("target_project_source_ids"))
       if (!ids.add(UUID.fromString(id.stringValue())))

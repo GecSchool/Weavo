@@ -113,7 +113,11 @@ V4의 `approved_change`에는 승인 당시 후보 설정과 포함 출처별 �
 
 기존 활성 출처 목록이 유지되는 `SCHEMA_REVISION`의 승인 후 처리를 지원한다. 승인 담당자가 현재 변경·후보 스냅샷과 `BEGIN_CHANGE`를 기록한 상태에서 시작한다. `OPEN` 결과와 새 스키마 준비 성공을 차례로 확인한 다음 출처별로 최대 300초의 `REVISION` 전체 수집을 요청한다. 수집 대상의 규칙과 버전은 승인한 후보를 사용한다.
 
-준비 적재는 `PREPARE`로만 실행한다. 모든 연결에서 정상 레코드를 확인하면 V13의 `revision_preparation`을 `READY`로 기록한다. 0건이나 일부 실패 시 `END_CHANGE(ABANDONED)`를 발행하고 기존 공개 버전을 유지한다. 전환과 종료 응답 처리는 후속 단계다.
+준비 적재는 `PREPARE`로만 실행한다. 모든 연결에서 정상 레코드를 확인하면 V13의 `revision_preparation`을 `READY`로 기록한다. 0건이나 일부 실패 시 `END_CHANGE(ABANDONED)`를 발행하고 기존 공개 버전을 유지한다.
+
+기본 5초마다 `RevisionWorker`가 전환을 기다리는 작업을 확인한다. 기존 쓰기가 끝나고 승인한 모든 연결의 준비 결과와 버전이 일치하면 `REPLACE`를 요청한다. 교체 성공이 확인되면 필드 규칙을 활성화한다. `END_CHANGE`의 `CLOSED`와 실제 교체 여부를 확인한 뒤 다음 변경을 허용한다. 결과가 불명확하면 기존 작업 ID와 본문을 유지한다. 작업 조회의 `active_schema_version`은 실제 교체 응답으로 확인한 버전을 표시한다.
+
+`control-replace-result`, `control-reconcile`, `control-already-applied`, `control-schema-reconcile`로 전환과 재전달을 검증한다. `weavo.collection.revision-poll-ms`로 조회 주기를 조정할 수 있다.
 
 `control-revision`, `control-guard`, `control-blocked`, `control-revision-fail`, `control-revise-user`는 승인 인계 상태를 테스트 DB에 구성해 검증한다. 현재 웹 승인 API는 `INITIAL`만 생성하므로 리비전 승인 전 과정과 Data API 실제 공개 상태는 별도 통합 검증이 필요하다.
 

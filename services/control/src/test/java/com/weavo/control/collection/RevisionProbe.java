@@ -121,6 +121,15 @@ public record RevisionProbe(
         });
   }
 
+  /** 전환 테스트도 원래 준비 명령과 결과를 모두 거친 뒤 같은 트랜잭션에서 계속한다. */
+  UUID prepareAll() {
+    var begin = approved(3);
+    var change = id(begin, "parent_job_id");
+    for (var run : prepare(begin, change)) accept(completion(collect(run, false), 5));
+    assertThat(ready(change)).isTrue();
+    return change;
+  }
+
   private List<ObjectNode> prepare(ObjectNode begin, UUID change) {
     var opened = Messages.resultFor(begin, "dataset-end-result");
     var data = (ObjectNode) opened.get("payload");
@@ -268,7 +277,7 @@ public record RevisionProbe(
   }
 
   // Control에서 확인할 수 있는 공개 상태는 기존 활성 커넥터와 REPLACE 미발행이다.
-  private boolean activeV1(UUID project) {
+  boolean activeV1(UUID project) {
     return db().sql(
             """
             SELECT count(*)=2 FROM project_source s JOIN field_connector c USING(project_source_id)
@@ -280,7 +289,7 @@ public record RevisionProbe(
         .single();
   }
 
-  private List<ObjectNode> commands(UUID parent, String type) {
+  List<ObjectNode> commands(UUID parent, String type) {
     return db().sql(
             """
             SELECT o.payload::text FROM job j JOIN outbox o USING(job_id)
