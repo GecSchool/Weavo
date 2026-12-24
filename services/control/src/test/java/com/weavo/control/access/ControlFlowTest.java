@@ -18,6 +18,7 @@ import com.weavo.control.collection.RecheckAccessProbe;
 import com.weavo.control.collection.RecheckProbe;
 import com.weavo.control.collection.RecheckResultProbe;
 import com.weavo.control.collection.RepairRequestProbe;
+import com.weavo.control.collection.RepairResultProbe;
 import com.weavo.control.collection.ScheduleRegistrationProbe;
 import com.weavo.control.collection.ScheduledCollectionProbe;
 import com.weavo.control.collection.ZeroIssueProbe;
@@ -31,6 +32,7 @@ import com.weavo.control.collection.application.IssueObservations;
 import com.weavo.control.collection.application.ManualDispatch;
 import com.weavo.control.collection.application.ManualRequests;
 import com.weavo.control.collection.application.RepairRequests;
+import com.weavo.control.collection.application.RepairResults;
 import com.weavo.control.collection.domain.LatestRecordCoverage;
 import com.weavo.control.collection.domain.LatestRecordCoverage.Target;
 import com.weavo.control.collection.infrastructure.CollectionInputs;
@@ -78,6 +80,7 @@ class ControlFlowTest {
   @Autowired ManualDispatch manualDispatch;
   @Autowired ManualRequests manualRequests;
   @Autowired RepairRequests repairRequests;
+  @Autowired RepairResults repairResults;
   @Autowired CollectionSlots slots;
   @Autowired com.weavo.control.collection.application.ManualExecution manualExecution;
   @MockitoBean CollectionInputs collectionInputs;
@@ -160,6 +163,17 @@ class ControlFlowTest {
         new CollectionResultProbe(
             db, json, transactions, ledger, leases, collectionResults, bucket),
         observations);
+  }
+
+  @Test
+  void verifiedRepairDoesNotActivateRulesBeforeSynchronization() {
+    var collected =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    var requests =
+        new RepairRequestProbe(
+            manualFixture(), manualRequests, collected, observations, appends, repairRequests);
+    new RepairResultProbe(requests, repairResults, objects).verifySuccess();
   }
 
   @Test
@@ -340,6 +354,9 @@ class ControlFlowTest {
             "control-connector",
             "control-connector-wait",
             "control-missing-baseline")) bindings.put(id, repairs::observe);
+    var repaired = new RepairResultProbe(repairs, repairResults, objects);
+    bindings.put("control-navigation-review", repaired::observe);
+    bindings.put("control-connector-review", repaired::observe);
     var zero = new ZeroIssueProbe(collected, observations);
     for (String id : List.of("control-zero-list", "control-zero-values", "control-late-issue"))
       bindings.put(id, zero::observe);
