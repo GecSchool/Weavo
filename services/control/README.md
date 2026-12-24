@@ -183,7 +183,9 @@ Control은 활성 공유 출처별로 `collect-{source_id}` 일정을 관리합�
 
 복구 분석 결과를 받으면 요청·임대와 현재 대상이 일치하는지 확인하고 샘플을 검증한다. 검증을 통과한 후보는 `VERIFIED`로 보관한다. 공유 탐색 실패 시 필드 검토 근거가 확인된 연결은 별도로 표시하며, 스키마 변경이 필요한 커넥터는 승인 대기로 남긴다. 이 단계에서는 운영 규칙을 변경하거나 문제를 해결 처리하지 않는다.
 
-V11 마이그레이션을 적용한 PostgreSQL에서 `control-navigation`, `control-missing-baseline`, `control-connector`, `control-connector-wait`, `control-navigation-review`, `control-connector-review`로 확인할 수 있다. 자동 호출은 적용과 재수집 경로를 연결할 때 시작한다.
+`RepairWorker`는 작업 발행이 켜져 있을 때 공개 출처의 오류와 검증된 후보를 조회한다. 공유 탐색은 검증된 연결 전체의 이동 규칙을 갱신한다. 개별 커넥터는 Ingestion의 활성 버전 변경 성공을 확인한 뒤 해당 연결만 갱신한다. 최신값을 다시 조회하고 우선순위 큐로 재수집을 요청한다. 정상 수집과 필요한 적재를 모두 확인한 뒤 해당 회차 문제를 닫는다.
+
+V12까지 적용한 PostgreSQL에서 `control-navigation`, `control-navigation-review`, `control-navigation-recover`, `control-missing-baseline`, `control-connector`, `control-connector-wait`, `control-connector-review`, `control-connector-sync`, `control-connector-result`로 확인할 수 있다. `weavo.jobs.dispatch-enabled=false`로 자동 호출을 끌 수 있다. 기본 조회 주기는 `weavo.collection.repair-poll-ms=5000`이다.
 
 ### 수집 재시도와 적재 결과 재확인
 

@@ -58,6 +58,13 @@ public class CollectionSummary {
       return "SUCCEEDED".equals(append) && normal != null && normal > 0;
     }
 
+    boolean recovered() {
+      if (error != null || !"SUCCEEDED".equals(status)) return false;
+      if (needsAppend) return written();
+      // 다른 연결이 계속 수집하면 변경이 없는 연결도 전체 종료 사유를 공유한다.
+      return normal != null && normal > 0;
+    }
+
     String problem() {
       if (error != null) return error;
       if (unchanged()) return null;
@@ -107,11 +114,54 @@ public class CollectionSummary {
                     r.getObject(2, UUID.class),
                     r.getObject(3, UUID.class)))
             .optional();
-    for (var row : results(collection)) {
+    var rows = results(collection);
+    for (var row : rows) {
       if (!row.pending()) reflect(collection, row, parent.isPresent());
     }
     manual.refresh(collection);
     if (parent.isPresent() && finished(collection)) closeIfSettled(parent.get());
+    if (parent.isEmpty() && !rows.isEmpty() && rows.stream().noneMatch(Result::pending)) {
+      finishRecovery(collection, rows.stream().allMatch(Result::recovered));
+    }
+  }
+
+  // 동일 수집 작업을 잠근 상태에서 마지막 적재까지 끝난 뒤 한 번만 확정한다.
+  private void finishRecovery(UUID collection, boolean recovered) {
+    var state =
+        db.sql(
+                """
+                UPDATE source_repair d SET status=CASE
+                  WHEN ? AND c.status='SUCCEEDED'
+                    AND c.collection_stop_reason IN ('END_OF_LIST','TIME_LIMIT','NO_CHANGE')
+                    AND NOT EXISTS (
+                      SELECT 1 FROM job_project_result r LEFT JOIN source_issue i
+                        ON i.project_source_id=r.project_source_id AND i.resolved_at IS NULL
+                        AND i.evidence->>'collection_job_id'=r.job_id::text
+                      WHERE r.job_id=c.job_id AND (r.list_item_count=0 OR i.issue_id IS NOT NULL))
+                  THEN 'RESOLVED' ELSE 'NEEDS_REVIEW' END
+                FROM job c WHERE c.job_id=? AND d.recovery_job_id=c.job_id AND d.status='COLLECTING'
+                RETURNING d.status
+                """)
+            .params(recovered, collection)
+            .query(String.class)
+            .optional();
+    if (state.filter("RESOLVED"::equals).isEmpty()) return;
+    // 공유 이동 실패는 연결별로 열린다. 같은 코드로 재발해 근거가 교체된 문제는 남긴다.
+    db.sql(
+            """
+            UPDATE source_issue i SET resolved_at=clock_timestamp()
+            FROM source_repair d JOIN source_issue original ON original.issue_id=d.issue_id
+            JOIN job_project_result r ON r.job_id=d.recovery_job_id
+            WHERE d.recovery_job_id=? AND i.project_source_id=r.project_source_id
+              AND i.resolved_at IS NULL AND i.code=original.code
+              AND i.evidence->>'collection_job_id'=d.collection_job_id::text
+              AND i.evidence->>'source_job_id'=d.source_job_id::text
+              AND ((d.project_source_id IS NULL AND i.evidence->>'scope'='SOURCE')
+                OR (d.project_source_id=i.project_source_id AND i.issue_id=d.issue_id
+                    AND i.evidence->>'scope'='PROJECT_SOURCE'))
+            """)
+        .param(collection)
+        .update();
   }
 
   private List<Result> results(UUID collection) {

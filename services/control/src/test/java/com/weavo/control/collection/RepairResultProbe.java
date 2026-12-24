@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -28,9 +29,17 @@ public record RepairResultProbe(
   }
 
   public void verifySuccess() {
-    for (boolean shared : List.of(true, false))
-      requests.withAnalysis(
-          shared, (command, targets) -> exercise(command, targets, shared, false));
+    for (boolean shared : List.of(true, false)) withVerified(shared, (source, targets) -> null);
+  }
+
+  Object withVerified(boolean shared, BiFunction<UUID, List<Target>, Object> afterVerification) {
+    return requests.withAnalysis(
+        shared,
+        (command, targets) -> {
+          exercise(command, targets, shared, false);
+          var source = id(command.get("payload").get("failure_context"), "source_id");
+          return afterVerification.apply(source, targets);
+        });
   }
 
   private Object exercise(

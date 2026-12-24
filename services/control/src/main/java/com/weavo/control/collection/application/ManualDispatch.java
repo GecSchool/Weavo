@@ -54,8 +54,7 @@ public class ManualDispatch {
     this.window = window;
   }
 
-  private record Mapping(
-      UUID project, UUID link, int revision, int navigationRevision, JsonNode rules) {}
+  record Mapping(UUID project, UUID link, int revision, int navigationRevision, JsonNode rules) {}
 
   public boolean dispatch(UUID source) {
     List<Mapping> targets =
@@ -65,7 +64,7 @@ public class ManualDispatch {
           if (!scheduled && !waiting(source)) return List.of();
           var active = mappings(source);
           if (active.isEmpty()) {
-            slots.ignore(source);
+            if (!held(source)) slots.ignore(source);
             return List.of();
           }
           if (busy != null) {
@@ -96,8 +95,32 @@ public class ManualDispatch {
           if ((!manual && !slots.pending(source))
               || execution.busyCollection(source) != null
               || !targets.equals(mappings(source))) return false;
-          return enqueue(source, targets, data, manual);
+          var job = enqueue(source, targets, data, manual ? "MANUAL" : "SCHEDULED", null);
+          if (job == null) return false;
+          execution.attach(source, job);
+          slots.attach(source, job);
+          return true;
         }));
+  }
+
+  // 공유 탐색은 전부, 커넥터는 해당 연결만 보류한다. 보류 중인 수동 요청은 대기열에 남긴다.
+  private static final String AVAILABLE =
+      """
+
+      AND NOT EXISTS (SELECT 1 FROM source_repair d
+        WHERE d.source_id=s.source_id AND (d.project_source_id IS NULL OR d.project_source_id=s.project_source_id)
+          AND d.status IN ('ANALYZING','VERIFIED','SYNCING','SYNCED'))
+      """;
+
+  private boolean held(UUID source) {
+    return db.sql(
+            """
+            SELECT EXISTS(SELECT 1 FROM source_repair WHERE source_id=?
+              AND status IN ('ANALYZING','VERIFIED','SYNCING','SYNCED'))
+            """)
+        .param(source)
+        .query(Boolean.class)
+        .single();
   }
 
   private boolean waiting(UUID source) {
@@ -107,8 +130,10 @@ public class ManualDispatch {
               JOIN project_source s USING(project_source_id)
               JOIN project p ON p.project_id=s.project_id
               WHERE s.source_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND s.status='ACTIVE'
-                AND j.job_type='MANUAL' AND j.status='RUNNING' AND r.status='QUEUED')
-            """)
+                AND j.job_type='MANUAL' AND j.status='RUNNING' AND r.status='QUEUED'
+            """
+                + AVAILABLE
+                + ")")
         .param(source)
         .query(Boolean.class)
         .single();
@@ -122,8 +147,9 @@ public class ManualDispatch {
               JOIN project p ON p.project_id=s.project_id
               WHERE a.source_id=? AND a.status='ACTIVE' AND s.status='ACTIVE'
                 AND p.status NOT IN ('DELETING','DELETE_FAILED')
-              ORDER BY s.project_source_id FOR SHARE OF s,p
-            """)
+            """
+                + AVAILABLE
+                + " ORDER BY s.project_source_id FOR SHARE OF s,p")
         .param(source)
         .query((r, n) ->
             new Mapping(
@@ -135,13 +161,13 @@ public class ManualDispatch {
         .list();
   }
 
-  private boolean enqueue(
-      UUID source, List<Mapping> targets, Map<UUID, Input> data, boolean manual) {
+  UUID enqueue(
+      UUID source, List<Mapping> targets, Map<UUID, Input> data, String reason, UUID analysis) {
     var first = targets.getFirst();
     var payload =
         json.createObjectNode()
             .put("source_id", source.toString())
-            .put("execution_reason", manual ? "MANUAL" : "SCHEDULED")
+            .put("execution_reason", reason)
             .put("navigation_revision", first.navigationRevision());
     MessageValidation.navigation(first.rules(), "$.navigation");
     payload.set("navigation", first.rules());
@@ -149,12 +175,12 @@ public class ManualDispatch {
     boolean full = false;
     for (var target : targets) {
       var input = data.get(target.link());
-      if (input == null || target.revision() < 1) return false;
+      if (input == null || target.revision() < 1) return null;
       var connectors = rules.load(target.link(), input.version(), target.revision());
       var fields = new HashSet<String>();
       for (var f : input.schema().path("fields")) fields.add(f.path("field_id").asString(""));
-      if (fields.isEmpty() || fields.size() != connectors.size()) return false;
-      for (var c : connectors) if (!fields.remove(c.get("field_id").stringValue())) return false;
+      if (fields.isEmpty() || fields.size() != connectors.size()) return null;
+      for (var c : connectors) if (!fields.remove(c.get("field_id").stringValue())) return null;
       MessageValidation.fieldConnectors(connectors, "$.field_connectors");
       boolean empty = input.latest().isEmpty();
       full |= empty;
@@ -170,13 +196,13 @@ public class ManualDispatch {
       item.set("field_connectors", connectors);
       item.set("latest_records", input.latest());
     }
-    payload.put("max_duration_seconds", manual && !full ? 60 : 300);
+    payload.put("max_duration_seconds", !"SCHEDULED".equals(reason) && !full ? 60 : 300);
     var job = UUID.randomUUID();
     var now = db.sql("SELECT clock_timestamp()").query(Timestamp.class).single().toInstant();
     ledger.enqueue(
         null,
         source,
-        null,
+        analysis,
         new CommandEnvelope<>(
             1,
             "collection.execute",
@@ -190,8 +216,6 @@ public class ManualDispatch {
           .params(job, target.link())
           .update();
     }
-    execution.attach(source, job);
-    slots.attach(source, job);
-    return true;
+    return job;
   }
 }

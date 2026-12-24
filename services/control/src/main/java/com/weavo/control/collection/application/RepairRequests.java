@@ -147,7 +147,7 @@ public class RepairRequests {
                       AND newer.job_id<>c.job_id AND newer.created_at>=c.created_at)
                   AND NOT EXISTS (
                     SELECT 1 FROM source_repair d WHERE d.source_id=a.source_id
-                      AND (d.status IN ('ANALYZING','VERIFIED') OR (d.collection_job_id=c.job_id
+                      AND (d.status IN ('ANALYZING','VERIFIED','SYNCING','SYNCED','COLLECTING') OR (d.collection_job_id=c.job_id
                         AND (d.project_source_id IS NULL OR d.project_source_id=s.project_source_id))))
                 ORDER BY (i.evidence->>'scope'='SOURCE') DESC,i.occurred_at,i.issue_id
                 LIMIT 1 FOR UPDATE OF i

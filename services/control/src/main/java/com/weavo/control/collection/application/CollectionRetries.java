@@ -102,6 +102,12 @@ public class CollectionRetries {
     db.sql("UPDATE collection_schedule_slot SET collection_job_id=? WHERE collection_job_id=?")
         .params(next, result.job())
         .update();
+    if ("RECOVERY".equals(request.path("execution_reason").asString(""))) {
+      db.sql(
+              "UPDATE source_repair SET recovery_job_id=? WHERE recovery_job_id=? AND status='COLLECTING'")
+          .params(next, result.job())
+          .update();
+    }
     return true;
   }
 

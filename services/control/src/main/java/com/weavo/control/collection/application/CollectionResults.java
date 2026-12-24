@@ -78,7 +78,8 @@ public class CollectionResults {
     if (work.accepted()) return Outcome.DUPLICATE;
     var request = work.command();
     String reason = request.path("execution_reason").asString("");
-    if (!Set.of("INITIAL", "SCHEDULED", "MANUAL").contains(reason)) return Outcome.UNHANDLED;
+    if (!Set.of("INITIAL", "SCHEDULED", "MANUAL", "RECOVERY").contains(reason))
+      return Outcome.UNHANDLED;
     if (!work.current()
         || !result.attempt().equals(work.attempt())
         || !result.source().equals(work.source())
