@@ -264,6 +264,7 @@ public record ZeroIssueProbe(CollectionResultProbe fixture, IssueObservations ob
           assertThat(observations.receive(issue)).isEqualTo(Outcome.ACCEPTED);
           assertThat(observations.receive(issue)).isEqualTo(Outcome.DUPLICATE);
           assertThat(open(link)).isOne();
+          assertReported(scheduled, link, issue);
 
           // 같은 트랜잭션의 now()는 고정이므로 두 수집 회차가 서로 다른 시각에 시작되도록 한다.
           db.sql("UPDATE job SET created_at=created_at-interval '1 hour' WHERE job_id=?")
@@ -304,8 +305,15 @@ public record ZeroIssueProbe(CollectionResultProbe fixture, IssueObservations ob
           assertThat(fixture.results().receive(result)).isEqualTo(Outcome.ACCEPTED);
           var current = completeWithSkippedField(manual, appends);
           assertThat(observations.receive(copy(issue))).isEqualTo(Outcome.STALE);
+          var unrelated = copy(current);
+          ((ObjectNode) unrelated.get("payload"))
+              .putArray("field_ids")
+              .add(UUID.randomUUID().toString());
+          assertThat(observations.receive(unrelated)).isEqualTo(Outcome.STALE);
+          assertReported(scheduled, link, issue);
           assertThat(observations.receive(current)).isEqualTo(Outcome.ACCEPTED);
           assertThat(observations.receive(current)).isEqualTo(Outcome.DUPLICATE);
+          assertReported(manual, link, current);
           assertThat(open(link)).isOne();
           assertThat(
                   db.sql(
@@ -317,21 +325,131 @@ public record ZeroIssueProbe(CollectionResultProbe fixture, IssueObservations ob
         });
   }
 
-  private ObjectNode completeWithSkippedField(UUID collection, AppendResults appends) {
-    var request =
+  private void assertReported(UUID collection, UUID link, JsonNode notice) {
+    var expected =
         fixture
-            .db()
-            .sql(
-                """
-                SELECT o.payload::text FROM outbox o JOIN job j USING(job_id)
-                WHERE j.parent_job_id=? AND o.message_type='ingestion.execute'
-                """)
-            .param(collection)
-            .query((r, n) -> (ObjectNode) fixture.json().readTree(r.getString(1)))
-            .single();
+            .json()
+            .createObjectNode()
+            .put("collection_job_id", collection.toString())
+            .put("source_job_id", notice.get("job_id").stringValue())
+            .put("reported", true)
+            .put("scope", "PROJECT_SOURCE")
+            .put("stage", "FINAL_EXTRACTION");
+    expected.set("field_ids", notice.path("payload").get("field_ids"));
+    assertThat(evidence(link)).isEqualTo(expected);
+  }
+
+  private JsonNode evidence(UUID link) {
+    return fixture
+        .db()
+        .sql(
+            """
+            SELECT evidence::text FROM source_issue
+            WHERE project_source_id=? AND resolved_at IS NULL
+            """)
+        .param(link)
+        .query((r, n) -> fixture.json().readTree(r.getString(1)))
+        .single();
+  }
+
+  public void verifyNavigationFailure(boolean shared) {
+    fixture
+        .transactions()
+        .executeWithoutResult(tx -> {
+          tx.setRollbackOnly();
+          var input = fixture.json().createObjectNode();
+          var command = fixture.enqueue(input, null);
+          var job = id(command, "job_id");
+          var target = command.path("payload").get("projects").get(0);
+          var link = id(target, "project_source_id");
+          var completion = fixture.completed(command, input);
+          var payload = (ObjectNode) completion.get("payload");
+          var attempt = id(payload, "attempt_id");
+          assertThat(fixture.leases().claim("COLLECTION", job, attempt).status())
+              .isEqualTo("ACQUIRED");
+          var error =
+              fixture
+                  .json()
+                  .createObjectNode()
+                  .put("code", "NAVIGATION_FAILED")
+                  .put("stage", shared ? "LIST_NAVIGATION" : "DETAIL_NAVIGATION")
+                  .put("message", "이동 실패");
+          var details = error.putObject("details");
+          var field = target.path("schema").get("fields").get(0).get("field_id");
+          if (!shared) details.putArray("field_ids").add(field);
+          payload.put("status", "FAILED").put("stop_reason", "NAVIGATION_FAILED");
+          payload.putNull("snapshot_ref");
+          payload.set("error", error);
+          var row = (ObjectNode) payload.get("project_results").get(0);
+          row.put("status", "FAILED")
+              .put("can_ingest", false)
+              .putNull("normal_extracted_record_count");
+          row.set("error", error);
+          assertThat(fixture.results().receive(completion)).isEqualTo(Outcome.ACCEPTED);
+          assertThat(fixture.results().receive(copy(completion))).isEqualTo(Outcome.DUPLICATE);
+          var saved = evidence(link);
+          assertThat(id(saved, "source_job_id")).isEqualTo(job);
+          assertThat(saved.path("scope").stringValue())
+              .isEqualTo(shared ? "SOURCE" : "PROJECT_SOURCE");
+          assertThat(saved.path("reported").booleanValue()).isFalse();
+          assertThat(saved.get("field_ids").size()).isEqualTo(shared ? 0 : 1);
+          if (!shared) assertThat(saved.get("field_ids").get(0)).isEqualTo(field);
+        });
+  }
+
+  public void verifyFailedAppend(AppendResults appends, boolean reported) {
+    fixture
+        .transactions()
+        .executeWithoutResult(tx -> {
+          tx.setRollbackOnly();
+          var collection = fixture.collect(null, 1);
+          var command = appendCommand(collection);
+          var event = copy(Messages.resultFor(command, "ingestion.completed"));
+          var payload = (ObjectNode) event.get("payload");
+          var link = id(payload, "project_source_id");
+          payload.put("status", "FAILED").putNull("dataset_revision");
+          payload.put("normal_extracted_record_count", 0);
+          var error =
+              payload
+                  .putObject("error")
+                  .put("code", "PARSER_FAILED")
+                  .put("stage", "FINAL_EXTRACTION")
+                  .put("message", "변환 실패");
+          error.putObject("details").put("reason", "test");
+          var notice = fieldNotice(command);
+          if (reported) {
+            ((ObjectNode) notice.path("payload").get("error")).put("code", "PARSER_FAILED");
+            assertThat(observations.receive(notice)).isEqualTo(Outcome.ACCEPTED);
+          }
+          assertThat(appends.receive(event)).isEqualTo(Outcome.ACCEPTED);
+          if (reported) assertReported(collection, link, notice);
+          var saved = evidence(link);
+          assertThat(id(saved, "collection_job_id")).isEqualTo(collection);
+          assertThat(id(saved, "source_job_id")).isEqualTo(id(command, "job_id"));
+          assertThat(saved.path("scope").stringValue()).isEqualTo("PROJECT_SOURCE");
+          assertThat(saved.path("stage").stringValue()).isEqualTo("FINAL_EXTRACTION");
+          assertThat(saved.has("details")).isFalse();
+          assertThat(saved.has("message")).isFalse();
+          if (!reported) {
+            assertThat(saved.path("reported").booleanValue()).isFalse();
+            assertThat(observations.receive(copy(notice))).isEqualTo(Outcome.STALE);
+            ((ObjectNode) notice.path("payload").get("error")).put("code", "PARSER_FAILED");
+            assertThat(observations.receive(notice)).isEqualTo(Outcome.ACCEPTED);
+            assertThat(observations.receive(notice)).isEqualTo(Outcome.DUPLICATE);
+            assertReported(collection, link, notice);
+          }
+        });
+  }
+
+  private ObjectNode completeWithSkippedField(UUID collection, AppendResults appends) {
+    var request = appendCommand(collection);
     var success = copy(Messages.resultFor(request, "ingestion.completed"));
     ((ObjectNode) success.get("payload")).put("invalid_record_count", 1);
     assertThat(appends.receive(success)).isEqualTo(Outcome.ACCEPTED);
+    return fieldNotice(request);
+  }
+
+  private ObjectNode fieldNotice(ObjectNode request) {
     var issue =
         copy(Messages.example("job.issue.detected"))
             .put("job_id", request.get("job_id").stringValue());
@@ -343,6 +461,19 @@ public record ZeroIssueProbe(CollectionResultProbe fixture, IssueObservations ob
         .add(request.path("payload").path("schema").path("fields").get(0).get("field_id"));
     ((ObjectNode) data.get("error")).put("stage", "FINAL_EXTRACTION");
     return issue;
+  }
+
+  private ObjectNode appendCommand(UUID collection) {
+    return fixture
+        .db()
+        .sql(
+            """
+            SELECT o.payload::text FROM outbox o JOIN job j USING(job_id)
+            WHERE j.parent_job_id=? AND o.message_type='ingestion.execute'
+            """)
+        .param(collection)
+        .query((r, n) -> (ObjectNode) fixture.json().readTree(r.getString(1)))
+        .single();
   }
 
   private int open(UUID link) {

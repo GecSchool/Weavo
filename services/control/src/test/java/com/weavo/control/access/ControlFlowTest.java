@@ -170,6 +170,18 @@ class ControlFlowTest {
   }
 
   @Test
+  void sharedAndFieldNavigationFailuresPreserveTheirOwnScope() {
+    zeroFixture().verifyNavigationFailure(true);
+    zeroFixture().verifyNavigationFailure(false);
+  }
+
+  @Test
+  void appendFailureKeepsTheIngestionJobAndAnyReportedFields() {
+    zeroFixture().verifyFailedAppend(appends, true);
+    zeroFixture().verifyFailedAppend(appends, false);
+  }
+
+  @Test
   void sharedEmptyListAndPerConnectionZeroHaveDifferentRecipients() {
     zeroFixture().verifyScope();
   }

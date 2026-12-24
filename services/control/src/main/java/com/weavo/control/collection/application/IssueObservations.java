@@ -66,8 +66,10 @@ public class IssueObservations {
             .params(eventId, job, attempt)
             .update()
         == 0) return Outcome.DUPLICATE;
-    for (var participant : participants)
+    for (var participant : participants) {
       issues.open(collection, participant.project(), participant.link(), code);
+      issues.recordFailure(collection, job, participant.link(), payload.get("error"), payload);
+    }
     return Outcome.ACCEPTED;
   }
 
@@ -85,6 +87,7 @@ public class IssueObservations {
     }
     if (shared) {
       return !"EMPTY_EXTRACTION".equals(code)
+          && !RepairEvidence.fieldFailure(code)
           && fields.isEmpty()
           && p.path("project_id").isNull()
           && p.path("project_source_id").isNull()
@@ -99,11 +102,9 @@ public class IssueObservations {
     return true;
   }
 
-  // 일부 행만 실패하면 정상 적재 결과에는 필드 오류가 없다. 최신 반복 수집의 별도 통지도 받는다.
+  // 최신 반복 적재의 부분 성공 통지와, 확정 실패에서 누락된 동일 오류의 필드를 받는다.
   private UUID appendCollection(UUID job, JsonNode payload) {
-    boolean fieldFailure =
-        Set.of("FIELD_EXTRACTION_FAILED", "TYPE_CONVERSION_FAILED", "PARSER_FAILED")
-            .contains(payload.path("error").path("code").stringValue());
+    String code = payload.path("error").path("code").stringValue();
     return db.sql(
             """
             SELECT c.job_id FROM job j JOIN job c ON c.job_id=j.parent_job_id AND c.source_id=j.source_id
@@ -113,9 +114,17 @@ public class IssueObservations {
             WHERE j.job_id=? AND j.job_type='INGESTION'
               AND ((j.status IN ('QUEUED','RUNNING') AND r.status IN ('QUEUED','RUNNING')
                     AND j.accepted_event_id IS NULL)
-                OR (? AND j.status='SUCCEEDED' AND r.status='SUCCEEDED'
-                    AND j.accepted_event_id IS NOT NULL AND r.normal_extracted_record_count>0
-                    AND j.ingestion_result->>'invalid_record_count' IS DISTINCT FROM '0'
+                OR (? AND j.accepted_event_id IS NOT NULL
+                    AND ((j.status='SUCCEEDED' AND r.status='SUCCEEDED'
+                          AND r.normal_extracted_record_count>0
+                          AND j.ingestion_result->>'invalid_record_count' IS DISTINCT FROM '0')
+                      OR (j.status='FAILED' AND r.status='FAILED' AND r.error->>'code'=?
+                          AND EXISTS (
+                            SELECT 1 FROM source_issue i WHERE i.project_id=j.project_id
+                              AND i.project_source_id=r.project_source_id AND i.resolved_at IS NULL
+                              AND i.code=r.error->>'code'
+                              AND i.evidence->>'collection_job_id'=c.job_id::text
+                              AND i.evidence->>'source_job_id'=j.job_id::text)))
                     AND o.payload->'payload'->'change_job_id'='null'::jsonb
                     AND NOT EXISTS (
                        SELECT 1 FROM job newer JOIN job_project_result nr USING(job_id)
@@ -136,7 +145,8 @@ public class IssueObservations {
             """)
         .params(
             job,
-            fieldFailure,
+            RepairEvidence.fieldFailure(code),
+            code,
             UUID.fromString(payload.get("project_id").stringValue()),
             UUID.fromString(payload.get("project_source_id").stringValue()),
             payload.get("schema_version").intValue(),

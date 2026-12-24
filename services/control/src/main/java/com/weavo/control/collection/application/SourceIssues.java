@@ -6,6 +6,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** 중간 관찰과 최종 결과에서 같은 연결의 열린 문제를 공유한다. */
 @Service
@@ -13,9 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class SourceIssues {
   private static final Set<String> ZERO = Set.of("EMPTY_LIST", "EMPTY_EXTRACTION");
   private final JdbcClient db;
+  private final ObjectMapper json;
 
-  public SourceIssues(JdbcClient db) {
+  public SourceIssues(JdbcClient db, ObjectMapper json) {
     this.db = db;
+    this.json = json;
   }
 
   static boolean needsReview(String code) {
@@ -43,6 +47,45 @@ public class SourceIssues {
           .params(issue, project)
           .update();
     }
+  }
+
+  void recordFailure(UUID collection, UUID job, UUID link, JsonNode error, JsonNode notice) {
+    var failure = RepairEvidence.from(link, error, notice);
+    if (failure == null) return;
+    var evidence =
+        json.createObjectNode()
+            .put("collection_job_id", collection.toString())
+            .put("source_job_id", job.toString())
+            .put("scope", failure.scope())
+            .put("reported", notice != null);
+    if (failure.stage() != null) evidence.put("stage", failure.stage());
+    var ids = evidence.putArray("field_ids");
+    for (var field : failure.fields()) ids.add(field);
+
+    // 같은 회차에서는 명시적 통지가 완료 결과보다 정확하다. 이전 회차가 새 근거를 덮지 않는다.
+    db.sql(
+            """
+            UPDATE source_issue i SET evidence=ev.data
+            FROM job current_run JOIN outbox o ON o.job_id=current_run.job_id
+            CROSS JOIN LATERAL jsonb_array_elements(o.payload->'payload'->'projects') target
+            CROSS JOIN (SELECT CAST(? AS jsonb) AS data) ev
+            WHERE current_run.job_id=? AND o.message_type='collection.execute'
+              AND i.project_source_id=? AND i.code=? AND i.resolved_at IS NULL
+              AND target->>'project_id'=i.project_id::text
+              AND target->>'project_source_id'=i.project_source_id::text
+              AND NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements_text(ev.data->'field_ids') f(id)
+                WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(target->'schema'->'fields') col
+                                  WHERE col->>'field_id'=f.id))
+              AND ((i.evidence->>'collection_job_id'=current_run.job_id::text
+                    AND (i.evidence->>'source_job_id' IS NULL
+                         OR (ev.data->>'reported'='true' AND i.evidence->>'reported'='false')))
+                OR EXISTS (SELECT 1 FROM job previous_run
+                           WHERE previous_run.job_id::text=i.evidence->>'collection_job_id'
+                             AND previous_run.created_at<current_run.created_at))
+            """)
+        .params(evidence.toString(), collection, link, error.get("code").stringValue())
+        .update();
   }
 
   void resolveTransientFailure(UUID collection, UUID link) {
