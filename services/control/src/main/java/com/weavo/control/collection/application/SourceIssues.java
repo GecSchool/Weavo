@@ -49,8 +49,7 @@ public class SourceIssues {
     }
   }
 
-  void recordFailure(
-      UUID collection, UUID job, UUID link, JsonNode error, JsonNode notice) {
+  void recordFailure(UUID collection, UUID job, UUID link, JsonNode error, JsonNode notice) {
     var failure = RepairEvidence.from(link, error, notice);
     if (failure == null) return;
     var evidence =
