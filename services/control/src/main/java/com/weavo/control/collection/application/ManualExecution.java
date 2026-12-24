@@ -78,6 +78,8 @@ public class ManualExecution {
                 JOIN project_source s ON s.project_source_id=r.project_source_id AND s.project_id=m.project_id
                 JOIN job_project_result c ON c.job_id=? AND c.project_source_id=s.project_source_id
                 WHERE m.job_type='MANUAL' AND m.status='RUNNING' AND s.source_id=? AND r.status='QUEUED'
+                  AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.job_id=c.job_id
+                    AND o.payload->'payload'->>'execution_reason'='REVISION')
                   AND (? OR m.parent_job_id IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM job_execution_link l WHERE l.request_job_id=m.job_id
                                      AND l.project_source_id=r.project_source_id)

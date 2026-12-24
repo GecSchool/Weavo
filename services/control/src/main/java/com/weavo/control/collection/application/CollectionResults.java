@@ -22,6 +22,7 @@ public class CollectionResults {
   private final IngestionCommands ingestion;
   private final CollectionSummary summary;
   private final CollectionRetries retries;
+  private final RevisionFinish revisions;
   private final String bucket;
 
   public CollectionResults(
@@ -30,12 +31,14 @@ public class CollectionResults {
       IngestionCommands ingestion,
       CollectionSummary summary,
       CollectionRetries retries,
+      RevisionFinish revisions,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket) {
     this.db = db;
     this.json = json;
     this.ingestion = ingestion;
     this.summary = summary;
     this.retries = retries;
+    this.revisions = revisions;
     this.bucket = bucket;
   }
 
@@ -78,7 +81,7 @@ public class CollectionResults {
     if (work.accepted()) return Outcome.DUPLICATE;
     var request = work.command();
     String reason = request.path("execution_reason").asString("");
-    if (!Set.of("INITIAL", "SCHEDULED", "MANUAL", "RECOVERY").contains(reason))
+    if (!Set.of("INITIAL", "SCHEDULED", "MANUAL", "RECOVERY", "REVISION").contains(reason))
       return Outcome.UNHANDLED;
     if (!work.current()
         || !result.attempt().equals(work.attempt())
@@ -87,9 +90,14 @@ public class CollectionResults {
         || result.navigation() != request.path("navigation_revision").asInt(-1))
       return Outcome.STALE;
     boolean initial = reason.equals("INITIAL");
-    UUID change = initial ? work.parent() : null;
-    if (initial && change == null) return Outcome.STALE;
+    boolean revision = reason.equals("REVISION");
+    UUID change = initial || revision ? work.parent() : null;
+    if ((initial || revision) && change == null) return Outcome.STALE;
     var mode = initial ? appendMode(db, change, result.job(), result.results().keySet()) : "APPEND";
+    if (revision) {
+      if (!revisions.current(change, result.job(), request)) return Outcome.STALE;
+      mode = "PREPARE";
+    }
     if (mode == null) return Outcome.STALE;
     var targets = targets(result, request, change);
     if (targets.isEmpty()) return Outcome.STALE;
@@ -109,7 +117,8 @@ public class CollectionResults {
     }
     if (retries.enqueue(result, request, event.get("payload").get("error")))
       return Outcome.ACCEPTED;
-    summary.afterResult(result.job());
+    if (revision) revisions.afterResult(change);
+    else summary.afterResult(result.job());
     return Outcome.ACCEPTED;
   }
 
@@ -191,6 +200,13 @@ public class CollectionResults {
     if (mappings.size() != targets.size()) return Map.of();
     for (var m : mappings) {
       var t = targets.get(m.link());
+      if ("REVISION".equals(command.path("execution_reason").asString(""))) {
+        if (t == null
+            || !"ACTIVE".equals(m.state())
+            || !change.equals(m.current())
+            || !m.project().toString().equals(t.path("project_id").asString(""))) return Map.of();
+        continue;
+      }
       if (t == null
           || !m.project().toString().equals(t.path("project_id").asString(""))
           || m.revision() != t.path("connector_revision").asInt(-1)) return Map.of();

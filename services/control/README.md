@@ -109,6 +109,14 @@ V4의 `approved_change`에는 승인 당시 후보 설정과 포함 출처별 �
 
 `control-schema-check`는 최초 준비 결과가 늦을 때의 재전달을 검증합니다. Control은 Ingestion의 `GET /internal/v1/projects/{project_id}/schemas/1/prepared`를 서비스 인증으로 조회합니다. 공개 전 v1 정의에는 변경 작업 ID가 없어 일치해도 수집을 시작하지 않습니다. 조회 실패·불일치는 별도로 기록하며, 현재 변경이 여전히 준비 대기 중이면 원래 작업 ID와 본문으로 결과를 다시 요청합니다.
 
+### 공개 프로젝트의 스키마 리비전 준비
+
+기존 활성 출처 목록이 유지되는 `SCHEMA_REVISION`의 승인 후 처리를 지원한다. 승인 담당자가 현재 변경·후보 스냅샷과 `BEGIN_CHANGE`를 기록한 상태에서 시작한다. `OPEN` 결과와 새 스키마 준비 성공을 차례로 확인한 다음 출처별로 최대 300초의 `REVISION` 전체 수집을 요청한다. 수집 대상의 규칙과 버전은 승인한 후보를 사용한다.
+
+준비 적재는 `PREPARE`로만 실행한다. 모든 연결에서 정상 레코드를 확인하면 V13의 `revision_preparation`을 `READY`로 기록한다. 0건이나 일부 실패 시 `END_CHANGE(ABANDONED)`를 발행하고 기존 공개 버전을 유지한다. 전환과 종료 응답 처리는 후속 단계다.
+
+`control-revision`, `control-guard`, `control-blocked`, `control-revision-fail`, `control-revise-user`는 승인 인계 상태를 테스트 DB에 구성해 검증한다. 현재 웹 승인 API는 `INITIAL`만 생성하므로 리비전 승인 전 과정과 Data API 실제 공개 상태는 별도 통합 검증이 필요하다.
+
 ### 수집 결과와 적재 요청
 
 `collection.completed`는 원래 요청의 출처와 연결 목록, 수집 시도와 임대, 스키마·커넥터 버전이 모두 일치할 때 채택합니다. 연결별 정상 추출 수와 필수값 누락으로 제외한 수는 따로 기록합니다. 측정하지 못한 건수는 null로 둡니다.

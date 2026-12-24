@@ -110,6 +110,8 @@ public class ManualDispatch {
       AND NOT EXISTS (SELECT 1 FROM source_repair d
         WHERE d.source_id=s.source_id AND (d.project_source_id IS NULL OR d.project_source_id=s.project_source_id)
           AND d.status IN ('ANALYZING','VERIFIED','SYNCING','SYNCED'))
+      AND NOT EXISTS (SELECT 1 FROM revision_preparation v
+        WHERE v.change_job_id=p.current_job_id AND v.status IN ('READY','REPLACING','ENDING'))
       """;
 
   private boolean held(UUID source) {
@@ -117,8 +119,11 @@ public class ManualDispatch {
             """
             SELECT EXISTS(SELECT 1 FROM source_repair WHERE source_id=?
               AND status IN ('ANALYZING','VERIFIED','SYNCING','SYNCED'))
+              OR EXISTS(SELECT 1 FROM project_source s JOIN project p USING(project_id)
+                JOIN revision_preparation v ON v.change_job_id=p.current_job_id
+                WHERE s.source_id=? AND v.status IN ('READY','REPLACING','ENDING'))
             """)
-        .param(source)
+        .params(source, source)
         .query(Boolean.class)
         .single();
   }
