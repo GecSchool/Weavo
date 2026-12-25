@@ -25,7 +25,9 @@ public class AnalysisCandidateQuery {
       Integer count,
       JsonNode candidate,
       JsonNode sources,
-      boolean previousChangePending) {}
+      boolean previousChangePending,
+      String mode,
+      JsonNode baseline) {}
 
   public Optional<ObjectNode> find(UUID owner, UUID project, UUID analysis) {
     var found =
@@ -35,9 +37,9 @@ public class AnalysisCandidateQuery {
                   a.current_revision,a.recommendation_sample_count,a.candidate_settings::text,
                   coalesce((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.project_source_id) FROM source_validation v
                     WHERE v.analysis_id=a.analysis_id AND v.candidate_revision=a.current_revision),'[]')::text,
-                  EXISTS (SELECT 1 FROM approved_change ac WHERE ac.project_id=a.project_id AND ac.analysis_id<>a.analysis_id AND ac.end_confirmed_at IS NULL)
-                FROM analysis a JOIN project p USING(project_id) LEFT JOIN job j ON j.job_id=p.current_job_id AND j.analysis_id=a.analysis_id
-                WHERE a.analysis_id=? AND a.project_id=? AND p.owner_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND a.mode='INITIAL'
+                  EXISTS (SELECT 1 FROM approved_change ac WHERE ac.project_id=a.project_id AND ac.analysis_id<>a.analysis_id AND ac.end_confirmed_at IS NULL),a.mode,b.active_sources::text
+                FROM analysis a JOIN project p USING(project_id) LEFT JOIN revision_candidate_baseline b USING(analysis_id) LEFT JOIN job j ON j.job_id=p.current_job_id AND j.analysis_id=a.analysis_id
+                WHERE a.analysis_id=? AND a.project_id=? AND p.owner_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND a.mode IN ('INITIAL','SCHEMA_REVISION')
                 """)
             .params(analysis, project, owner)
             .query((rs, n) ->
@@ -47,7 +49,9 @@ public class AnalysisCandidateQuery {
                     rs.getObject(3, Integer.class),
                     rs.getString(4) == null ? json.nullNode() : json.readTree(rs.getString(4)),
                     json.readTree(rs.getString(5)),
-                    rs.getBoolean(6)))
+                    rs.getBoolean(6),
+                    rs.getString(7),
+                    rs.getString(8) == null ? null : json.readTree(rs.getString(8))))
             .optional();
     return found.map(s -> projectView(project, analysis, s));
   }
@@ -56,7 +60,7 @@ public class AnalysisCandidateQuery {
     var view =
         json.createObjectNode()
             .put("analysis_id", analysis.toString())
-            .put("mode", "initial")
+            .put("mode", s.mode.toLowerCase(Locale.ROOT))
             .put("status", s.status)
             .put("candidate_revision", s.revision);
     view.put("recommendation_sample_count", s.count);
@@ -83,6 +87,36 @@ public class AnalysisCandidateQuery {
                     "nullable",
                     "recommendation_reason"));
         fieldIds.add(f.get("field_id").stringValue());
+      }
+      if (s.baseline != null) {
+        var changes =
+            view.putObject("rule_changes").put("revision", s.revision).putArray("entries");
+        for (var config : s.candidate.get("source_configs")) {
+          var id = config.get("project_source_id").asString();
+          var original = s.baseline.path(id);
+          if (!original.path("navigation").equals(config.path("navigation")))
+            changes
+                .addObject()
+                .put("project_source_id", id)
+                .putNull("field_id")
+                .put("kind", "UPDATED");
+          var before = CandidatePatch.index(original.path("field_connectors"), "field_id");
+          var after = CandidatePatch.index(config.path("field_connectors"), "field_id");
+          var ids = new TreeSet<>(before.keySet());
+          ids.addAll(after.keySet());
+          for (var field : ids) {
+            if (Objects.equals(before.get(field), after.get(field))) continue;
+            String kind =
+                !after.containsKey(field)
+                    ? "REMOVED"
+                    : before.containsKey(field) ? "UPDATED" : "ADDED";
+            changes
+                .addObject()
+                .put("project_source_id", id)
+                .put("field_id", field)
+                .put("kind", kind);
+          }
+        }
       }
       candidate.set("source_rules", s.candidate.get("source_configs"));
       candidate.set("excluded_project_source_ids", s.candidate.get("excluded_project_source_ids"));

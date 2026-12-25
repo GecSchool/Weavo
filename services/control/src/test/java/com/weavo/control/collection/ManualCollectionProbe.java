@@ -289,7 +289,7 @@ public record ManualCollectionProbe(
     return job;
   }
 
-  UUID source(JsonNode example) {
+  public UUID source(JsonNode example) {
     var source = UUID.randomUUID();
     var navigation = example.get("navigation");
     db.sql(
@@ -306,7 +306,7 @@ public record ManualCollectionProbe(
     return source;
   }
 
-  UUID project(UUID owner) {
+  public UUID project(UUID owner) {
     var id = UUID.randomUUID();
     db.sql(
             """
@@ -318,7 +318,7 @@ public record ManualCollectionProbe(
     return id;
   }
 
-  UUID connect(UUID project, UUID source, JsonNode example) {
+  public UUID connect(UUID project, UUID source, JsonNode example) {
     var link = UUID.randomUUID();
     var target = example.get("projects").get(0);
     var connector = target.get("field_connectors").get(0);

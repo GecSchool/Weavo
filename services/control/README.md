@@ -212,3 +212,7 @@ V12까지 적용한 PostgreSQL에서 `control-navigation`, `control-navigation-r
 알림을 켠 프로젝트에는 같은 미해결 문제당 발송 대기를 한 건만 만듭니다. 메일 공급자가 정해지면 `IssueNotifications.Sender`를 빈으로 등록합니다. 공급자는 소유자 계정 ID로 수신자를 확인하고 지원하는 경우 문제 ID를 멱등 키로 사용합니다. 공급자가 없는 환경에서는 발송 대기 상태를 유지합니다. `weavo.notifications.max-attempts`의 기본값은 최초 발송을 포함해 3회이고 `weavo.notifications.poll-ms`는 5000입니다.
 
 `./gradlew acceptanceTest -Pscenario=control-zero-list`로 확인합니다. `control-zero-values`, `control-late-issue`는 연결별 범위와 순서 변경을, `control-notify`는 메일 발송 대역의 오류 후 재시도와 적재 결과 유지를 검증합니다.
+
+### 공개 프로젝트의 리비전 후보 승인
+
+활성 출처 전체로 `schema_revision` 분석을 시작하면 현재 공개 필드와 활성 커넥터를 복사하고 재검증을 요청합니다. 후보 편집과 검증 중에는 기존 공개 버전을 유지합니다. 모든 포함 출처의 검증이 통과하면 현재 후보 revision으로 승인할 수 있습니다. 승인은 공개 버전과 활성 규칙을 다시 대조한 뒤 다음 스키마 버전의 `BEGIN_CHANGE`를 기록합니다. 동일 승인은 같은 변경 작업 ID를 반환합니다.
