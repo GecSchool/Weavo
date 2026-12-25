@@ -2651,7 +2651,7 @@
     "/control/v1/projects/{p}/analyses/{a}/approve": {
       "post": {
         "summary": "POST /control/v1/projects/{p}/analyses/{a}/approve",
-        "description": "처리: 202 job_id; 검증된 최신 후보 승인·적용 시작\ncandidate_revision이 현재 후보 및 통과한 검증 revision과 일치해야 승인한다.",
+        "description": "처리: 202 job_id; 검증된 최신 후보 승인·적용 시작\ncandidate_revision이 현재 후보 및 통과한 검증 revision과 일치해야 승인한다. 저장된 구조 변경 복구 후보도 같은 분석 ID로 승인한다. 다른 활성 출처의 검증이 필요하면 전체 후보로 확장하고 409 REVISION_CONFLICT와 새 current_revision을 반환한다. GET으로 전체 후보와 검증 결과를 다시 확인한 후 해당 revision을 승인한다.",
         "responses": {
           "202": {
             "description": "요청 접수; 후속 작업은 별도 확인.",

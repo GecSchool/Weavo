@@ -37,9 +37,9 @@ public class AnalysisCandidateQuery {
                   a.current_revision,a.recommendation_sample_count,a.candidate_settings::text,
                   coalesce((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.project_source_id) FROM source_validation v
                     WHERE v.analysis_id=a.analysis_id AND v.candidate_revision=a.current_revision),'[]')::text,
-                  EXISTS (SELECT 1 FROM approved_change ac WHERE ac.project_id=a.project_id AND ac.analysis_id<>a.analysis_id AND ac.end_confirmed_at IS NULL),a.mode,b.active_sources::text
+                  EXISTS (SELECT 1 FROM approved_change ac WHERE ac.project_id=a.project_id AND ac.analysis_id<>a.analysis_id AND ac.end_confirmed_at IS NULL),CASE WHEN a.mode='REPAIR_CONNECTOR' THEN 'SCHEMA_REVISION' ELSE a.mode END,b.active_sources::text
                 FROM analysis a JOIN project p USING(project_id) LEFT JOIN revision_candidate_baseline b USING(analysis_id) LEFT JOIN job j ON j.job_id=p.current_job_id AND j.analysis_id=a.analysis_id
-                WHERE a.analysis_id=? AND a.project_id=? AND p.owner_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND a.mode IN ('INITIAL','SCHEMA_REVISION')
+                WHERE a.analysis_id=? AND a.project_id=? AND p.owner_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND (a.mode IN ('INITIAL','SCHEMA_REVISION') OR (a.mode='REPAIR_CONNECTOR' AND EXISTS(SELECT 1 FROM job r JOIN source_repair d ON d.analysis_job_id=r.job_id WHERE r.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED')))
                 """)
             .params(analysis, project, owner)
             .query((rs, n) ->

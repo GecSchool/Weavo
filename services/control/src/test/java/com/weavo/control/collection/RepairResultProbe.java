@@ -42,6 +42,144 @@ public record RepairResultProbe(
         });
   }
 
+  public void verifyApproval(
+      com.weavo.control.analysis.application.CandidateApproval approval,
+      com.weavo.control.analysis.application.AnalysisCandidateQuery query,
+      com.weavo.control.analysis.application.CandidateEditResults edits,
+      boolean multiple) {
+    requests.withAnalysis(
+        false,
+        (command, targets) -> {
+          exercise(command, targets, false, true);
+          var fixture = requests.fixture();
+          var db = fixture.db();
+          var project = targets.getFirst().projectId();
+          var owner =
+              db.sql("SELECT owner_id FROM project WHERE project_id=?")
+                  .param(project)
+                  .query(UUID.class)
+                  .single();
+          var payload = command.get("payload");
+          var analysis = id(payload, "analysis_id");
+          var job = id(command, "job_id");
+          var row = fixture.json().createObjectNode().put("schema_version", 1);
+          row.set("schema", payload.get("current_candidate").get("schema"));
+          doReturn(row).when(requests.manual().inputs()).publishedSchema(project);
+          var outsider = UUID.randomUUID();
+          assertThat(query.find(outsider, project, analysis)).isEmpty();
+          org.assertj.core.api.Assertions.assertThatThrownBy(
+                  () -> approval.approve(outsider, project, analysis, 1))
+              .isInstanceOf(
+                  com.weavo.control.analysis.application.CandidateEditing.Unavailable.class);
+          var view = query.find(owner, project, analysis).orElseThrow();
+          assertThat(view.path("validation_status").asString()).isEqualTo("PASSED");
+          assertThat(view.path("sources").get(0).path("samples").isEmpty()).isFalse();
+          var source = id(payload.get("failure_context"), "source_id");
+          db.sql(
+                  "UPDATE shared_source SET navigation_revision=navigation_revision+1 WHERE source_id=?")
+              .param(source)
+              .update();
+          org.assertj.core.api.Assertions.assertThatThrownBy(
+                  () -> approval.approve(owner, project, analysis, 1))
+              .isInstanceOf(com.weavo.control.analysis.application.CandidateEditing.Conflict.class);
+          db.sql(
+                  "UPDATE shared_source SET navigation_revision=navigation_revision-1 WHERE source_id=?")
+              .param(source)
+              .update();
+          if (multiple) {
+            var example = Messages.example("collection.execute").get("payload");
+            ((ObjectNode) example.get("navigation"))
+                .put("list_url", "https://school.example/other");
+            requests.manual().connect(project, requests.manual().source(example), example);
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> approval.approve(owner, project, analysis, 1))
+                .isInstanceOf(
+                    com.weavo.control.analysis.application.CandidateEditing.Conflict.class);
+            var expanded = query.find(owner, project, analysis).orElseThrow();
+            assertThat(expanded.path("candidate_revision").asInt()).isEqualTo(2);
+            assertThat(expanded.path("validation_status").asString()).isEqualTo("PENDING");
+            assertThat(expanded.get("sources").size()).isEqualTo(2);
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> approval.approve(owner, project, analysis, 2))
+                .isInstanceOf(
+                    com.weavo.control.analysis.application.CandidateApproval.ValidationIncomplete
+                        .class);
+            assertThat(
+                    db.sql("SELECT count(*) FROM approved_change WHERE analysis_id=?")
+                        .param(analysis)
+                        .query(Integer.class)
+                        .single())
+                .isZero();
+            var recheck =
+                db.sql(
+                        "SELECT o.payload FROM outbox o JOIN job j USING(job_id) WHERE j.analysis_id=? AND o.payload->'payload'->>'purpose'='REVALIDATE'")
+                    .param(analysis)
+                    .query((r, n) -> (ObjectNode) fixture.json().readTree(r.getString(1)))
+                    .single();
+            var nextJob = id(recheck, "job_id");
+            var attempt = UUID.randomUUID();
+            assertThat(fixture.leases().claim("ANALYSIS", nextJob, attempt).status())
+                .isEqualTo("ACQUIRED");
+            var event = Messages.resultFor(recheck, "analysis.completed");
+            var result = (ObjectNode) event.get("payload");
+            var task = recheck.get("payload");
+            for (String k : List.of("analysis_id", "project_id", "purpose", "revision"))
+              result.set(k, task.get(k));
+            result
+                .put("attempt_id", attempt.toString())
+                .putNull("recommendation_sample_count")
+                .set("candidate", task.get("current_candidate"));
+            var baseline = (ObjectNode) payload.path("recovery_baselines").get(0).deepCopy();
+            baseline.set("project_source_id", task.get("sources").get(0).get("project_source_id"));
+            sample(
+                result.putArray("source_results").addObject(),
+                baseline,
+                nextJob,
+                attempt,
+                analysis,
+                false,
+                2);
+            assertThat(edits.receive(event)).isEqualTo(Outcome.ACCEPTED);
+            var change = approval.approve(owner, project, analysis, 2);
+            assertThat(approval.approve(owner, project, analysis, 2)).isEqualTo(change);
+            assertThat(
+                    db.sql(
+                            "SELECT jsonb_array_length(approved_samples) FROM approved_change WHERE change_job_id=?")
+                        .param(change)
+                        .query(Integer.class)
+                        .single())
+                .isEqualTo(2);
+          } else {
+            var change = approval.approve(owner, project, analysis, 1);
+            assertThat(approval.approve(owner, project, analysis, 1)).isEqualTo(change);
+            assertThat(state(job)).isEqualTo("APPROVED");
+            var begin =
+                db.sql(
+                        "SELECT o.payload->'payload' FROM outbox o JOIN job j USING(job_id) WHERE j.parent_job_id=?")
+                    .param(change)
+                    .query((r, n) -> fixture.json().readTree(r.getString(1)))
+                    .single();
+            assertThat(begin.path("change_type").asString()).isEqualTo("SCHEMA_REVISION");
+            assertThat(begin.path("target_schema_version").asInt()).isEqualTo(2);
+            var saved =
+                db.sql("SELECT candidate_settings FROM approved_change WHERE change_job_id=?")
+                    .param(change)
+                    .query((r, n) -> fixture.json().readTree(r.getString(1)))
+                    .single();
+            assertThat(
+                    saved
+                        .path("source_configs")
+                        .get(0)
+                        .path("field_connectors")
+                        .get(0)
+                        .path("selector")
+                        .asString())
+                .isEqualTo(".new-title");
+          }
+          return null;
+        });
+  }
+
   private Object exercise(
       ObjectNode command, List<Target> targets, boolean shared, boolean review) {
     var fixture = requests.fixture();
@@ -70,7 +208,7 @@ public record RepairResultProbe(
               && review
               && id(baseline, "project_source_id").equals(targets.get(1).projectSourceId());
       var row = rows.addObject();
-      sample(row, baseline, job, attempt, id(payload, "analysis_id"), failed);
+      sample(row, baseline, job, attempt, id(payload, "analysis_id"), failed, 1);
       if (failed) payload.set("error", row.get("error"));
     }
     if (shared && review) {
@@ -139,13 +277,21 @@ public record RepairResultProbe(
   }
 
   private void sample(
-      ObjectNode row, JsonNode baseline, UUID job, UUID attempt, UUID analysis, boolean failed) {
+      ObjectNode row,
+      JsonNode baseline,
+      UUID job,
+      UUID attempt,
+      UUID analysis,
+      boolean failed,
+      int revision) {
     String link = baseline.get("project_source_id").stringValue();
     String project = baseline.get("project_id").stringValue();
     var key =
         "analysis/"
             + analysis
-            + "/revisions/1/"
+            + "/revisions/"
+            + revision
+            + "/"
             + link
             + "/"
             + job
@@ -162,6 +308,7 @@ public record RepairResultProbe(
     var body =
         StorageExamples.samples()
             .getFirst()
+            .put("revision", revision)
             .put("project_id", project)
             .put("project_source_id", link)
             .put("analysis_id", analysis.toString())
