@@ -6,7 +6,7 @@ import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -20,14 +20,20 @@ public class CandidateApproval {
   private final ObjectMapper json;
   private final ApprovedSourceMappings mappings;
   private final int window;
+  private final RevisionCandidates revisions;
+  private final TransactionTemplate transactions;
 
   public CandidateApproval(
       JdbcClient db,
       CandidateEditing candidates,
       ObjectMapper json,
       ApprovedSourceMappings mappings,
+      RevisionCandidates revisions,
+      TransactionTemplate transactions,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     if (window < 1) throw new IllegalArgumentException("Approval start window must be positive");
+    this.revisions = revisions;
+    this.transactions = transactions;
     this.mappings = mappings;
     this.db = db;
     this.candidates = candidates;
@@ -35,8 +41,17 @@ public class CandidateApproval {
     this.window = window;
   }
 
-  @Transactional
   public UUID approve(UUID owner, UUID project, UUID analysis, int revision) {
+    var published = revisions.beforeApproval(owner, project, analysis);
+    return transactions.execute(t -> approveLocked(owner, project, analysis, revision, published));
+  }
+
+  private UUID approveLocked(
+      UUID owner,
+      UUID project,
+      UUID analysis,
+      int revision,
+      tools.jackson.databind.JsonNode published) {
     var state = candidates.lock(project, analysis, owner);
     if (state.revision() != revision) throw new CandidateEditing.Conflict(state.revision());
     var existing =
@@ -93,6 +108,9 @@ public class CandidateApproval {
             .orElse(null);
     if (samples == null || samples.size() != targets.size()) throw new ValidationIncomplete();
 
+    boolean isRevision = state.mode().equals("SCHEMA_REVISION");
+    int previous = isRevision ? revisions.checkApproval(state, published) : 0;
+    int target = Math.incrementExact(previous);
     var parent = UUID.randomUUID();
     var child = UUID.randomUUID();
     db.sql(
@@ -108,9 +126,10 @@ public class CandidateApproval {
             .put("project_id", project.toString())
             .put("change_job_id", parent.toString())
             .put("operation", "BEGIN_CHANGE")
-            .put("change_type", "INITIAL")
+            .put("change_type", isRevision ? "SCHEMA_REVISION" : "INITIAL")
             .putNull("expected_schema_version")
-            .put("target_schema_version", 1);
+            .put("target_schema_version", target);
+    if (isRevision) payload.put("expected_schema_version", previous);
     var ids = payload.putArray("target_project_source_ids");
     var revisions = payload.putArray("target_connector_revisions");
     for (String id : targets) {
@@ -123,7 +142,7 @@ public class CandidateApproval {
       revisions
           .addObject()
           .put("project_source_id", id)
-          .put("schema_version", 1)
+          .put("schema_version", target)
           .put("connector_revision", connector.intValue());
     }
     payload.putArray("add_project_source_ids");
@@ -146,6 +165,13 @@ public class CandidateApproval {
             "INSERT INTO outbox(event_id,job_id,message_type,payload,worker_queue) VALUES(?,?,'dataset.apply',CAST(? AS jsonb),'ingestion')")
         .params(UUID.randomUUID(), child, json.writeValueAsString(command))
         .update();
+    if (isRevision) {
+      db.sql("UPDATE analysis SET status='APPROVED' WHERE analysis_id=?").param(analysis).update();
+      db.sql("UPDATE project SET current_job_id=?,status='APPLYING' WHERE project_id=?")
+          .params(parent, project)
+          .update();
+      return parent;
+    }
     mappings.connect(project, targets, configs);
     db.sql(
             "UPDATE project SET source_mapping_revision=source_mapping_revision+1,current_job_id=?,status='APPLYING' WHERE project_id=?")

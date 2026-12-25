@@ -32,7 +32,8 @@ public class CandidateEditing {
       int revision,
       ObjectNode candidate,
       String status,
-      boolean current) {}
+      boolean current,
+      String mode) {}
 
   record Source(String url, String validation, JsonNode intermediate, String shared) {}
 
@@ -56,9 +57,9 @@ public class CandidateEditing {
     return db.sql(
             """
             SELECT p.collection_purpose,a.current_revision,a.candidate_settings::text,a.status,
-              p.current_analysis_id=a.analysis_id AND p.status IN ('AWAITING_APPROVAL','ANALYZING','NEEDS_REVIEW')
+              p.current_analysis_id=a.analysis_id AND ((a.mode='INITIAL' AND p.status IN ('AWAITING_APPROVAL','ANALYZING','NEEDS_REVIEW')) OR (a.mode='SCHEMA_REVISION' AND p.status='ACTIVE')), a.mode
             FROM project p JOIN analysis a USING(project_id)
-            WHERE p.project_id=:project AND a.analysis_id=:analysis AND a.mode='INITIAL'
+            WHERE p.project_id=:project AND a.analysis_id=:analysis AND a.mode IN ('INITIAL','SCHEMA_REVISION')
               AND p.status NOT IN ('DELETING','DELETE_FAILED')
             AND (CAST(:owner AS uuid) IS NULL OR p.owner_id=:owner) FOR UPDATE OF p,a
             """)
@@ -73,7 +74,8 @@ public class CandidateEditing {
                 r.getInt(2),
                 r.getString(3) == null ? null : (ObjectNode) json.readTree(r.getString(3)),
                 r.getString(4),
-                r.getBoolean(5)))
+                r.getBoolean(5),
+                r.getString(6)))
         .optional()
         .orElseThrow(Unavailable::new);
   }
@@ -116,6 +118,7 @@ public class CandidateEditing {
     var st = lock(project, analysis, owner);
     active(st);
     var rows = sources(st);
+    if (!st.mode.equals("INITIAL")) throw new Conflict(st.revision);
     var row = rows.get(source.toString());
     if (row == null) throw new Unavailable();
     if (!Set.of("UNVERIFIABLE", "FAILED").contains(row.validation)
@@ -143,7 +146,20 @@ public class CandidateEditing {
     var rows = sources(st);
     var urls = new HashMap<String, String>();
     rows.forEach((id, r) -> urls.put(id, r.url));
+    if (st.mode.equals("SCHEMA_REVISION")
+        && body.has("excluded_project_source_ids")
+        && !body.path("excluded_project_source_ids").isEmpty())
+      throw new IllegalArgumentException("excluded_project_source_ids");
     var change = CandidatePatch.apply(json, st.candidate, body, urls);
+    if (st.mode.equals("SCHEMA_REVISION") && body.has("source_rules")) {
+      var original = CandidatePatch.index(st.candidate.get("source_configs"), "project_source_id");
+      for (var config : change.candidate().get("source_configs"))
+        if (!original
+            .get(config.path("project_source_id").stringValue())
+            .get("navigation")
+            .equals(config.get("navigation")))
+          throw new IllegalArgumentException("source_rules.navigation");
+    }
     var affected = change.affected();
     var excluded =
         CandidatePatch.ids(change.candidate().get("excluded_project_source_ids"), "excluded");
@@ -265,6 +281,13 @@ public class CandidateEditing {
             "UPDATE job SET status='CANCELLED',completed_at=clock_timestamp() WHERE analysis_id=? AND status IN ('RUNNING','QUEUED')")
         .param(analysis)
         .update();
+    if (st.mode.equals("SCHEMA_REVISION")) {
+      db.sql(
+              "UPDATE project SET current_analysis_id=(SELECT previous_analysis_id FROM revision_candidate_baseline WHERE analysis_id=?) WHERE project_id=?")
+          .params(analysis, project)
+          .update();
+      return;
+    }
     db.sql(
             "UPDATE project SET status='DRAFT',current_job_id=NULL,current_analysis_id=NULL WHERE project_id=?")
         .param(project)

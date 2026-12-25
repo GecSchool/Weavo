@@ -147,3 +147,5 @@ classDiagram
 ## 흐름 테스트
 
 [담당 시나리오](src/test/resources/acceptance/control.tsv)에서 하나를 골라 [테스트 실행과 연결 방법](../../docs/backend-flow-tests.md)을 따른다.
+
+- `RevisionCandidates`는 Ingestion에서 공개 스키마를 조회하고 Control의 활성 연결·커넥터와 함께 `revision_candidate_baseline`에 보관한다. `CandidateApproval`은 승인 시 기준 상태와 현재 상태를 대조하고 승인 스냅샷과 Outbox를 함께 기록한다. `RevisionStart`가 OPEN 결과를 확인한 뒤 스키마 준비를 요청한다.

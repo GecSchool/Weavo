@@ -7,7 +7,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
-class ActiveConnectors {
+public class ActiveConnectors {
   private final JdbcClient db;
   private final ObjectMapper json;
 
@@ -16,7 +16,7 @@ class ActiveConnectors {
     this.json = json;
   }
 
-  JsonNode load(UUID link, int version, int revision) {
+  public JsonNode load(UUID link, int version, int revision) {
     return db.sql(
             """
             SELECT COALESCE(jsonb_agg(jsonb_build_object(

@@ -133,6 +133,10 @@ public class CollectionInputs {
     return Map.copyOf(inputs);
   }
 
+  public JsonNode publishedSchema(UUID project) {
+    return published(List.of(project)).get(project);
+  }
+
   private Map<UUID, JsonNode> published(List<UUID> projects) {
     var response = query("/internal/v1/project-schemas:query", Map.of("project_ids", projects));
     var rows = new HashMap<UUID, JsonNode>();
