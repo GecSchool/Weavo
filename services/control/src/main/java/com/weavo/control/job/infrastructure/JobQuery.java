@@ -40,6 +40,10 @@ public class JobQuery {
           SELECT 1 FROM job_project_result r JOIN project_source s USING(project_source_id)
           WHERE r.job_id=j.job_id AND s.project_id=:project
             AND (CAST(:link AS uuid) IS NULL OR s.project_source_id=:link)))
+        OR (j.job_type='ANALYSIS' AND j.project_id IS NULL AND EXISTS (
+          SELECT 1 FROM job_project_result r JOIN project_source s USING(project_source_id)
+          WHERE r.job_id=j.job_id AND s.project_id=:project AND r.error->>'code'='PROJECT_SCHEMA_REVIEW_REQUIRED'
+            AND (CAST(:link AS uuid) IS NULL OR s.project_source_id=:link)))
         OR (CAST(:link AS uuid) IS NULL AND j.job_type<>'COLLECTION' AND j.project_id=:project))
       """;
 

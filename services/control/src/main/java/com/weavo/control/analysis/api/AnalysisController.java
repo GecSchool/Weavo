@@ -22,7 +22,8 @@ public class AnalysisController {
 
   record Request(
       @NotNull @Pattern(regexp = "initial|schema_revision|source_attachment") String mode,
-      @NotNull List<@NotNull @Pattern(regexp = ID) String> projectSourceIds) {}
+      @NotNull List<@NotNull @Pattern(regexp = ID) String> projectSourceIds,
+      @Pattern(regexp = ID) String reviewJobId) {}
 
   private final InitialAnalysisService analyses;
 
@@ -38,6 +39,9 @@ public class AnalysisController {
       @PathVariable("p") @Pattern(regexp = ID) String project,
       @Valid @RequestBody Request request,
       @AuthenticationPrincipal Jwt principal) {
+    if (request.reviewJobId() != null && !request.mode().equals("schema_revision"))
+      return ResponseEntity.badRequest()
+          .body(ApiError.of("INVALID_REQUEST", "검토 작업은 리비전 분석에서만 지정할 수 있습니다.", false));
     if (request.mode().equals("source_attachment"))
       return ResponseEntity.status(501)
           .body(ApiError.of("MODE_NOT_IMPLEMENTED", "이 분석 모드는 아직 지원하지 않습니다.", false));
@@ -49,7 +53,11 @@ public class AnalysisController {
     var id = UUID.fromString(project);
     return switch (request.mode().equals("initial")
         ? analyses.start(owner, id, ids)
-        : revisions.start(owner, id, ids)) {
+        : revisions.start(
+            owner,
+            id,
+            ids,
+            request.reviewJobId() == null ? null : UUID.fromString(request.reviewJobId()))) {
       case InitialAnalysisService.Accepted accepted -> ResponseEntity.accepted().body(accepted);
       case InitialAnalysisService.InProgress current ->
           ResponseEntity.status(409)

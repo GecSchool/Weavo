@@ -220,3 +220,7 @@ V12까지 적용한 PostgreSQL에서 `control-navigation`, `control-navigation-r
 ### 저장된 복구 후보 승인
 
 구조 변경이 필요한 개별 커넥터 복구가 검증을 통과하면 소유자는 기존 분석 ID로 후보와 샘플을 조회하고 승인할 수 있습니다. 같은 프로젝트에 검증할 활성 출처가 더 있으면 첫 승인 요청은 전체 후보로 확장한 뒤 409와 새 revision을 반환합니다. 추가 출처 검증이 끝나면 후보를 다시 확인해 새 revision으로 승인합니다. 승인 전에는 공개 규칙을 유지하며, 승인 후에는 기존 리비전 수집 절차를 따릅니다.
+
+### 공유 탐색 실패의 프로젝트별 스키마 검토
+
+프로젝트 작업 이력에 `PROJECT_SCHEMA_REVIEW_REQUIRED`가 표시되면 `POST /control/v1/projects/{p}/analyses`에 `mode=schema_revision`, 해당 `review_job_id`, 프로젝트의 전체 활성 `project_source_ids`를 보냅니다. 현재 공개 스키마와 활성 규칙에서 후보를 시작합니다. 실패 샘플은 원래 검토에 남고, 후보는 새 분석 ID로 재검증·편집·승인을 거칩니다. 같은 프로젝트와 검토 작업의 동일 요청은 최초 결과를 돌려줍니다.
