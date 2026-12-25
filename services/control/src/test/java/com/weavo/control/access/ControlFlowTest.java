@@ -351,6 +351,20 @@ class ControlFlowTest {
   }
 
   @Test
+  void markedProjectStartsItsOwnSchemaReview(
+      @Autowired com.weavo.control.analysis.application.RevisionCandidates revisions,
+      @Autowired com.weavo.control.analysis.application.CandidateEditing editing) {
+    var collected =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    var requests =
+        new RepairRequestProbe(
+            manualFixture(), manualRequests, collected, observations, appends, repairRequests);
+    new RepairResultProbe(requests, repairResults, objects)
+        .verifyProjectReview(revisions, editing, editResults, approval, history);
+  }
+
+  @Test
   void rejectsUnrelatedIngestionIssues() {
     zeroFixture().verifyIngestion();
   }

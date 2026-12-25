@@ -205,7 +205,7 @@ public class RepairResults {
     for (var link : links) {
       var marked = active && verdict.reviews().contains(link);
       var row = rows.get(link);
-      var error = problem(state, marked);
+      var error = problem(state, marked, row);
       var sample = (candidate || marked) ? row.get("sample_ref").toString() : null;
       db.sql(
               """
@@ -236,7 +236,7 @@ public class RepairResults {
     return active ? Outcome.ACCEPTED : Outcome.STALE;
   }
 
-  private String problem(String state, boolean review) {
+  private String problem(String state, boolean review, JsonNode row) {
     if ("VERIFIED".equals(state) || "STALE".equals(state)) return null;
     String code = "VALIDATION_FAILED";
     String message = "기존 규칙으로 자동 복구할 수 없습니다.";
@@ -246,7 +246,12 @@ public class RepairResults {
       message = approval ? "스키마 변경에 사용자 승인이 필요합니다." : "이 연결의 스키마 검토가 필요합니다.";
     }
     var error = json.createObjectNode().put("code", code).put("message", message);
-    error.putObject("details");
+    var details = error.putObject("details");
+    if (review && "PROJECT_REVIEW".equals(state)) {
+      var observed = row.get("error").get("details");
+      for (var key : java.util.List.of("field_id", "observed_reason"))
+        details.set(key, observed.get(key));
+    }
     return error.toString();
   }
 }

@@ -180,6 +180,130 @@ public record RepairResultProbe(
         });
   }
 
+  public void verifyProjectReview(
+      com.weavo.control.analysis.application.RevisionCandidates revisions,
+      com.weavo.control.analysis.application.CandidateEditing editing,
+      com.weavo.control.analysis.application.CandidateEditResults edits,
+      com.weavo.control.analysis.application.CandidateApproval approval,
+      com.weavo.control.job.infrastructure.JobQuery history) {
+    requests.withAnalysis(
+        true,
+        (command, targets) -> {
+          exercise(command, targets, true, true);
+          var fixture = requests.fixture();
+          var db = fixture.db();
+          var first = targets.getFirst();
+          var affected = targets.get(1);
+          var project = affected.projectId();
+          var review = id(command, "job_id");
+          var owner =
+              db.sql("SELECT owner_id FROM project WHERE project_id=?")
+                  .param(project)
+                  .query(UUID.class)
+                  .single();
+          var other =
+              db.sql("SELECT owner_id FROM project WHERE project_id=?")
+                  .param(first.projectId())
+                  .query(UUID.class)
+                  .single();
+          var links = java.util.Set.of(affected.projectSourceId());
+          assertThat(history.find(first.projectId(), review)).isEmpty();
+          var report = history.find(project, review).orElseThrow();
+          assertThat(report.sources()).hasSize(1);
+          var detail = report.sources().getFirst().error();
+          assertThat(detail.path("details").path("observed_reason").asString())
+              .isEqualTo("INVALID_NUMBER");
+          assertThat(revisions.start(other, project, links, review))
+              .isEqualTo(
+                  com.weavo.control.analysis.application.InitialAnalysisService.Rejection
+                      .PROJECT_NOT_FOUND);
+          assertThat(
+                  revisions.start(
+                      other, first.projectId(), java.util.Set.of(first.projectSourceId()), review))
+              .isEqualTo(
+                  com.weavo.control.analysis.application.InitialAnalysisService.Rejection
+                      .INVALID_SOURCES);
+          var baseline =
+              command
+                  .path("payload")
+                  .path("recovery_baselines")
+                  .valueStream()
+                  .filter(b -> b.path("project_id").asString().equals(project.toString()))
+                  .findFirst()
+                  .orElseThrow();
+          var published = fixture.json().createObjectNode().put("schema_version", 1);
+          published.set("schema", baseline.get("schema"));
+          doReturn(published).when(requests.manual().inputs()).publishedSchema(project);
+          var source = id(command.get("payload").get("failure_context"), "source_id");
+          var original = active(source);
+          db.sql(
+                  "UPDATE shared_source SET navigation_revision=navigation_revision+1 WHERE source_id=?")
+              .param(source)
+              .update();
+          assertThat(revisions.start(owner, project, links, review))
+              .isEqualTo(
+                  com.weavo.control.analysis.application.InitialAnalysisService.Rejection
+                      .INVALID_STATE);
+          db.sql(
+                  "UPDATE shared_source SET navigation_revision=navigation_revision-1 WHERE source_id=?")
+              .param(source)
+              .update();
+          var accepted =
+              (com.weavo.control.analysis.application.InitialAnalysisService.Accepted)
+                  revisions.start(owner, project, links, review);
+          assertThat(revisions.start(owner, project, links, review)).isEqualTo(accepted);
+          var analysis = accepted.analysisId();
+          var patch = fixture.json().createObjectNode().put("expected_revision", 1);
+          patch
+              .putArray("fields")
+              .addObject()
+              .put("field_id", detail.get("details").get("field_id").asString())
+              .put("api_name", "reviewed_title")
+              .put("display_order", 0)
+              .putNull("description");
+          editing.patch(owner, project, analysis, patch);
+          var check =
+              db.sql(
+                      "SELECT payload FROM outbox WHERE payload->'payload'->>'analysis_id'=? AND payload->'payload'->>'revision'='2'")
+                  .param(analysis.toString())
+                  .query((r, n) -> (ObjectNode) fixture.json().readTree(r.getString(1)))
+                  .single();
+          var job = id(check, "job_id");
+          var attempt = UUID.randomUUID();
+          assertThat(fixture.leases().claim("ANALYSIS", job, attempt).status())
+              .isEqualTo("ACQUIRED");
+          var event = Messages.resultFor(check, "analysis.completed");
+          var result = (ObjectNode) event.get("payload");
+          var task = check.get("payload");
+          for (var key : List.of("analysis_id", "project_id", "purpose", "revision"))
+            result.set(key, task.get(key));
+          result
+              .put("attempt_id", attempt.toString())
+              .putNull("recommendation_sample_count")
+              .set("candidate", task.get("current_candidate"));
+          sample(
+              result.putArray("source_results").addObject(),
+              baseline,
+              job,
+              attempt,
+              analysis,
+              false,
+              2);
+          assertThat(edits.receive(event)).isEqualTo(Outcome.ACCEPTED);
+          var change = approval.approve(owner, project, analysis, 2);
+          assertThat(approval.approve(owner, project, analysis, 2)).isEqualTo(change);
+          assertThat(revisions.start(owner, project, links, review)).isEqualTo(accepted);
+          assertThat(active(source)).isEqualTo(original);
+          assertThat(
+                  db.sql("SELECT status FROM project WHERE project_id=?")
+                      .param(first.projectId())
+                      .query(String.class)
+                      .single())
+              .isEqualTo("ACTIVE");
+          return null;
+        });
+  }
+
   private Object exercise(
       ObjectNode command, List<Target> targets, boolean shared, boolean review) {
     var fixture = requests.fixture();

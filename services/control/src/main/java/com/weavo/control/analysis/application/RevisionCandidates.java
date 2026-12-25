@@ -27,6 +27,7 @@ public class RevisionCandidates {
   private final CollectionInputs inputs;
   private final CandidateEditing edits;
   private final TransactionTemplate tx;
+  private final ProjectSchemaReviews reviews;
 
   public RevisionCandidates(
       JdbcClient db,
@@ -34,7 +35,9 @@ public class RevisionCandidates {
       ActiveConnectors connectors,
       CollectionInputs inputs,
       CandidateEditing edits,
-      TransactionTemplate tx) {
+      TransactionTemplate tx,
+      ProjectSchemaReviews reviews) {
+    this.reviews = reviews;
     this.db = db;
     this.json = json;
     this.connectors = connectors;
@@ -70,12 +73,19 @@ public class RevisionCandidates {
 
   private record ProjectState(String status, UUID previous, UUID job) {}
 
-  public InitialAnalysisService.Result start(UUID owner, UUID project, Set<UUID> requested) {
+  public InitialAnalysisService.Result start(
+      UUID owner, UUID project, Set<UUID> requested, UUID reviewJob) {
     if (!db.sql(
             "SELECT EXISTS(SELECT 1 FROM project WHERE project_id=? AND owner_id=? AND status NOT IN ('DELETING','DELETE_FAILED'))")
         .params(project, owner)
         .query(Boolean.class)
         .single()) return InitialAnalysisService.Rejection.PROJECT_NOT_FOUND;
+    if (reviewJob != null) {
+      var replay = reviews.replay(project, reviewJob, requested);
+      if (replay != null) return replay;
+      if (!reviews.marked(project, reviewJob))
+        return InitialAnalysisService.Rejection.INVALID_SOURCES;
+    }
     var published = published(project);
     return tx.execute(t -> {
       var state =
@@ -89,6 +99,10 @@ public class RevisionCandidates {
               .orElse(null);
       if (state == null || Set.of("DELETING", "DELETE_FAILED").contains(state.status))
         return InitialAnalysisService.Rejection.PROJECT_NOT_FOUND;
+      if (reviewJob != null) {
+        var replay = reviews.replay(project, reviewJob, requested);
+        if (replay != null) return replay;
+      }
       if (!state.status.equals("ACTIVE") || state.job != null)
         return InitialAnalysisService.Rejection.INVALID_STATE;
       int version = published.get("schema_version").intValue();
@@ -100,6 +114,13 @@ public class RevisionCandidates {
                       .map(UUID::toString)
                       .collect(java.util.stream.Collectors.toSet())))
         return InitialAnalysisService.Rejection.INVALID_SOURCES;
+      if (reviewJob != null
+          && (!reviews.current(project, reviewJob, published, sources)
+              || db.sql(
+                      "SELECT EXISTS(SELECT 1 FROM approved_change WHERE project_id=? AND end_confirmed_at IS NULL)")
+                  .param(project)
+                  .query(Boolean.class)
+                  .single())) return InitialAnalysisService.Rejection.INVALID_STATE;
       if (state.previous != null) {
         var existing =
             db.sql(
@@ -107,6 +128,8 @@ public class RevisionCandidates {
                 .param(state.previous)
                 .query(UUID.class)
                 .optional();
+        if (existing.isPresent() && reviewJob != null)
+          return new InitialAnalysisService.InProgress(state.previous, existing.get());
         if (existing.isPresent())
           return new InitialAnalysisService.Accepted(state.previous, existing.get());
       }
@@ -163,6 +186,7 @@ public class RevisionCandidates {
           .param(published.get("schema").toString())
           .param(sources.toString())
           .update();
+      if (reviewJob != null) reviews.link(project, reviewJob, analysis);
       return new InitialAnalysisService.Accepted(analysis, job);
     });
   }
@@ -207,6 +231,10 @@ public class RevisionCandidates {
         || !CandidatePatch.index(base.schema.path("fields"), "field_id")
             .equals(CandidatePatch.index(published.path("schema").path("fields"), "field_id"))
         || !base.sources.equals(active(state.project(), base.version)))
+      throw new CandidateEditing.Conflict(state.revision());
+    var reviewJob = reviews.origin(state.analysis());
+    if (reviewJob.isPresent()
+        && !reviews.current(state.project(), reviewJob.get(), published, base.sources))
       throw new CandidateEditing.Conflict(state.revision());
     var configs =
         CandidatePatch.index(state.candidate().get("source_configs"), "project_source_id");
