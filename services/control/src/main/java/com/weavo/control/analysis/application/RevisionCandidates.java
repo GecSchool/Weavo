@@ -55,9 +55,11 @@ public class RevisionCandidates {
     boolean required =
         db.sql(
                 """
-                SELECT EXISTS(SELECT 1 FROM revision_candidate_baseline b JOIN analysis a USING(analysis_id)
+                SELECT EXISTS(SELECT 1 FROM analysis a
                   JOIN project p USING(project_id) WHERE p.owner_id=? AND p.project_id=? AND a.analysis_id=?
                   AND p.status NOT IN ('DELETING','DELETE_FAILED')
+                  AND (EXISTS(SELECT 1 FROM revision_candidate_baseline b WHERE b.analysis_id=a.analysis_id)
+                    OR EXISTS(SELECT 1 FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id WHERE j.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED'))
                   AND NOT EXISTS(SELECT 1 FROM approved_change c WHERE c.analysis_id=a.analysis_id))
                 """)
             .params(owner, project, analysis)
@@ -165,7 +167,7 @@ public class RevisionCandidates {
     });
   }
 
-  private ObjectNode active(UUID project, int version) {
+  ObjectNode active(UUID project, int version) {
     var sources = json.createObjectNode();
     db.sql(
             """

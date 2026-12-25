@@ -338,6 +338,19 @@ class ControlFlowTest {
   }
 
   @Test
+  void storedRepairRequiresOwnerApprovalAndCoverageOfAllActiveSources() {
+    var collected =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    var requests =
+        new RepairRequestProbe(
+            manualFixture(), manualRequests, collected, observations, appends, repairRequests);
+    var probe = new RepairResultProbe(requests, repairResults, objects);
+    probe.verifyApproval(approval, candidate, editResults, false);
+    probe.verifyApproval(approval, candidate, editResults, true);
+  }
+
+  @Test
   void rejectsUnrelatedIngestionIssues() {
     zeroFixture().verifyIngestion();
   }

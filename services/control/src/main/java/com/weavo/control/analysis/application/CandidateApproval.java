@@ -21,6 +21,7 @@ public class CandidateApproval {
   private final ApprovedSourceMappings mappings;
   private final int window;
   private final RevisionCandidates revisions;
+  private final StoredRepairCandidates repairs;
   private final TransactionTemplate transactions;
 
   public CandidateApproval(
@@ -29,10 +30,12 @@ public class CandidateApproval {
       ObjectMapper json,
       ApprovedSourceMappings mappings,
       RevisionCandidates revisions,
+      StoredRepairCandidates repairs,
       TransactionTemplate transactions,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     if (window < 1) throw new IllegalArgumentException("Approval start window must be positive");
     this.revisions = revisions;
+    this.repairs = repairs;
     this.transactions = transactions;
     this.mappings = mappings;
     this.db = db;
@@ -43,7 +46,10 @@ public class CandidateApproval {
 
   public UUID approve(UUID owner, UUID project, UUID analysis, int revision) {
     var published = revisions.beforeApproval(owner, project, analysis);
-    return transactions.execute(t -> approveLocked(owner, project, analysis, revision, published));
+    var change =
+        transactions.execute(t -> approveLocked(owner, project, analysis, revision, published));
+    if (change == null) throw new CandidateEditing.Conflict(revision + 1);
+    return change;
   }
 
   private UUID approveLocked(
@@ -66,6 +72,11 @@ public class CandidateApproval {
         .param(project)
         .query(Boolean.class)
         .single()) throw new PreviousChangePending();
+    if (state.mode().equals("REPAIR_CONNECTOR")) {
+      if (repairs.prepare(state, published)) return null;
+      state = candidates.lock(project, analysis, owner);
+    }
+    repairs.requireCurrent(state);
     CandidateEditing.active(state);
     if (!"READY".equals(state.status()) || state.candidate() == null)
       throw new ValidationIncomplete();
@@ -166,6 +177,7 @@ public class CandidateApproval {
         .params(UUID.randomUUID(), child, json.writeValueAsString(command))
         .update();
     if (isRevision) {
+      repairs.approved(analysis);
       db.sql("UPDATE analysis SET status='APPROVED' WHERE analysis_id=?").param(analysis).update();
       db.sql("UPDATE project SET current_job_id=?,status='APPLYING' WHERE project_id=?")
           .params(parent, project)

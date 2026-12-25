@@ -59,7 +59,7 @@ public class CandidateEditing {
             SELECT p.collection_purpose,a.current_revision,a.candidate_settings::text,a.status,
               p.current_analysis_id=a.analysis_id AND ((a.mode='INITIAL' AND p.status IN ('AWAITING_APPROVAL','ANALYZING','NEEDS_REVIEW')) OR (a.mode='SCHEMA_REVISION' AND p.status='ACTIVE')), a.mode
             FROM project p JOIN analysis a USING(project_id)
-            WHERE p.project_id=:project AND a.analysis_id=:analysis AND a.mode IN ('INITIAL','SCHEMA_REVISION')
+            WHERE p.project_id=:project AND a.analysis_id=:analysis AND (a.mode IN ('INITIAL','SCHEMA_REVISION') OR (a.mode='REPAIR_CONNECTOR' AND EXISTS(SELECT 1 FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id WHERE j.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED')))
               AND p.status NOT IN ('DELETING','DELETE_FAILED')
             AND (CAST(:owner AS uuid) IS NULL OR p.owner_id=:owner) FOR UPDATE OF p,a
             """)
@@ -282,6 +282,10 @@ public class CandidateEditing {
         .param(analysis)
         .update();
     if (st.mode.equals("SCHEMA_REVISION")) {
+      db.sql(
+              "UPDATE source_repair d SET status='NEEDS_REVIEW' FROM job j WHERE d.analysis_job_id=j.job_id AND j.analysis_id=? AND d.status='APPROVAL_REQUIRED'")
+          .param(analysis)
+          .update();
       db.sql(
               "UPDATE project SET current_analysis_id=(SELECT previous_analysis_id FROM revision_candidate_baseline WHERE analysis_id=?) WHERE project_id=?")
           .params(analysis, project)
