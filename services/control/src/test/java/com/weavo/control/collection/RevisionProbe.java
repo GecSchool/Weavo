@@ -6,20 +6,21 @@ import com.weavo.control.analysis.application.InitialAnalysisResults.Outcome;
 import com.weavo.control.collection.application.RevisionStart;
 import com.weavo.control.collection.application.RevisionWrites;
 import com.weavo.testing.Messages;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 두 활성 출처와 승인 스냅샷을 인계받은 뒤 준비 결과가 확정될 때까지 v1을 유지한다. */
+/** 두 출처의 후보 승인 API부터 준비 결과가 확정될 때까지 v1을 유지한다. */
 public record RevisionProbe(
     ManualCollectionProbe manual,
     CollectionResultProbe fixture,
     RevisionStart start,
-    RevisionWrites writes) {
+    RevisionWrites writes,
+    Callable<ObjectNode> approval) {
 
   public Object observe(JsonNode input) {
     return fixture
@@ -147,7 +148,8 @@ public record RevisionProbe(
     var request = schema.get("payload");
     assertThat(id(request, "change_job_id")).isEqualTo(change);
     assertThat(request.get("schema_version").intValue()).isEqualTo(2);
-    assertThat(request.get("schema").get("fields").get(0).get("nullable").booleanValue()).isFalse();
+    assertThat(request.get("schema").get("fields").get(0).get("type").asString())
+        .isEqualTo("number");
     assertThat(commands(change, "collection.execute")).isEmpty();
     var prepared = Messages.resultFor(schema, "schema.prepared");
     var result = (ObjectNode) prepared.get("payload");
@@ -301,113 +303,17 @@ public record RevisionProbe(
   }
 
   private ObjectNode approved(int revision) {
-    var project = manual.project(UUID.randomUUID());
-    var analysis = UUID.randomUUID();
-    var change = UUID.randomUUID();
-    var begin =
-        Messages.example("dataset-begin-change", Instant.now())
-            .put("parent_job_id", change.toString());
-    var request = (ObjectNode) begin.get("payload");
-    request
-        .put("project_id", project.toString())
-        .put("change_job_id", change.toString())
-        .put("change_type", "SCHEMA_REVISION")
-        .put("expected_schema_version", 1)
-        .put("target_schema_version", 2);
-    request.putArray("add_project_source_ids");
-    request.putArray("delete_project_source_ids");
-    var targets = request.putArray("target_project_source_ids");
-    var pending = request.putArray("target_connector_revisions");
-    var candidate = fixture.json().createObjectNode();
-    var schema = Messages.example("schema.prepare").get("payload").get("schema");
-    ((ObjectNode) schema.get("fields").get(0)).put("nullable", false);
-    candidate.set("schema", schema);
-    candidate.putArray("excluded_project_source_ids");
-    candidate.putArray("candidate_mappings");
-    var configs = candidate.putArray("source_configs");
-    var samples = fixture.json().createArrayNode();
-    var job = UUID.randomUUID();
-    var attempt = UUID.randomUUID();
-    for (int i = 0; i < 2; i++) {
-      var example = Messages.example("collection.execute").get("payload");
-      var navigation = (ObjectNode) example.get("navigation");
-      navigation.put("list_url", "https://school.example/notices/" + i);
-      var link = manual.connect(project, manual.source(example), example).toString();
-      targets.add(link);
-      pending
-          .addObject()
-          .put("project_source_id", link)
-          .put("schema_version", 2)
-          .put("connector_revision", revision);
-      var config =
-          configs.addObject().put("project_source_id", link).put("connector_revision", revision);
-      config.set("navigation", navigation);
-      var connectors = example.get("projects").get(0).get("field_connectors");
-      ((ObjectNode) connectors.get(0)).put("selector", ".approved-title");
-      config.set("field_connectors", connectors);
-      samples
-          .addObject()
-          .put("project_source_id", link)
-          .put("sample_revision", 1)
-          .put("job_id", job.toString())
-          .put("attempt_id", attempt.toString())
-          .putObject("sample_ref")
-          .put("bucket", fixture.bucket())
-          .put(
-              "key",
-              "analysis/"
-                  + analysis
-                  + "/revisions/1/"
-                  + link
-                  + "/"
-                  + job
-                  + "/"
-                  + attempt
-                  + "/sample.json");
+    try {
+      var begin = approval.call();
+      var pending = begin.get("payload").get("target_connector_revisions");
+      assertThat(pending.size()).isEqualTo(2);
+      for (var connector : pending) {
+        assertThat(connector.get("connector_revision").asInt()).isEqualTo(revision);
+      }
+      return begin;
+    } catch (Exception e) {
+      throw new AssertionError("리비전 후보 승인 실패", e);
     }
-    db().sql(
-            """
-            INSERT INTO analysis(analysis_id,project_id,mode,current_revision,candidate_settings,status)
-            VALUES(?,?,'SCHEMA_REVISION',1,CAST(? AS jsonb),'APPROVED')
-            """)
-        .params(analysis, project, candidate.toString())
-        .update();
-    db().sql(
-            """
-            INSERT INTO job(job_id,project_id,analysis_id,job_type,status,started_at)
-            VALUES(?,?,?,'CHANGE','RUNNING',clock_timestamp())
-            """)
-        .params(change, project, analysis)
-        .update();
-    db().sql(
-            """
-            UPDATE project SET current_analysis_id=?,current_job_id=?,status='APPLYING' WHERE project_id=?
-            """)
-        .params(analysis, change, project)
-        .update();
-    db().sql(
-            """
-            INSERT INTO approved_change(change_job_id,project_id,analysis_id,candidate_revision,candidate_settings,approved_samples)
-            VALUES(?,?,?,1,CAST(? AS jsonb),CAST(? AS jsonb))
-            """)
-        .params(change, project, analysis, candidate.toString(), samples.toString())
-        .update();
-    var child = id(begin, "job_id");
-    db().sql(
-            """
-            INSERT INTO job(job_id,parent_job_id,project_id,analysis_id,job_type,status)
-            VALUES(?,?,?,?,'DATASET_APPLY','QUEUED')
-            """)
-        .params(child, change, project, analysis)
-        .update();
-    db().sql(
-            """
-            INSERT INTO outbox(event_id,job_id,message_type,payload,worker_queue)
-            VALUES(?,?,'dataset.apply',CAST(? AS jsonb),'ingestion')
-            """)
-        .params(UUID.randomUUID(), child, begin.toString())
-        .update();
-    return begin;
   }
 
   private JdbcClient db() {

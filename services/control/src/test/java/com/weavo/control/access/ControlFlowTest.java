@@ -51,6 +51,8 @@ import com.weavo.control.job.application.JobLedger;
 import com.weavo.control.project.application.ProjectCreationService;
 import com.weavo.testing.FlowSuite;
 import com.weavo.testing.HttpStub;
+import com.weavo.testing.Messages;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -69,6 +71,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @SpringBootTest(properties = "WEAVO_ANALYSIS_SERVICE_TOKEN=analysis-test")
 @AutoConfigureMockMvc
@@ -124,16 +127,43 @@ class ControlFlowTest {
   @Test
   @org.springframework.transaction.annotation.Transactional
   void approvedRevisionHandsOffToExistingCollectionFlow() throws Exception {
+    var begin = approvedRevision(1);
+    var change = UUID.fromString(begin.get("parent_job_id").asString());
+    var opened = Messages.resultFor(begin, "dataset-end-result");
+    ((ObjectNode) opened.get("payload"))
+        .put("project_id", begin.get("payload").get("project_id").asString())
+        .put("change_job_id", change.toString())
+        .put("operation", "BEGIN_CHANGE")
+        .put("change_state", "OPEN")
+        .putNull("disposition")
+        .putArray("committed_appends");
+    assertThat(revisionStart.receive(opened).name()).isEqualTo("ACCEPTED");
+    assertThat(revisionStart.receive(opened).name()).isEqualTo("DUPLICATE");
+    assertThat(
+            db.sql(
+                    "SELECT count(*) FROM outbox o JOIN job j USING(job_id) WHERE j.parent_job_id=? AND o.message_type='schema.prepare'")
+                .param(change)
+                .query(Integer.class)
+                .single())
+        .isEqualTo(1);
+  }
+
+  private ObjectNode approvedRevision(int sourceCount) throws Exception {
     var owner = recheckOwner();
     var fixture = manualFixture();
     var project = fixture.project(owner);
-    var example = com.weavo.testing.Messages.example("collection.execute").get("payload");
-    var link = fixture.connect(project, fixture.source(example), example);
-    var published = com.weavo.testing.Messages.example("schema.prepare").get("payload");
+    var links = new ArrayList<String>();
+    for (int i = 0; i < sourceCount; i++) {
+      var example = Messages.example("collection.execute").get("payload");
+      ((ObjectNode) example.get("navigation"))
+          .put("list_url", "https://school.example/notices/" + i);
+      links.add(fixture.connect(project, fixture.source(example), example).toString());
+    }
+    var published = Messages.example("schema.prepare").get("payload");
     when(collectionInputs.publishedSchema(project)).thenReturn(published);
     var base = "/control/v1/projects/" + project + "/analyses";
     var request = json.createObjectNode().put("mode", "schema_revision");
-    request.putArray("project_source_ids").add(link.toString());
+    request.set("project_source_ids", json.valueToTree(links));
     var response =
         mvc.perform(
                 post(base)
@@ -155,6 +185,16 @@ class ControlFlowTest {
     var patch = json.createObjectNode().put("expected_revision", 1);
     var field = published.path("schema").path("fields").get(0).path("field_id").asString();
     patch.putArray("fields").addObject().put("field_id", field).put("type", "number");
+    var rules = patch.putArray("source_rules");
+    for (var link : links) {
+      rules
+          .addObject()
+          .put("project_source_id", link)
+          .putArray("field_connectors")
+          .addObject()
+          .put("field_id", field)
+          .put("selector", ".approved-title");
+    }
     mvc.perform(
             org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
                     path + "/candidate")
@@ -162,6 +202,29 @@ class ControlFlowTest {
                 .contentType("application/json")
                 .content(patch.toString()))
         .andExpect(status().is2xxSuccessful());
+    revalidateRevision(project, analysis, field, links);
+    var change = approveRevision(path);
+    assertThat(approveRevision(path)).isEqualTo(change);
+    var begin =
+        (ObjectNode)
+            json.readTree(
+                db.sql(
+                        "SELECT o.payload FROM outbox o JOIN job j USING(job_id) WHERE j.parent_job_id=?")
+                    .param(change)
+                    .query(String.class)
+                    .single());
+    var data = begin.get("payload");
+    assertThat(begin.get("parent_job_id").asString()).isEqualTo(change.toString());
+    assertThat(data.get("operation").asString()).isEqualTo("BEGIN_CHANGE");
+    assertThat(data.get("change_type").asString()).isEqualTo("SCHEMA_REVISION");
+    assertThat(data.get("expected_schema_version").asInt()).isEqualTo(1);
+    assertThat(data.get("target_schema_version").asInt()).isEqualTo(2);
+    assertThat(data.get("target_project_source_ids").valueStream().map(JsonNode::asString).toList())
+        .containsExactlyInAnyOrderElementsOf(links);
+    return begin;
+  }
+
+  private void revalidateRevision(UUID project, String analysis, String field, List<String> links) {
     var command =
         json.readTree(
             db.sql(
@@ -172,10 +235,8 @@ class ControlFlowTest {
     var job = UUID.fromString(command.get("job_id").asString());
     var attempt = UUID.randomUUID();
     assertThat(leases.claim("ANALYSIS", job, attempt).status()).isEqualTo("ACQUIRED");
-    var event =
-        com.weavo.testing.Messages.resultFor(
-            (tools.jackson.databind.node.ObjectNode) command, "analysis.completed");
-    var payload = (tools.jackson.databind.node.ObjectNode) event.get("payload");
+    var event = Messages.resultFor((ObjectNode) command, "analysis.completed");
+    var payload = (ObjectNode) event.get("payload");
     payload
         .put("attempt_id", attempt.toString())
         .put("purpose", "REVALIDATE")
@@ -184,74 +245,47 @@ class ControlFlowTest {
         .put("revision", 2)
         .putNull("recommendation_sample_count")
         .set("candidate", command.get("payload").get("current_candidate"));
-    var row = (tools.jackson.databind.node.ObjectNode) payload.get("source_results").get(0);
-    row.put("project_source_id", link.toString()).putNull("intermediate_ref");
-    var key =
-        "analysis/"
-            + analysis
-            + "/revisions/2/"
-            + link
-            + "/"
-            + job
-            + "/"
-            + attempt
-            + "/sample.json";
-    row.putObject("sample_ref").put("bucket", bucket).put("key", key);
-    var sample =
-        json.createObjectNode()
-            .put("format_version", 1)
-            .put("analysis_id", analysis)
-            .put("project_id", project.toString())
-            .put("project_source_id", link.toString())
-            .put("revision", 2);
-    var sampleField =
-        sample
-            .putArray("samples")
-            .addObject()
-            .put("sample_index", 0)
-            .putNull("source_url")
-            .putArray("fields")
-            .addObject()
-            .put("field_id", field)
-            .put("status", "SUCCESS")
-            .put("match_count", 1)
-            .put("value", 7)
-            .putNull("error");
-    sampleField.putNull("failure_raw_ref").putNull("failure_expires_at");
-    sampleField.putArray("raw_values").add("7");
-    when(objects.read(row.get("sample_ref"), key)).thenReturn(sample);
+    var template = (ObjectNode) payload.get("source_results").get(0);
+    var rows = payload.putArray("source_results");
+    for (var link : links) {
+      var row = template.deepCopy().put("project_source_id", link).putNull("intermediate_ref");
+      rows.add(row);
+      var key =
+          "analysis/"
+              + analysis
+              + "/revisions/2/"
+              + link
+              + "/"
+              + job
+              + "/"
+              + attempt
+              + "/sample.json";
+      row.putObject("sample_ref").put("bucket", bucket).put("key", key);
+      var sample =
+          json.createObjectNode()
+              .put("format_version", 1)
+              .put("analysis_id", analysis)
+              .put("project_id", project.toString())
+              .put("project_source_id", link)
+              .put("revision", 2);
+      var sampleField =
+          sample
+              .putArray("samples")
+              .addObject()
+              .put("sample_index", 0)
+              .putNull("source_url")
+              .putArray("fields")
+              .addObject()
+              .put("field_id", field)
+              .put("status", "SUCCESS")
+              .put("match_count", 1)
+              .put("value", 7)
+              .putNull("error");
+      sampleField.putNull("failure_raw_ref").putNull("failure_expires_at");
+      sampleField.putArray("raw_values").add("7");
+      when(objects.read(row.get("sample_ref"), key)).thenReturn(sample);
+    }
     assertThat(editResults.receive(event).name()).isEqualTo("ACCEPTED");
-    var change = approveRevision(path);
-    assertThat(approveRevision(path)).isEqualTo(change);
-    var begin =
-        (tools.jackson.databind.node.ObjectNode)
-            json.readTree(
-                db.sql(
-                        "SELECT o.payload FROM outbox o JOIN job j USING(job_id) WHERE j.parent_job_id=?")
-                    .param(change)
-                    .query(String.class)
-                    .single());
-    var data = begin.get("payload");
-    assertThat(data.get("change_type").asString()).isEqualTo("SCHEMA_REVISION");
-    assertThat(data.get("expected_schema_version").asInt()).isEqualTo(1);
-    assertThat(data.get("target_schema_version").asInt()).isEqualTo(2);
-    var opened = com.weavo.testing.Messages.resultFor(begin, "dataset-end-result");
-    ((tools.jackson.databind.node.ObjectNode) opened.get("payload"))
-        .put("project_id", project.toString())
-        .put("change_job_id", change.toString())
-        .put("operation", "BEGIN_CHANGE")
-        .put("change_state", "OPEN")
-        .putNull("disposition")
-        .putArray("committed_appends");
-    assertThat(revisionStart.receive(opened).name()).isEqualTo("ACCEPTED");
-    assertThat(revisionStart.receive(opened).name()).isEqualTo("DUPLICATE");
-    assertThat(
-            db.sql(
-                    "SELECT count(*) FROM outbox o JOIN job j USING(job_id) WHERE j.parent_job_id=? AND o.message_type='schema.prepare'")
-                .param(change)
-                .query(Integer.class)
-                .single())
-        .isEqualTo(1);
   }
 
   private UUID approveRevision(String path) throws Exception {
@@ -533,7 +567,9 @@ class ControlFlowTest {
             "control-no-change",
             "control-no-candidates",
             "control-skip-summary")) bindings.put(id, collected::observe);
-    var revision = new RevisionProbe(manualFixture(), collected, revisionStart, revisionWrites);
+    var revision =
+        new RevisionProbe(
+            manualFixture(), collected, revisionStart, revisionWrites, () -> approvedRevision(2));
     for (String id :
         List.of(
             "control-revision",
