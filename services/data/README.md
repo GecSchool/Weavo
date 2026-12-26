@@ -11,13 +11,13 @@ Java 21과 Docker Compose의 로컬 PostgreSQL이 필요합니다. [로컬 실�
 ./gradlew spotlessCheck
 ```
 
-기본 포트는 8083이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 인증·권한 확인과 사용자 필드 연산자 규칙을 제공합니다. Data는 HTTP로 요청을 받습니다.
+기본 포트는 8083이며 `GET /actuator/health`로 상태를 확인합니다. 로컬 설정은 `src/main/resources/application-local.properties`에 있습니다. 환경 변수 `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `SERVER_PORT`로 변경할 수 있습니다. 로컬이 아닌 환경에서는 커서 서명용 `WEAVO_CURSOR_SECRET`(32바이트 이상, 모든 인스턴스가 같은 값)이 없으면 시작하지 않습니다. 인증·권한 확인과 사용자 필드 연산자 규칙을 제공합니다. Data는 HTTP로 요청을 받습니다.
 
 ## 첫 작업과 검증
 
 첫 명령이 테스트 DB에 마이그레이션을 적용합니다. 개발 DB에는 Ingestion을 먼저 기동합니다. [Ingestion 소유 SQL](../ingestion/src/main/resources/db/migration/V1__project_data.sql)과 [조회 계약](../../docs/contracts/openapi/data.json)을 함께 확인합니다. 조회 시 같은 트랜잭션에서 공개 버전과 레코드를 읽고 미공개 준비 데이터를 제외합니다. [DataAccessFilter](src/main/java/com/weavo/data/access/DataAccessFilter.java)는 외부 X-API-Key를 GET 레코드 목록·단건에만 허용합니다. 웹 조회와 키 관리는 사용자 JWT를 사용합니다. [ProjectKeys](src/main/java/com/weavo/data/access/ProjectKeys.java)는 프로젝트·비밀값 해시·폐기 여부를 확인합니다. 발급 시 충분한 난수로 생성한 비밀값을 같은 방식으로 해시합니다. Redis는 키별 60초당 60회 제한과 마지막 사용 시각을 기록합니다. Control에 보내는 값은 검증된 사용자 또는 키 ID와 접근 범위입니다. [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
 
-운영 레코드 조회와 키 발급·목록·폐기 컨트롤러는 후속 작업입니다. [DataSecurityTest](src/test/java/com/weavo/data/access/DataSecurityTest.java)의 테스트 전용 컨트롤러로 인증 통과와 거절을 확인할 수 있습니다.
+키 발급·목록·폐기는 [KeyManagementTest](src/test/java/com/weavo/data/key/KeyManagementTest.java)에서 실제 DB와 함께 확인합니다. 레코드 단건 조회는 [RecordDetailTest](src/test/java/com/weavo/data/record/RecordDetailTest.java), 목록·필터·정렬은 [RecordListTest](src/test/java/com/weavo/data/record/RecordListTest.java), 페이지 이동은 [RecordCursorTest](src/test/java/com/weavo/data/record/RecordCursorTest.java), source_id 조건은 [RecordSourceTest](src/test/java/com/weavo/data/record/RecordSourceTest.java)에서 확인합니다. [DataSecurityTest](src/test/java/com/weavo/data/access/DataSecurityTest.java)에서 인증 통과와 거절을 확인할 수 있습니다.
 
 ## 코드 구조
 

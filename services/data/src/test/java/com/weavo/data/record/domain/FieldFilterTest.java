@@ -10,7 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class FieldFilterTest {
   @ParameterizedTest
-  @ValueSource(strings = {"string", "number", "date", "datetime", "boolean", "url"})
+  @ValueSource(strings = {"string", "number", "date", "datetime", "boolean", "url", "uuid"})
   void supportsEqualityAndActualNullForEveryKnownType(String type) {
     assertTrue(FieldFilter.supports(type, "eq"));
     assertTrue(FieldFilter.supports(type, "is_null"));

@@ -5,6 +5,9 @@ import static com.weavo.data.access.ProjectAccessClient.Result.DENIED;
 import static com.weavo.data.access.ProjectAccessClient.Result.UNAVAILABLE;
 import static com.weavo.data.access.ProjectAccessClient.Scope.MANAGE;
 import static com.weavo.data.access.ProjectAccessClient.Scope.READ;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -13,53 +16,58 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.weavo.data.key.application.KeyService;
+import com.weavo.data.record.application.RecordService;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(DataSecurityTest.Probe.class)
 class DataSecurityTest {
-  @RestController
-  static class Probe {
-    @GetMapping({
-      "/api/projects/{p}/v{v}/records",
-      "/api/projects/{p}/v{v}/records/{r}",
-      "/api/projects/{p}/keys"
-    })
-    public String read(Authentication auth) {
-      if (auth.getPrincipal() instanceof DataAccessFilter.KeyPrincipal key
-          && auth.getCredentials() == null) return key.keyId().toString();
-      return auth.getName();
-    }
-  }
-
   @Autowired MockMvc mvc;
   @MockitoBean JwtDecoder jwt;
   @MockitoBean ProjectKeys keys;
   @MockitoBean KeyUsage usage;
   @MockitoBean ProjectAccessClient control;
+  @MockitoBean KeyService keyService;
+  @MockitoBean RecordService recordService;
   private final UUID project = UUID.randomUUID(), user = UUID.randomUUID(), key = UUID.randomUUID();
   private final String root = "/api/projects/" + project;
   private final String list = root + "/v1/records";
+
+  /** 컨트롤러에 도달한 요청의 인증 주체를 응답에 담는다. */
+  @BeforeEach
+  void echoPrincipal() {
+    when(recordService.list(any(), anyInt(), any()))
+        .thenAnswer(call -> new RecordService.Page(List.of(caller()), 1, 0, null));
+    when(recordService.find(any(), anyInt(), anyLong(), any())).thenAnswer(call -> caller());
+  }
+
+  private static Map<String, Object> caller() {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    if (auth.getPrincipal() instanceof DataAccessFilter.KeyPrincipal key
+        && auth.getCredentials() == null) return Map.of("caller", key.keyId().toString());
+    return Map.of("caller", auth.getName());
+  }
 
   @Test
   void keyReadsListAndDetailWithoutUserAuth() throws Exception {
@@ -72,7 +80,7 @@ class DataSecurityTest {
                   .header("X-Principal-Id", user)
                   .header("X-Access-Scope", "MANAGE"))
           .andExpect(status().isOk())
-          .andExpect(content().string(key.toString()));
+          .andExpect(jsonPath("$.data..caller").value(key.toString()));
     }
     verifyNoInteractions(jwt);
     verify(usage, times(2)).recordUse(key);
@@ -85,7 +93,7 @@ class DataSecurityTest {
     when(control.forUser(project, user, MANAGE)).thenReturn(ALLOWED, DENIED);
     mvc.perform(get(list).header("Authorization", "Bearer web"))
         .andExpect(status().isOk())
-        .andExpect(content().string(user.toString()));
+        .andExpect(jsonPath("$.data[0].caller").value(user.toString()));
     mvc.perform(get(root + "/keys").header("Authorization", "Bearer web"))
         .andExpect(status().isOk());
     mvc.perform(get(root + "/keys").header("Authorization", "Bearer web"))
@@ -109,7 +117,7 @@ class DataSecurityTest {
     mvc.perform(delete(root + "/keys/" + key).header("X-API-Key", "example"))
         .andExpect(status().isForbidden());
     mvc.perform(get(list).header("X-API-Key", "revoked")).andExpect(status().isUnauthorized());
-    verifyNoInteractions(control, usage);
+    verifyNoInteractions(control, usage, keyService);
   }
 
   @Test
