@@ -10,6 +10,7 @@ import com.weavo.control.analysis.InitialAnalysisProbe;
 import com.weavo.control.analysis.application.CandidateApproval;
 import com.weavo.control.collection.ActiveRecheckProbe;
 import com.weavo.control.collection.AppendResultProbe;
+import com.weavo.control.collection.ChangeRepairProbe;
 import com.weavo.control.collection.CollectionResultProbe;
 import com.weavo.control.collection.CollectionRetryProbe;
 import com.weavo.control.collection.InitialCollectionProbe;
@@ -435,6 +436,49 @@ class ControlFlowTest {
         db, mvc, json, transactions, manualDispatch, collectionInputs, priorityQueue);
   }
 
+  private ChangeRepairProbe changeRepairFixture() {
+    var collected =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    var manual = manualFixture();
+    var requests =
+        new RepairRequestProbe(
+            manual, manualRequests, collected, observations, appends, repairRequests);
+    var verified = new RepairResultProbe(requests, repairResults, objects);
+    var revision =
+        new RevisionProbe(
+            manual, collected, revisionStart, revisionWrites, () -> approvedRevision(2));
+    return new ChangeRepairProbe(
+        new InitialCollectionProbe(db, json, transactions, approval, initialChanges, bucket),
+        new RevisionSwitchProbe(revision, revisionSwitch, revisionResults, initialChanges),
+        new RepairActivationProbe(verified, repairActivation, connectorSync),
+        ends);
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void initialRepairWaitsForThePendingGuardAndFinishesAfterAppend() {
+    changeRepairFixture().initialRepair();
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void revisionRepairSwitchesOnlyTheRepairedConnectorAfterBothPrepares() {
+    changeRepairFixture().revisionRepair(false);
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void revisionRepairReplacesAFailedPrepareWithANewFullCollection() {
+    changeRepairFixture().revisionRepair(true);
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void rejectedPendingGuardDoesNotPublishOrRecollect() {
+    changeRepairFixture().rejectedSync();
+  }
+
   private ScheduledCollectionProbe scheduledFixture() {
     return new ScheduledCollectionProbe(
         manualFixture(), slots, leases, collectionResults, scheduledQueue);
@@ -452,7 +496,7 @@ class ControlFlowTest {
 
   @Test
   void rejectedInitialChangeDoesNotStartOrCloseAnUnconfirmedChange() {
-    new InitialCollectionProbe(db, json, transactions, approval, initialChanges)
+    new InitialCollectionProbe(db, json, transactions, approval, initialChanges, bucket)
         .verifyRejectedBegin();
   }
 
@@ -550,7 +594,8 @@ class ControlFlowTest {
     for (String binding :
         List.of("retrySource", "retryResult", "editCandidate", "cancel", "approve"))
       bindings.put(binding, edit);
-    var collection = new InitialCollectionProbe(db, json, transactions, approval, initialChanges);
+    var collection =
+        new InitialCollectionProbe(db, json, transactions, approval, initialChanges, bucket);
     for (String id :
         List.of(
             "control-initial-open",

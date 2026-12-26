@@ -82,7 +82,9 @@ public class SourceIssues {
                          OR (ev.data->>'reported'='true' AND i.evidence->>'reported'='false')))
                 OR EXISTS (SELECT 1 FROM job previous_run
                            WHERE previous_run.job_id::text=i.evidence->>'collection_job_id'
-                             AND previous_run.created_at<current_run.created_at))
+                             AND (previous_run.created_at<current_run.created_at
+                                 OR EXISTS(SELECT 1 FROM source_repair d WHERE d.collection_job_id=previous_run.job_id
+                                   AND d.recovery_job_id=current_run.job_id))))
             """)
         .params(evidence.toString(), collection, link, error.get("code").stringValue())
         .update();

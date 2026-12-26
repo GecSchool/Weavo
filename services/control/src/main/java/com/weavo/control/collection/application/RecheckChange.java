@@ -29,6 +29,7 @@ record RecheckChange(UUID link, UUID issue, Long revision) {
             JOIN job_project_result t ON t.job_id=r.job_id AND t.project_source_id=i.project_source_id
             JOIN project_source s ON s.project_source_id=t.project_source_id
                 AND s.project_id=a.project_id AND s.source_id=q.source_id
+            LEFT JOIN pending_connector pc ON pc.change_job_id=a.change_job_id AND pc.project_source_id=s.project_source_id
             JOIN job b ON b.parent_job_id=a.change_job_id AND b.job_type='DATASET_APPLY'
                 AND b.analysis_id=x.analysis_id AND b.project_id=a.project_id
             JOIN outbox o ON o.job_id=b.job_id AND o.message_type='dataset.apply' AND o.worker_queue='ingestion'
@@ -40,11 +41,11 @@ record RecheckChange(UUID link, UUID issue, Long revision) {
               AND cmd->>'change_job_id'=a.change_job_id::text AND cmd->'target_schema_version'='1'::jsonb
               AND cmd->'target_project_source_ids'=jsonb_build_array(s.project_source_id)
               AND cmd->'delete_project_source_ids'='[]'::jsonb
-              AND cmd->'target_connector_revisions'=jsonb_build_array(jsonb_build_object(
-                  'project_source_id',s.project_source_id,'schema_version',1,'connector_revision',s.connector_revision))
               AND EXISTS (SELECT 1 FROM jsonb_array_elements(a.candidate_settings->'source_configs') cfg
                   WHERE cfg->>'project_source_id'=s.project_source_id::text
-                    AND cfg->>'connector_revision'=s.connector_revision::text)
+                    AND coalesce(pc.connector_revision::text,cfg->>'connector_revision')=s.connector_revision::text
+                    AND cmd->'target_connector_revisions'=jsonb_build_array(jsonb_build_object(
+                      'project_source_id',s.project_source_id,'schema_version',1,'connector_revision',cfg->'connector_revision')))
               AND ((cmd->>'change_type'='INITIAL' AND cmd->'expected_schema_version'='null'::jsonb
                     AND cmd->'add_project_source_ids'='[]'::jsonb
                     AND (:starting OR reply->'dataset_revision'='null'::jsonb))

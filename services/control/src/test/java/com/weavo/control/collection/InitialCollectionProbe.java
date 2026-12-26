@@ -32,7 +32,8 @@ public record InitialCollectionProbe(
     ObjectMapper json,
     TransactionTemplate transactions,
     CandidateApproval approval,
-    InitialChangeResults results) {
+    InitialChangeResults results,
+    String bucket) {
 
   public Object observe(JsonNode input) {
     return transactions.execute(tx -> {
@@ -312,7 +313,8 @@ public record InitialCollectionProbe(
             "INSERT INTO job(job_id,project_id,analysis_id,job_type,status) VALUES(?,?,?,'ANALYSIS','SUCCEEDED')")
         .params(job, project, analysis)
         .update();
-    var sample = payload.get("source_results").get(0).get("sample_ref").toString();
+    var ref = (ObjectNode) payload.get("source_results").get(0).get("sample_ref");
+    var sample = ref.put("bucket", bucket).toString();
     for (var config : configs) {
       var source = id(config, "project_source_id");
       db.sql(

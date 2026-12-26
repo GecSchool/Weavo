@@ -20,6 +20,7 @@ public class RepairResults {
   private final ObjectMapper json;
   private final ManualExecution execution;
   private final RepairValidation validation;
+  private final PendingRepairInputs changes;
   private final TransactionTemplate tx;
   private final String bucket;
 
@@ -28,19 +29,21 @@ public class RepairResults {
       ObjectMapper json,
       ManualExecution execution,
       RepairValidation validation,
+      PendingRepairInputs changes,
       TransactionTemplate tx,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket) {
     this.db = db;
     this.json = json;
     this.execution = execution;
     this.validation = validation;
+    this.changes = changes;
     this.tx = tx;
     this.bucket = bucket;
   }
 
   private record Event(UUID id, UUID job, UUID analysis, UUID attempt, JsonNode payload) {}
 
-  private record Work(UUID source, JsonNode request) {}
+  private record Work(UUID source, JsonNode request, UUID change) {}
 
   public Outcome receive(JsonNode envelope) {
     var result = envelope.path("payload");
@@ -75,7 +78,10 @@ public class RepairResults {
       var locked = current(event, true);
       if (locked == null) return absent(event);
       if (!work.equals(locked)) return Outcome.STALE;
-      boolean active = currentTargets(work, targets);
+      boolean active =
+          work.change() == null
+              ? currentTargets(work, targets)
+              : changes.current(work.source(), work.change(), event.job(), work.request());
       return accept(event, targets.keySet(), rows, verdict, active);
     });
   }
@@ -96,7 +102,7 @@ public class RepairResults {
   private Work current(Event event, boolean lock) {
     String sql =
         """
-        SELECT j.source_id, o.payload->'payload'
+        SELECT j.source_id, o.payload->'payload', d.change_job_id
         FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id AND d.source_id=j.source_id
         JOIN analysis a ON a.analysis_id=j.analysis_id AND a.source_id=j.source_id
         JOIN outbox o ON o.job_id=j.job_id AND o.message_type='analysis.execute' AND o.worker_queue='analysis'
@@ -118,7 +124,11 @@ public class RepairResults {
         """;
     return db.sql(sql + (lock ? " FOR UPDATE OF j,d,a" : ""))
         .params(event.payload().toString(), event.job(), event.analysis(), event.attempt())
-        .query((r, n) -> new Work(r.getObject(1, UUID.class), json.readTree(r.getString(2))))
+        .query((r, n) ->
+            new Work(
+                r.getObject(1, UUID.class),
+                json.readTree(r.getString(2)),
+                r.getObject(3, UUID.class)))
         .optional()
         .orElse(null);
   }
