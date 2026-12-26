@@ -1,19 +1,61 @@
 package com.weavo.data.access;
 
+import com.weavo.data.PeerServices;
+import com.weavo.data.key.KeyProbe;
+import com.weavo.data.record.RecordProbe;
 import com.weavo.data.record.domain.FieldFilter;
 import com.weavo.testing.FlowSuite;
 import com.weavo.testing.HttpStub;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
 
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(DataSecurityTest.Probe.class)
 class DataFlowTest {
+  private static final PeerServices PEERS = startPeers();
+
+  @Autowired MockMvc mvc;
+  @Autowired ObjectMapper json;
+  @Autowired JdbcClient db;
+
+  @DynamicPropertySource
+  static void peers(DynamicPropertyRegistry registry) {
+    PEERS.register(registry);
+  }
+
+  @AfterAll
+  static void stop() {
+    PEERS.close();
+  }
+
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
-    return FlowSuite.tests(
-        "data",
+    var keys = new KeyProbe(mvc, json, PEERS);
+    var probes = new HashMap<String, FlowSuite.Probe>();
+    // 한도 계수는 Redis가 있어야 확인할 수 있다.
+    if (System.getenv("WEAVO_TEST_REDIS_PORT") != null) {
+      probes.put("data-revoke-key", keys::revoke);
+      probes.put("data-quota", keys::quota);
+    }
+    probes.put("data-issue-key", keys::issue);
+    probes.put("data-jwks", keys::cachedJwks);
+    probes.put("data-detail", new RecordProbe(mvc, db, PEERS)::detail);
+    probes.putAll(
         Map.of(
             "filter",
             input ->
@@ -37,5 +79,14 @@ class DataFlowTest {
                 return Map.of("decision", result.name());
               }
             }));
+    return FlowSuite.tests("data", probes);
+  }
+
+  private static PeerServices startPeers() {
+    try {
+      return new PeerServices();
+    } catch (Exception failure) {
+      throw new ExceptionInInitializerError(failure);
+    }
   }
 }
