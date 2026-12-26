@@ -11,7 +11,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 공개 연결의 현재 규칙과 같은 시점의 비교 기준으로 복구 분석 요청을 구성한다. */
+/** 공개 또는 승인 준비 중인 규칙과 해당 규칙의 비교 기준으로 복구 분석 요청을 구성한다. */
 final class RepairCommand {
   private RepairCommand() {}
 

@@ -135,6 +135,25 @@ public class RevisionSwitch {
         || target.longValue() != previous.longValue() + 1
         || !approval.schema().equals(RevisionStart.schema(approval.candidate()))) return null;
     var configs = RevisionCollections.approved(approval.candidate(), begin, approval.schema());
+    // BEGIN_CHANGE의 승인 원본은 유지한다. 동기화가 확인된 변경 전용 규칙만 덮어쓴다.
+    db.sql(
+            """
+            SELECT project_source_id,connector_revision,field_connectors FROM pending_connector
+            WHERE change_job_id=?
+            """)
+        .param(change)
+        .query((r, n) -> {
+          var link = r.getObject(1, UUID.class);
+          var original = configs.get(link);
+          if (original == null || r.getInt(2) <= original.path("connector_revision").asInt())
+            throw new IllegalStateException("Invalid pending revision");
+          var config = (tools.jackson.databind.node.ObjectNode) original.deepCopy();
+          config.put("connector_revision", r.getInt(2));
+          config.set("field_connectors", json.readTree(r.getString(3)));
+          configs.put(link, config);
+          return link;
+        })
+        .list();
     var active =
         new HashSet<>(
             db.sql(
@@ -254,6 +273,16 @@ public class RevisionSwitch {
               .update();
       if (updated != 1) throw new IllegalStateException("Revision target changed");
     }
+    db.sql(
+            """
+            UPDATE shared_source sh SET navigation_revision=pc.navigation_revision,list_navigation_rules=pc.navigation_rules
+            FROM pending_connector pc JOIN project_source s USING(project_source_id)
+            WHERE pc.change_job_id=? AND s.source_id=sh.source_id AND pc.navigation_revision>sh.navigation_revision
+              AND NOT EXISTS (SELECT 1 FROM project_source other WHERE other.source_id=s.source_id
+                              AND other.project_source_id<>s.project_source_id)
+            """)
+        .param(change)
+        .update();
     db.sql(
             "UPDATE project SET source_mapping_revision=source_mapping_revision+1 WHERE project_id=?")
         .param(project)

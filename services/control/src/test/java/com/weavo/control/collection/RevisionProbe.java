@@ -131,6 +131,11 @@ public record RevisionProbe(
     return change;
   }
 
+  List<ObjectNode> startCollections() {
+    var begin = approved(3);
+    return prepare(begin, id(begin, "parent_job_id"));
+  }
+
   private List<ObjectNode> prepare(ObjectNode begin, UUID change) {
     var opened = Messages.resultFor(begin, "dataset-end-result");
     var data = (ObjectNode) opened.get("payload");
@@ -186,7 +191,7 @@ public record RevisionProbe(
     return runs;
   }
 
-  private ObjectNode collect(ObjectNode command, boolean blocked) {
+  ObjectNode collect(ObjectNode command, boolean blocked) {
     var event = fixture.completed(command, fixture.json().createObjectNode());
     var payload = (ObjectNode) event.get("payload");
     var request = command.get("payload");
@@ -227,7 +232,9 @@ public record RevisionProbe(
     assertThat(children).hasSize(1);
     var child = children.getFirst();
     var prepare = child.get("payload");
-    assertThat(prepare.get("mode").stringValue()).isEqualTo("PREPARE");
+    assertThat(prepare.get("mode").stringValue())
+        .isEqualTo(
+            "INITIAL".equals(request.get("execution_reason").asString()) ? "APPEND" : "PREPARE");
     assertThat(prepare.get("change_job_id")).isEqualTo(command.get("parent_job_id"));
     assertThat(prepare.get("snapshot_ref")).isEqualTo(payload.get("snapshot_ref"));
     for (var key :
@@ -236,7 +243,7 @@ public record RevisionProbe(
     return child;
   }
 
-  private static ObjectNode completion(ObjectNode command, int normal) {
+  static ObjectNode completion(ObjectNode command, int normal) {
     var event =
         Messages.resultFor(command, normal > 0 ? "ingestion.completed" : "ingestion-failed");
     var result = (ObjectNode) event.get("payload");
@@ -265,7 +272,7 @@ public record RevisionProbe(
     return event;
   }
 
-  private void accept(ObjectNode event) {
+  void accept(ObjectNode event) {
     assertThat(writes.receive(event)).isEqualTo(Outcome.ACCEPTED);
     assertThat(writes.receive(event)).isEqualTo(Outcome.DUPLICATE);
   }

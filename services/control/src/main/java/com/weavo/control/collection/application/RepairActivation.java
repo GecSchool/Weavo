@@ -61,6 +61,7 @@ public class RepairActivation {
   private record Link(UUID project, UUID link, int revision, boolean pending, boolean passed) {}
 
   public boolean dispatch(UUID source) {
+    if (Boolean.TRUE.equals(tx.execute(t -> sync.dispatchChange(source)))) return true;
     var plan = tx.execute(t -> plan(source));
     if (plan == null) return false;
     Map<UUID, Input> data;
@@ -109,7 +110,7 @@ public class RepairActivation {
                 JOIN source_issue i ON i.issue_id=d.issue_id
                 JOIN shared_source sh ON sh.source_id=d.source_id
                 JOIN outbox o ON o.job_id=j.job_id AND o.message_type='analysis.execute'
-                WHERE d.source_id=? AND d.status IN ('VERIFIED','SYNCED') AND d.recovery_job_id IS NULL
+                WHERE d.change_job_id IS NULL AND d.source_id=? AND d.status IN ('VERIFIED','SYNCED') AND d.recovery_job_id IS NULL
                 FOR UPDATE OF d,i,a
                 """)
             .param(source)

@@ -220,7 +220,7 @@ public record RevisionSwitchProbe(
     return event;
   }
 
-  private ObjectNode completed(UUID change) {
+  ObjectNode completed(UUID change) {
     var end =
         db().sql(
                 """
@@ -241,7 +241,7 @@ public record RevisionSwitchProbe(
     return completed.getFirst();
   }
 
-  private void close(UUID change, ObjectNode end) {
+  void close(UUID change, ObjectNode end) {
     var event = Messages.resultFor(end, "dataset-end-result");
     var result = (ObjectNode) event.get("payload");
     result.set("project_id", end.get("payload").get("project_id"));

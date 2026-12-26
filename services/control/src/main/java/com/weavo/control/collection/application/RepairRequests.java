@@ -27,6 +27,7 @@ public class RepairRequests {
   private final ObjectMapper json;
   private final ManualExecution execution;
   private final ActiveConnectors rules;
+  private final PendingRepairInputs changes;
   private final CollectionInputs inputs;
   private final JobLedger ledger;
   private final TransactionTemplate tx;
@@ -38,6 +39,7 @@ public class RepairRequests {
       ObjectMapper json,
       ManualExecution execution,
       ActiveConnectors rules,
+      PendingRepairInputs changes,
       CollectionInputs inputs,
       JobLedger ledger,
       TransactionTemplate tx,
@@ -47,6 +49,7 @@ public class RepairRequests {
     this.json = json;
     this.execution = execution;
     this.rules = rules;
+    this.changes = changes;
     this.inputs = inputs;
     this.ledger = ledger;
     this.tx = tx;
@@ -78,7 +81,7 @@ public class RepairRequests {
 
   public boolean dispatch(UUID source) {
     var plan = tx.execute(t -> pending(source));
-    if (plan == null) return false;
+    if (plan == null) return Boolean.TRUE.equals(tx.execute(t -> dispatchChange(source)));
     var targets = plan.links().stream().map(l -> new Target(l.project(), l.link())).toList();
     Map<UUID, Input> data;
     try {
@@ -109,8 +112,17 @@ public class RepairRequests {
                     connectors,
                     sample));
           }
-          return enqueue(plan.failure(), connections, data);
+          return enqueue(plan.failure(), connections, data, null);
         }));
+  }
+
+  // 승인 변경은 공개 DB 최신값을 조회하지 않는다. 같은 잠금 안에서 승인 기준을 읽고 요청한다.
+  private boolean dispatchChange(UUID source) {
+    execution.lock(source);
+    if (execution.busyCollection(source) != null) return false;
+    var plan = changes.find(source, null);
+    if (plan == null) return false;
+    return enqueue(plan.failure(), List.of(plan.connection()), plan.data(), plan.change());
   }
 
   // 조회 중 수집이 시작되거나 규칙·문제·참여자가 바뀌면 발행하지 않는다.
@@ -232,14 +244,16 @@ public class RepairRequests {
         .orElse(null);
   }
 
-  private boolean enqueue(Failure failure, List<Connection> targets, Map<UUID, Input> data) {
+  private boolean enqueue(
+      Failure failure, List<Connection> targets, Map<UUID, Input> data, UUID change) {
     var analysis = UUID.randomUUID();
     JsonNode payload;
     try {
       payload = RepairCommand.build(json, analysis, failure, targets, data);
     } catch (ContractViolationException invalid) {
-      LOG.warn("Deferring inconsistent repair inputs for source {}", failure.source());
-      return false;
+      LOG.warn("Inconsistent repair inputs for source {}", failure.source());
+      if (change == null) return false;
+      payload = null;
     }
     var job = payload == null ? null : UUID.randomUUID();
     if (payload != null) {
@@ -279,8 +293,8 @@ public class RepairRequests {
     db.sql(
             """
             INSERT INTO source_repair(issue_id,collection_job_id,source_job_id,source_id,
-              project_source_id,navigation_revision,analysis_job_id,status)
-            VALUES(?,?,?,?,?,?,?,?)
+              project_source_id,navigation_revision,analysis_job_id,status,change_job_id)
+            VALUES(?,?,?,?,?,?,?,?,?)
             """)
         .params(
             failure.issue(),
@@ -290,7 +304,8 @@ public class RepairRequests {
             failure.shared() ? null : failure.link(),
             failure.navigationRevision(),
             job,
-            job == null ? "NEEDS_REVIEW" : "ANALYZING")
+            job == null ? "NEEDS_REVIEW" : "ANALYZING",
+            change)
         .update();
     return job != null;
   }

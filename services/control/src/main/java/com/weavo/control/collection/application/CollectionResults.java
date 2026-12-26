@@ -184,11 +184,12 @@ public class CollectionResults {
                 FROM job_project_result r JOIN project_source s USING(project_source_id)
                 JOIN shared_source src USING(source_id)
                 JOIN project p ON p.project_id=s.project_id
+                LEFT JOIN pending_connector pc ON pc.project_source_id=s.project_source_id AND pc.change_job_id=CAST(? AS uuid)
                 WHERE r.job_id=? AND src.source_id=? AND src.status='ACTIVE'
-                  AND src.navigation_revision=? AND r.ingestion_job_id IS NULL
+                  AND coalesce(pc.navigation_revision,src.navigation_revision)=? AND r.ingestion_job_id IS NULL
                 ORDER BY s.project_source_id FOR UPDATE OF src,s,p,r
                 """)
-            .params(result.job(), result.source(), result.navigation())
+            .params(change, result.job(), result.source(), result.navigation())
             .query((r, n) ->
                 new Mapping(
                     r.getObject(1, UUID.class),

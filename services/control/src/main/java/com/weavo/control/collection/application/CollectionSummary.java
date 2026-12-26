@@ -120,13 +120,13 @@ public class CollectionSummary {
     }
     manual.refresh(collection);
     if (parent.isPresent() && finished(collection)) closeIfSettled(parent.get());
-    if (parent.isEmpty() && !rows.isEmpty() && rows.stream().noneMatch(Result::pending)) {
+    if (!rows.isEmpty() && rows.stream().noneMatch(Result::pending)) {
       finishRecovery(collection, rows.stream().allMatch(Result::recovered));
     }
   }
 
   // 동일 수집 작업을 잠근 상태에서 마지막 적재까지 끝난 뒤 한 번만 확정한다.
-  private void finishRecovery(UUID collection, boolean recovered) {
+  void finishRecovery(UUID collection, boolean recovered) {
     var state =
         db.sql(
                 """
@@ -162,6 +162,38 @@ public class CollectionSummary {
             """)
         .param(collection)
         .update();
+  }
+
+  // 복구를 더 진행할 수 없는 최초 수집도 다른 연결의 적재가 끝난 뒤 종료한다.
+  void stopRepair(UUID change, UUID link, UUID collection) {
+    var run =
+        db.sql(
+                """
+                SELECT c.project_id,c.analysis_id FROM approved_change c
+                JOIN project p ON p.project_id=c.project_id AND p.current_job_id=c.change_job_id
+                WHERE c.change_job_id=? AND c.end_confirmed_at IS NULL AND p.status='APPLYING'
+                FOR UPDATE OF c,p
+                """)
+            .param(change)
+            .query(
+                (r, n) -> new Run(change, r.getObject(1, UUID.class), r.getObject(2, UUID.class)))
+            .optional()
+            .orElse(null);
+    if (run == null) return;
+    int updated =
+        db.sql(
+                """
+                UPDATE job_execution_link SET status='FAILED'
+                WHERE request_job_id=? AND collection_job_id=? AND project_source_id=? AND status='NEEDS_REVIEW'
+                """)
+            .params(change, collection, link)
+            .update();
+    if (updated == 0) return;
+    db.sql(
+            "UPDATE project_source SET status='NEEDS_REVIEW' WHERE project_source_id=? AND status='APPLYING'")
+        .param(link)
+        .update();
+    closeIfSettled(run);
   }
 
   private List<Result> results(UUID collection) {
@@ -206,6 +238,7 @@ public class CollectionSummary {
         technical
             || SourceIssues.needsReview(problem)
             || (initial
+                && (problem == null || !RepairEvidence.supports(problem))
                 && "FAILED".equals(result.append())
                 && db.sql(
                         """
@@ -226,12 +259,48 @@ public class CollectionSummary {
       issues.resolveTransientFailure(collection, result.link());
     issues.resolveEarlierZeros(collection, result.link(), result.written() || result.unchanged());
     if (initial) {
+      if (!result.written() && problem != null && RepairEvidence.supports(problem)) {
+        needsReview =
+            needsReview
+                || "EMPTY_LIST".equals(result.reason())
+                || "TECHNICAL_FAILURE".equals(result.reason())
+                || "ACCESS_BLOCKED".equals(result.reason())
+                || "CANCELLED".equals(result.reason())
+                || !db.sql(
+                        """
+                        SELECT EXISTS(SELECT 1 FROM source_issue WHERE project_source_id=? AND resolved_at IS NULL
+                          AND evidence->>'collection_job_id'=? AND evidence->>'source_job_id' IS NOT NULL)
+                        """)
+                    .params(result.link(), collection.toString())
+                    .query(Boolean.class)
+                    .single();
+      }
       String state = result.written() ? "ACTIVE" : needsReview ? "NEEDS_REVIEW" : "APPLYING";
       db.sql("UPDATE project_source SET status=? WHERE project_source_id=? AND status='APPLYING'")
           .params(state, result.link())
           .update();
     }
-    String status = problem == null ? "SUCCEEDED" : needsReview ? "FAILED" : "NEEDS_REVIEW";
+    // 공개 경합 뒤의 원본 APPEND 성공을 확인한 경우에만 다음 동기화를 ACTIVE로 돌린다.
+    if (initial && result.needsAppend()) {
+      db.sql(
+              """
+              UPDATE source_repair d SET status=CASE WHEN :published THEN 'VERIFIED' ELSE 'NEEDS_REVIEW' END,
+                change_job_id=CASE WHEN :published THEN NULL ELSE d.change_job_id END,
+                sync_job_id=CASE WHEN :published THEN NULL ELSE d.sync_job_id END
+              FROM job_project_result r JOIN job j ON j.job_id=r.ingestion_job_id
+              WHERE d.collection_job_id=r.job_id AND d.project_source_id=r.project_source_id
+                AND r.job_id=:collection AND r.project_source_id=:link AND d.status='RECONCILING'
+                AND j.accepted_event_id IS NOT NULL AND j.ingestion_result->>'change_job_id'=d.change_job_id::text
+              """)
+          .param("published", result.written())
+          .param("collection", collection)
+          .param("link", result.link())
+          .update();
+    }
+    String status =
+        problem == null || (initial && result.written())
+            ? "SUCCEEDED"
+            : needsReview ? "FAILED" : "NEEDS_REVIEW";
     db.sql(
             """
             UPDATE job_execution_link l SET status=? FROM job j

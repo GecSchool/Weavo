@@ -400,7 +400,7 @@ public record RepairResultProbe(
     return Map.of(shared ? "navigationUpdated" : "activeChanged", changed, "review", names);
   }
 
-  private void sample(
+  void sample(
       ObjectNode row,
       JsonNode baseline,
       UUID job,
@@ -457,6 +457,12 @@ public record RepairResultProbe(
       var observed = error.deepCopy();
       observed.putObject("details").put("reason", "INVALID_NUMBER");
       field.set("error", observed);
+    } else if (baseline.get("latest_records").isEmpty()) {
+      assertThat(baseline.hasNonNull("approved_sample_ref")).isTrue();
+      if ("number".equals(baseline.path("schema").path("fields").get(0).path("type").asString()))
+        field.put("value", 7);
+      else field.put("value", "7");
+      field.putArray("raw_values").add("7");
     } else {
       var value = baseline.get("latest_records").get(0).get("field_values").get(fieldId);
       field.set("value", value);

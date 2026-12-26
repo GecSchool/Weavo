@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /** 중간 관찰은 해당 회차의 문제만 기록한다. 작업 종료와 후속 발행은 완료 이벤트가 맡는다. */
@@ -19,13 +20,18 @@ public class IssueObservations {
   private static final String PATH = "$.payload";
   private final JdbcClient db;
   private final SourceIssues issues;
+  private final RevisionFinish revisions;
+  private final ObjectMapper json;
 
-  public IssueObservations(JdbcClient db, SourceIssues issues) {
+  public IssueObservations(
+      JdbcClient db, SourceIssues issues, RevisionFinish revisions, ObjectMapper json) {
     this.db = db;
     this.issues = issues;
+    this.revisions = revisions;
+    this.json = json;
   }
 
-  private record Participant(UUID project, UUID link) {}
+  private record Participant(UUID project, UUID link, UUID change, String revisionCommand) {}
 
   @Transactional
   public Outcome receive(JsonNode event) {
@@ -55,10 +61,15 @@ public class IssueObservations {
         .single()) return Outcome.DUPLICATE;
 
     var attempt = crawler ? UUID.fromString(payload.get("attempt_id").stringValue()) : null;
-    var collection = crawler ? job : appendCollection(job, payload);
+    var collection = crawler ? job : ingestionCollection(job, payload);
     if (collection == null) return Outcome.STALE;
     var participants = participants(collection, payload, shared, crawler);
     if (participants.isEmpty() || (!shared && participants.size() != 1)) return Outcome.STALE;
+    // 리비전 수집의 공개 규칙은 REPLACE까지 유지된다. 완료 결과와 같은 OPEN 변경 가드를 확인한다.
+    var first = participants.getFirst();
+    if (first.revisionCommand() != null
+        && !revisions.current(first.change(), collection, json.readTree(first.revisionCommand())))
+      return Outcome.STALE;
     // 다른 트랜잭션의 잠금을 기다리는 동안 임대가 만료된 경우도 제외한다.
     if (crawler && !live(collection, attempt)) return Outcome.STALE;
     if (db.sql(
@@ -109,8 +120,8 @@ public class IssueObservations {
     return true;
   }
 
-  // 최신 반복 적재의 부분 성공 통지와, 확정 실패에서 누락된 동일 오류의 필드를 받는다.
-  private UUID appendCollection(UUID job, JsonNode payload) {
+  // 변경 중 적재는 현재 작업의 통지만, 반복 적재는 늦게 도착한 최신 회차의 필드 오류도 받는다.
+  private UUID ingestionCollection(UUID job, JsonNode payload) {
     String code = payload.path("error").path("code").stringValue();
     return db.sql(
             """
@@ -118,6 +129,7 @@ public class IssueObservations {
             JOIN job_project_result r ON r.job_id=j.job_id
             JOIN job_project_result cr ON cr.job_id=c.job_id AND cr.project_source_id=r.project_source_id
             JOIN outbox o ON o.job_id=j.job_id AND o.worker_queue='ingestion'
+            JOIN outbox original ON original.job_id=c.job_id AND original.message_type='collection.execute'
             WHERE j.job_id=? AND j.job_type='INGESTION'
               AND ((j.status IN ('QUEUED','RUNNING') AND r.status IN ('QUEUED','RUNNING')
                     AND j.accepted_event_id IS NULL)
@@ -140,7 +152,13 @@ public class IssueObservations {
               AND c.job_type='COLLECTION' AND c.accepted_event_id IS NOT NULL
               AND cr.ingestion_job_id=j.job_id AND cr.can_ingest AND o.message_type='ingestion.execute'
               AND o.payload->>'job_id'=j.job_id::text AND o.payload->>'parent_job_id'=c.job_id::text
-              AND o.payload->'payload'->>'mode'='APPEND'
+              AND ((o.payload->'payload'->>'mode'='APPEND'
+                    AND original.payload->'payload'->>'execution_reason'<>'REVISION')
+                OR (c.parent_job_id IS NOT NULL AND j.project_id=c.project_id AND
+                    ((o.payload->'payload'->>'mode'='PREPARE'
+                      AND original.payload->'payload'->>'execution_reason'='REVISION')
+                    OR (o.payload->'payload'->>'mode'='APPROVED_SOURCE_APPEND'
+                      AND original.payload->'payload'->>'execution_reason'='INITIAL'))))
               AND o.payload->'payload'->>'project_id'=j.project_id::text
               AND o.payload->'payload'->>'project_source_id'=r.project_source_id::text
               AND o.payload->'payload'->>'source_id'=j.source_id::text
@@ -169,12 +187,14 @@ public class IssueObservations {
     scope.remove("error");
     return db.sql(
             """
-            SELECT s.project_id,s.project_source_id
+            SELECT s.project_id,s.project_source_id,c.parent_job_id,
+                   CASE WHEN o.payload->'payload'->>'execution_reason'='REVISION' THEN o.payload->'payload' END
             FROM job c JOIN outbox o ON o.job_id=c.job_id AND o.message_type='collection.execute'
             JOIN job_project_result r ON r.job_id=c.job_id
             JOIN project_source s ON s.project_source_id=r.project_source_id AND s.source_id=c.source_id
             JOIN shared_source src ON src.source_id=c.source_id AND src.status='ACTIVE'
             JOIN project p ON p.project_id=s.project_id
+            LEFT JOIN pending_connector pc ON pc.change_job_id=c.parent_job_id AND pc.project_source_id=s.project_source_id
             JOIN LATERAL jsonb_array_elements(o.payload->'payload'->'projects') t
               ON t->>'project_source_id'=s.project_source_id::text AND t->>'project_id'=s.project_id::text
             CROSS JOIN (SELECT CAST(? AS jsonb) AS issue) report
@@ -182,10 +202,9 @@ public class IssueObservations {
               AND o.payload->>'job_id'=c.job_id::text
               AND o.payload->'payload'->>'source_id'=c.source_id::text
               AND issue->>'source_id'=c.source_id::text
-              AND (o.payload->'payload'->>'navigation_revision')::int=src.navigation_revision
+              AND (o.payload->'payload'->>'navigation_revision')::int=coalesce(pc.navigation_revision,src.navigation_revision)
               AND (issue->>'navigation_revision' IS NULL OR
                    issue->'navigation_revision'=o.payload->'payload'->'navigation_revision')
-              AND (t->>'connector_revision')::int=s.connector_revision
               AND (NOT ? OR (c.status='RUNNING' AND c.accepted_event_id IS NULL
                 AND c.active_attempt_id::text=issue->>'attempt_id' AND r.ingestion_job_id IS NULL))
               AND (? OR (issue->'project_id'=t->'project_id'
@@ -196,8 +215,12 @@ public class IssueObservations {
                   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(t->'schema'->'fields') field
                     WHERE field->>'field_id'=f.id))))
               AND ((o.payload->'payload'->>'execution_reason' IN ('MANUAL','SCHEDULED','RECOVERY')
+                  AND (t->>'connector_revision')::int=s.connector_revision
                   AND s.status='ACTIVE' AND p.status NOT IN ('DELETING','DELETE_FAILED'))
+                OR (o.payload->'payload'->>'execution_reason'='REVISION' AND s.status='ACTIVE'
+                  AND p.status='APPLYING' AND p.current_job_id=c.parent_job_id AND c.project_id=p.project_id)
                 OR (o.payload->'payload'->>'execution_reason'='INITIAL' AND s.status='APPLYING'
+                  AND (t->>'connector_revision')::int=s.connector_revision
                   AND t->'schema_version'='1'::jsonb AND p.status='APPLYING'
                   AND p.current_job_id=c.parent_job_id AND EXISTS (
                     SELECT 1 FROM approved_change a JOIN job parent ON parent.job_id=a.change_job_id
@@ -207,7 +230,10 @@ public class IssueObservations {
             ORDER BY s.project_source_id FOR UPDATE OF c,src,s,p,r
             """)
         .params(scope.toString(), collection, crawler, shared)
-        .query((r, n) -> new Participant(r.getObject(1, UUID.class), r.getObject(2, UUID.class)))
+        .query((r, n) ->
+            new Participant(
+                r.getObject(1, UUID.class), r.getObject(2, UUID.class),
+                r.getObject(3, UUID.class), r.getString(4)))
         .list();
   }
 

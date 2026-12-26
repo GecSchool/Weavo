@@ -38,19 +38,34 @@ public class RepairWorker {
                 OR (d.status='COLLECTING' AND j.job_id=d.recovery_job_id))
             """)
         .update();
+    db.sql(
+            """
+            UPDATE source_repair d SET status='STALE'
+            FROM approved_change a JOIN project p USING(project_id)
+            WHERE d.change_job_id=a.change_job_id AND d.status IN ('ANALYZING','VERIFIED','SYNCING','SYNCED','RECONCILING')
+              AND (a.end_confirmed_at IS NOT NULL OR p.current_job_id IS DISTINCT FROM a.change_job_id)
+            """)
+        .update();
     var sources =
         db.sql(
                 """
                 SELECT source_id FROM source_repair WHERE status IN ('VERIFIED','SYNCED')
                 UNION
                 SELECT s.source_id FROM source_issue i JOIN project_source s USING(project_source_id,project_id)
-                WHERE i.resolved_at IS NULL AND s.status='ACTIVE' AND s.source_id IS NOT NULL
+                WHERE i.resolved_at IS NULL AND s.status IN ('ACTIVE','APPLYING') AND s.source_id IS NOT NULL
                   AND i.code IN ('NAVIGATION_FAILED','FIELD_EXTRACTION_FAILED','TYPE_CONVERSION_FAILED','PARSER_FAILED')
                   AND i.evidence->>'source_job_id' IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM source_repair d WHERE d.source_id=s.source_id
                     AND (d.status IN ('ANALYZING','VERIFIED','SYNCING','SYNCED','COLLECTING')
                       OR (d.collection_job_id::text=i.evidence->>'collection_job_id'
                         AND (d.project_source_id IS NULL OR d.project_source_id=s.project_source_id))))
+                UNION
+                SELECT d.source_id FROM source_repair d JOIN job_execution_link l
+                  ON l.request_job_id=d.change_job_id AND l.collection_job_id=d.collection_job_id
+                  AND l.status='NEEDS_REVIEW'
+                JOIN approved_change a ON a.change_job_id=d.change_job_id AND a.end_confirmed_at IS NULL
+                JOIN project p ON p.project_id=a.project_id AND p.current_job_id=d.change_job_id
+                WHERE d.status IN ('NEEDS_REVIEW','STALE','APPROVAL_REQUIRED','PROJECT_REVIEW')
                 ORDER BY source_id
                 """)
             .query(UUID.class)
