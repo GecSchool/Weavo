@@ -19,18 +19,33 @@ public class MailClient {
   }
 
   public void sendSignupCode(String email, String code) {
+    send(email, code, "회원가입");
+  }
+
+  public void sendResetCode(String email, String code) {
+    send(email, code, "비밀번호 초기화");
+  }
+
+  public void checkConfiguration() {
+    sender();
+  }
+
+  private MailSender sender() {
     MailSender sender = senders.getIfAvailable();
     if (sender == null || from.isBlank()) {
       throw new MailSendException("인증 메일 발송 설정이 필요합니다.");
     }
+    return sender;
+  }
 
+  private void send(String email, String code, String purpose) {
     var message = new SimpleMailMessage();
     message.setFrom(from);
     message.setTo(email);
-    message.setSubject("[Weavo] 회원가입 이메일 인증");
+    message.setSubject("[Weavo] " + purpose + " 이메일 인증");
     message.setText(
-        "회원가입 인증번호는 %s입니다. 발급 후 %d분 이내에 입력해 주세요."
-            .formatted(code, VerificationWindow.CODE_TTL.toMinutes()));
-    sender.send(message);
+        "%s 인증번호는 %s입니다. 발급 후 %d분 이내에 입력해 주세요."
+            .formatted(purpose, code, VerificationWindow.CODE_TTL.toMinutes()));
+    sender().send(message);
   }
 }

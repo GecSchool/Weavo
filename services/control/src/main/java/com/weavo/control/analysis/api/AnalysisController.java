@@ -1,6 +1,7 @@
 package com.weavo.control.analysis.api;
 
 import com.weavo.control.analysis.application.InitialAnalysisService;
+import com.weavo.control.analysis.application.RevisionCandidates;
 import com.weavo.http.ApiError;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -21,11 +22,15 @@ public class AnalysisController {
 
   record Request(
       @NotNull @Pattern(regexp = "initial|schema_revision|source_attachment") String mode,
-      @NotNull List<@NotNull @Pattern(regexp = ID) String> projectSourceIds) {}
+      @NotNull List<@NotNull @Pattern(regexp = ID) String> projectSourceIds,
+      @Pattern(regexp = ID) String reviewJobId) {}
 
   private final InitialAnalysisService analyses;
 
-  public AnalysisController(InitialAnalysisService analyses) {
+  private final RevisionCandidates revisions;
+
+  public AnalysisController(InitialAnalysisService analyses, RevisionCandidates revisions) {
+    this.revisions = revisions;
     this.analyses = analyses;
   }
 
@@ -34,15 +39,25 @@ public class AnalysisController {
       @PathVariable("p") @Pattern(regexp = ID) String project,
       @Valid @RequestBody Request request,
       @AuthenticationPrincipal Jwt principal) {
-    if (!request.mode().equals("initial"))
+    if (request.reviewJobId() != null && !request.mode().equals("schema_revision"))
+      return ResponseEntity.badRequest()
+          .body(ApiError.of("INVALID_REQUEST", "검토 작업은 리비전 분석에서만 지정할 수 있습니다.", false));
+    if (request.mode().equals("source_attachment"))
       return ResponseEntity.status(501)
           .body(ApiError.of("MODE_NOT_IMPLEMENTED", "이 분석 모드는 아직 지원하지 않습니다.", false));
     if (request.projectSourceIds().isEmpty())
       return ResponseEntity.badRequest()
           .body(ApiError.of("INVALID_REQUEST", "분석할 출처를 선택해 주세요.", false));
     var ids = request.projectSourceIds().stream().map(UUID::fromString).collect(Collectors.toSet());
-    return switch (analyses.start(
-        UUID.fromString(principal.getSubject()), UUID.fromString(project), ids)) {
+    var owner = UUID.fromString(principal.getSubject());
+    var id = UUID.fromString(project);
+    return switch (request.mode().equals("initial")
+        ? analyses.start(owner, id, ids)
+        : revisions.start(
+            owner,
+            id,
+            ids,
+            request.reviewJobId() == null ? null : UUID.fromString(request.reviewJobId()))) {
       case InitialAnalysisService.Accepted accepted -> ResponseEntity.accepted().body(accepted);
       case InitialAnalysisService.InProgress current ->
           ResponseEntity.status(409)
@@ -63,7 +78,7 @@ public class AnalysisController {
                     .body(ApiError.of("INVALID_REQUEST", "프로젝트의 분석 가능한 출처를 확인해 주세요.", false));
             case INVALID_STATE ->
                 ResponseEntity.status(409)
-                    .body(ApiError.of("INVALID_PROJECT_STATE", "최초 분석을 시작할 수 없는 상태입니다.", false));
+                    .body(ApiError.of("INVALID_PROJECT_STATE", "분석을 시작할 수 없는 상태입니다.", false));
           };
     };
   }

@@ -172,7 +172,7 @@ public class RecordWriter {
           .params(request.project(), request.schemaVersion())
           .update();
       db.sql(
-              "UPDATE project_data_state SET active_schema_version=?,schema_metadata_revision=1 WHERE project_id=?")
+              "UPDATE project_data_state SET active_schema_version=?,schema_metadata_revision=0 WHERE project_id=?")
           .params(request.schemaVersion(), request.project())
           .update();
     }

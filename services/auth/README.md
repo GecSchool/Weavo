@@ -24,11 +24,63 @@ Java 21과 Docker Compose의 로컬 PostgreSQL·Redis가 필요합니다. [로�
 
 번호와 증명은 Redis에 해시로 저장합니다. 로컬은 기동마다 임의의 키를 쓰므로 재시작하면 다시 인증해야 합니다. 여러 인스턴스에서 실행할 때는 동일한 비밀값을 `WEAVO_VERIFICATION_SECRET`으로 주입합니다. 키와 인증번호, 증명 원문을 로그에 남기지 않습니다.
 
-가입 흐름 테스트는 로컬 PostgreSQL과 Redis를 사용하며 메일 발송만 대역으로 처리합니다. `./gradlew acceptanceTest -Pscenario=auth-signup`으로 가입과 증명 재사용 거절을 검증할 수 있습니다. 같은 방식으로 `auth-issue-code`, `auth-confirm`, `auth-password-invalid`를 선택합니다. 마지막 항목은 현재 가입 시 비밀번호 오류를 고쳐 재제출하는 경우를 검증합니다.
+가입 흐름 테스트는 로컬 PostgreSQL과 Redis를 사용하며 메일 발송만 대역으로 처리합니다. `./gradlew acceptanceTest -Pscenario=auth-signup`으로 가입과 증명 재사용 거절을 검증할 수 있습니다. 같은 방식으로 `auth-issue-code`, `auth-confirm`, `auth-password-invalid`를 선택합니다. 마지막 항목은 가입과 비밀번호 초기화에서 입력 오류를 고쳐 같은 증명으로 다시 제출하는 경우를 검증합니다.
 
-## 다음 작업과 검증
+## 로그인
 
-[계정·세션 SQL](src/main/resources/db/migration/V1__accounts.sql)과 [이메일 인증 테스트](src/test/java/com/weavo/auth/verification/SignupVerificationTest.java)를 확인합니다. 로그인·회전·탈퇴 구현 시 [Auth 계약](../../docs/contracts/openapi/auth.json)의 공개·인증 경로를 구분하고 AuthSecurity에 필요한 경로만 허용합니다. [AccountStatusService](src/main/java/com/weavo/auth/account/application/AccountStatusService.java)는 계정 행 잠금 아래 상태를 Redis에 최대 60초 기록합니다. 탈퇴 API 구현 시 같은 트랜잭션 안에서 `beginWithdrawal`을 호출해 허용 상태를 먼저 차단하고 refresh 세션을 폐기합니다. 정리 접수·재시도와 확정 실패 시 상태 복구는 별도 구현합니다. SQL로 상태만 직접 바꾸면 캐시가 남습니다. 공개키와 서비스 토큰 설정은 [인증 연결](../../docs/local-setup.md#인증-연결)을 참고합니다.
+`POST /auth/v1/login`에 `email`과 `password`를 보냅니다. 계정 행을 잠근 뒤 ACTIVE 상태와 현재 비밀번호를 확인하고 refresh 세션을 저장합니다. 기존 비밀번호에는 신규 비밀번호 정책을 적용하지 않습니다. 로그인에 성공하면 200과 `access_token`, `csrf_token`, HttpOnly·Secure `weavo_refresh` 쿠키를 반환합니다. 계정 없음·비활성·비밀번호 불일치는 모두 401입니다. 서명키가 없거나 세션을 저장할 수 없으면 503을 반환합니다.
+
+- **로컬 실행** 시 별도의 키가 없다면 Auth를 실행할 PowerShell에서 `$env:WEAVO_EPHEMERAL_SIGNING_KEY="true"`를 설정하고 `.\gradlew.bat bootRun`을 실행합니다. local·test 프로필에서 두 키 설정이 모두 비어 있을 때만 임시 키를 생성합니다. 재시작하면 키가 바뀝니다.
+- **공유 환경**에서는 `WEAVO_SIGNING_JWK`에 단일 RSA 서명용 개인 JWK를, `WEAVO_PUBLIC_JWKS`에 같은 kid와 공개 부분을 포함하는 JWKS를 설정합니다. 서명 알고리즘은 RS256입니다. 공개키만 있으면 JWKS 조회는 가능하지만 토큰을 발급하지 않습니다. 개인키는 비밀 설정으로 주입하며 저장소나 로그에 기록하지 않습니다.
+- **수명**은 `WEAVO_ACCESS_TTL`(기본 10m), `WEAVO_REFRESH_TTL`(기본 14d, 초 단위)로 설정합니다. DB에는 refresh 값의 SHA-256 해시와 만료 시각만 저장합니다. CSRF 값은 해당 refresh 값에 결합됩니다.
+- **브라우저**에서 쿠키의 경로는 `/auth/v1`이며 기본은 SameSite=Lax입니다. 웹과 API의 출처가 다르면 Auth의 `WEAVO_AUTH_ALLOWED_ORIGINS`에 허용할 정확한 Origin을 쉼표로 구분해 설정합니다. 목록에 일치하는 로그인·갱신 요청에는 자격 증명 CORS와 SameSite=None을 적용합니다. 로컬 Next.js 프록시에서 웹 Origin과 Auth가 보는 요청 호스트가 다르면 `http://localhost:3000`을 허용 목록에 추가합니다.
+
+`./gradlew acceptanceTest -Pscenario=auth-login`은 가입부터 로그인, 공개키를 이용한 JWT 검증과 쿠키 발급까지 확인합니다.
+
+## 로그인 복원과 갱신
+
+1. 웹을 새로고침하면 쿠키를 포함해 `GET /auth/v1/csrf`를 호출합니다. 같은 출처 또는 허용 목록의 Origin을 확인합니다. 브라우저가 Origin을 생략하면 `Sec-Fetch-Site: same-origin`이 필요합니다. 유효한 세션이면 쿠키를 바꾸지 않고 `csrf_token`만 반환합니다.
+2. `POST /auth/v1/refresh`에 같은 쿠키와 `X-CSRF-Token` 헤더를 전송합니다. 본문은 필요 없습니다. 성공 시 200과 새 `access_token`, `csrf_token`, `weavo_refresh` 쿠키를 반환합니다. 두 응답은 모두 캐시하지 않습니다.
+3. 만료·폐기된 세션이나 비활성 계정에는 401을 반환합니다. CSRF 값이 없거나 다르면 403을 반환하고 세션을 유지합니다. 동시 갱신은 한 건만 성공합니다. 웹에서는 갱신 요청을 공유하고 회전 후 응답이 유실되면 다시 로그인합니다.
+
+`./gradlew acceptanceTest -Pscenario=auth-refresh`로 회전과 이전 쿠키 거절을 확인합니다. `auth-csrf-read`는 CSRF 복원, `auth-csrf`는 헤더 누락 시 세션 유지를 확인합니다.
+
+## 로그아웃
+
+`POST /auth/v1/logout`에 `weavo_refresh` 쿠키와 해당 세션의 `X-CSRF-Token` 헤더를 보냅니다. 요청 본문은 필요 없습니다. 성공하면 현재 세션만 폐기하고 쿠키를 만료시킨 뒤 본문 없이 204를 반환합니다. 유효한 동일 요청을 다시 보내도 204입니다. 잘못된 CSRF 값은 403, 없거나 유효하지 않은 세션은 401로 거절합니다.
+
+다른 로그인 세션은 유지됩니다. 웹은 로그아웃 성공 후 메모리의 access token과 CSRF 값을 지웁니다. 이미 발급된 access token은 만료 시각까지 유효합니다. `./gradlew acceptanceTest -Pscenario=auth-logout`으로 로그아웃과 이전 쿠키의 갱신 거절을 확인합니다.
+
+## 내 정보 조회와 표시명 변경
+
+두 요청 모두 로그인 시 받은 access JWT를 Authorization 헤더에 Bearer 방식으로 보냅니다. 현재 계정은 검증된 JWT의 `sub`로 결정합니다.
+
+- `GET /auth/v1/me`는 본인의 `user_id`, `email`, `name`을 반환합니다.
+- `PATCH /auth/v1/me`에 `{"name":"테스트"}`를 보내면 표시명만 바꾸고 기존 사용자 ID와 이메일, 새 이름을 반환합니다. 이름은 앞뒤 공백을 제거한 뒤 1~50자여야 합니다. 잘못된 이름은 422 `INVALID_NAME`으로 거절합니다.
+
+인증이 없거나 토큰이 유효하지 않으면 401, 계정이 없거나 활성 상태가 아니면 403을 반환합니다. 공개키나 계정 정보를 확인할 수 없으면 503을 반환합니다.
+
+`./gradlew acceptanceTest -Pscenario=auth-me`로 가입과 로그인 후 이름을 바꾸고 재조회하여 사용자 ID와 이메일이 유지되는지 확인합니다.
+
+## 비밀번호 초기화
+
+1. `POST /auth/v1/password-reset-requests`에 `email`을 보냅니다. 가입 여부와 개별 발송 결과에 관계없이 본문 없는 202로 접수를 알립니다. 메일은 활성 계정에만 백그라운드로 발송합니다. 재발송 제한 중에도 응답은 동일합니다. 메일 설정이나 저장소 등 공통 장애로 접수할 수 없으면 503을 반환합니다.
+2. `POST /auth/v1/password-reset-requests/confirm`에 같은 `email`과 6자리 문자열 `code`를 보냅니다. 번호는 5분간 유효하고 5회 틀리면 폐기됩니다. 성공하면 10분간 유효한 일회용 `reset_token`을 반환합니다. 재발송하면 이전 초기화 번호와 증명은 무효가 됩니다. 가입 인증과는 별도로 관리합니다.
+3. `POST /auth/v1/password-resets`에 `email`, `reset_token`, `new_password`를 보냅니다. 성공하면 본문 없이 204를 반환하고 해당 계정의 모든 refresh 세션을 폐기합니다. 기존 access token은 만료 시각까지 유효합니다. 새 비밀번호로 다시 로그인합니다.
+
+422 `INVALID_PASSWORD`라면 비밀번호만 수정해 유효한 증명으로 재시도할 수 있습니다. 증명이 만료되거나 저장 오류·응답 유실로 변경 결과가 불분명하면 인증번호를 다시 요청합니다.
+
+`./gradlew acceptanceTest -Pscenario=auth-reset`으로 비밀번호 변경과 세션 폐기를 검증합니다. `auth-reset-private`, `auth-wrong-purpose`, `auth-reset-db`로 계정 유무에 따른 응답, 다른 목적의 증명 거절, 저장 실패 시 롤백을 각각 확인할 수 있습니다.
+
+## 회원 탈퇴와 정리 결과
+
+`DELETE /auth/v1/me`는 access JWT로 본인을 확인합니다. Redis 접근 차단 후 계정 상태를 WITHDRAWING으로 변경하고 모든 refresh 세션을 폐기하며 정리 요청을 기록합니다. 커밋 후 Control의 접수가 확인되면 작업 ID와 함께 202를 반환합니다. 첫 요청에서 접수 거절이 확정되면 계정을 복구하고 409를 반환합니다. 폐기한 세션은 다시 사용할 수 없습니다.
+
+접수 여부를 확인할 수 없으면 503을 반환하고 차단을 유지합니다. 같은 사용자의 재요청 또는 30초 주기의 자동 재확인으로 접수 결과를 복구합니다. 이미 접수된 요청은 기존 작업 ID를 반환합니다.
+
+Control이 서비스 토큰으로 `POST /internal/v1/account-deletions/{job_id}/complete`를 호출하면 소유자와 작업 ID를 대조합니다. 성공 시 계정과 세션을 삭제하고 중복 통지에 응답할 수 있도록 정리 기록을 남깁니다. 실패 시 차단 상태에서 오류 코드를 보관합니다.
+
+[인증 연결](../../docs/local-setup.md#인증-연결)과 [정리 요청 SQL](src/main/resources/db/migration/V2__account_cleanup_delivery.sql)을 참고합니다. `./gradlew acceptanceTest -Pscenario=auth-withdraw`와 `auth-callback`은 PostgreSQL과 Redis를 사용하며 Control 접수 응답은 대역으로 검증합니다.
 
 ## 코드 구조
 

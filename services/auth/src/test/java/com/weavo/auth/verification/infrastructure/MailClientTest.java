@@ -43,6 +43,17 @@ class MailClientTest {
   }
 
   @Test
+  void sendsResetInstructionsSeparatelyFromSignup() {
+    when(senders.getIfAvailable()).thenReturn(sender);
+    new MailClient(senders, FROM).sendResetCode(TO, "012345");
+    var message = ArgumentCaptor.forClass(SimpleMailMessage.class);
+    verify(sender).send(message.capture());
+    assertTrue(message.getValue().getSubject().contains("비밀번호 초기화"));
+    assertTrue(message.getValue().getText().contains("012345"));
+    assertTrue(message.getValue().getText().contains("5분"));
+  }
+
+  @Test
   void propagatesProviderFailure() {
     when(senders.getIfAvailable()).thenReturn(sender);
     var failure = new MailSendException("발송 실패");

@@ -59,10 +59,10 @@ classDiagram
 | `POST /control/v1/projects/{p}/sources/{s}/recheck` | `RecoveryService.recheck` | 예정 | 열린 0건 문제 → 202 분석·작업 ID |
 | `GET /control/v1/projects/{p}/schema` | `SchemaQuery.find` | 예정 | 프로젝트 → 활성 스키마·API 버전 |
 | `POST /control/v1/projects/{p}/analyses/{a}/cancel` | `CandidateEditing.cancel` | 연결 | 예상 revision → 승인 전 취소 204 |
-| `POST /control/v1/projects/{p}/collect` | `CollectionService.requestProject` | 예정 | 프로젝트 전체 → 대표 작업 또는 409 |
-| `POST /control/v1/projects/{p}/sources/{s}/collect` | `CollectionService.requestSource` | 예정 | 연결 하나 → 수동 요청 작업 |
-| `GET /control/v1/projects/{p}/jobs` | `JobQuery.list` | 예정 | 프로젝트·선택 연결 → 최근 최대 5건 |
-| `GET /control/v1/jobs/{j}` | `JobQuery.find` | 예정 | 작업 ID·프로젝트 ID → 소유 범위 내 결과 |
+| `POST /control/v1/projects/{p}/collect` | `ManualCollectionController.collect` | 연결 | 프로젝트 전체 → 대표 작업 또는 409 |
+| `POST /control/v1/projects/{p}/sources/{s}/collect` | `ManualCollectionController.collect` | 연결 | 연결 하나 → 수동 요청 작업 |
+| `GET /control/v1/projects/{p}/jobs` | `JobController.list` | 연결 | 소유 프로젝트의 최근 작업 또는 선택 출처의 실제 수집 회차 최대 5건 |
+| `GET /control/v1/jobs/{j}` | `JobController.find` | 연결 | 작업 ID·필수 project_id → 해당 프로젝트의 참여 결과 |
 | `GET /internal/v1/projects/{p}/access` | `ProjectAccessController.check` | 연결 | Data의 주체·범위 → 접근 결정 |
 | `POST /internal/v1/project-sources:resolve` | `SourceQuery.resolve` | 예정 | Data의 연결 목록 → 출처 ID 대응 |
 | `POST /internal/v1/jobs/{job_id}/attempts:claim` | `WorkerAttemptController.claim` | 연결 | Analysis·Crawler → 실행 가능한 시도 선점 판정 |
@@ -87,13 +87,53 @@ classDiagram
 
 ### 3. collection · schedule
 
-- 출처별 12시간 일정과 즉시 최초 작업을 분리한다. 고정 일정 이름과 예정 시각을 사용하고 등록 응답 유실은 실제 설정을 조회한다. 같은 출처·예정 시각 재수신을 한 회차로 처리한다. 정기와 우선 큐를 구분한다.
+- `RevisionStart`는 승인한 전체 출처와 `SCHEMA_REVISION` 변경의 OPEN 및 스키마 준비 응답을 대조한다. `RevisionCollections`는 활성 커넥터를 보존하고 승인한 후보로 출처별 FULL을 예약한다. 수동 요청과 정기 슬롯은 이 수집에 합류하지 않는다.
+- `RevisionWrites`는 승인된 버전으로 수행한 PREPARE의 결과를 채택한다. `RevisionFinish`는 부모 변경을 잠그고 모든 연결의 준비 결과를 집계한다. 전원 성공은 전환 대기, 실패·0건은 변경 포기다. 종료 확인 전까지 미종료 승인 변경을 유지한다.
+- `RevisionSwitch`가 모든 연결의 승인 버전·적재 작업·정상 건수를 다시 대조하고 프로젝트의 기존 쓰기가 끝나면 `READY`에서 `REPLACING`으로 전환한다. `RevisionResults`는 공개된 프로젝트·버전·활성 연결을 대조하고 커넥터 이력을 보존하면서 새 규칙과 종료 명령을 한 트랜잭션에 저장한다.
+- `ENDING`에서 적용 여부가 일치하는 종료 결과를 받으면 `CLOSED`로 기록하고 변경 잠금을 해제한다. `ALREADY_APPLIED`는 원래 교체 작업 ID를 대조하고, 그 결과가 아직 없을 때 원본 Outbox를 재전달한다. 확인한 교체와 종료 명령은 중복 생성하지 않는다.
+
+- [AppendResults](src/main/java/com/weavo/control/collection/application/AppendResults.java)는 APPEND 자식의 응답과 수집 작업을 대조하고, [CollectionSummary](src/main/java/com/weavo/control/collection/application/CollectionSummary.java)가 수집·적재 결과를 연결별로 집계한다. 최초 변경 행을 잠근 뒤 종료 가능 여부와 중복 요청을 검사한다. [InitialEndResults](src/main/java/com/weavo/control/collection/application/InitialEndResults.java)는 CLOSED 응답의 실제 커밋 목록과 승인 대상의 성공한 적재 작업을 대조한다. 프로젝트·출처 상태 반영과 승인 잠금 해제는 한 트랜잭션에서 처리한다.
+
+- [CollectionCompletion](src/main/java/com/weavo/control/collection/domain/CollectionCompletion.java)은 Crawler 결과의 형식과 수집 작업·시도별 manifest 경로를 검증한다. [CollectionResults](src/main/java/com/weavo/control/collection/application/CollectionResults.java)는 원본 명령과 현재 매핑을 대조하고 DB 잠금을 획득한 후에도 임대와 실행 기한이 유효한 경우에만 결과를 채택한다. 결과와 연결별 집계, 스냅샷 및 [IngestionCommands](src/main/java/com/weavo/control/collection/application/IngestionCommands.java)의 적재 요청은 함께 커밋한다. `job_project_result.ingestion_job_id`로 적재가 필요한 연결을 식별한다.
+
+- [InitialChangeResults](src/main/java/com/weavo/control/collection/application/InitialChangeResults.java)는 기존 결과 리스너에서 최초 승인 변경만 처리한다. Ingestion 결과의 `job_id`를 원래 발행 명령과 연결하고 진행 중인 프로젝트·변경과 승인 버전을 대조한다. OPEN 성공에만 스키마를 준비하고, 해당 준비의 성공에만 [InitialCollections](src/main/java/com/weavo/control/collection/application/InitialCollections.java)를 호출한다.
+- 최초 `schema.prepare` 재전달 시 발행기는 짧은 트랜잭션으로 현재 OPEN 변경과 발행 예약을 확인한다. 트랜잭션 밖에서 승인 v1의 프로젝트·버전·필드를 대조하고 다시 예약을 확인한다. 조회 중 결과가 확정됐거나 예약이 교체됐으면 재발행하지 않는다. 조회 결과만으로는 변경을 확정할 수 없어 유효한 대기 작업은 동일한 원본 명령으로 Ingestion의 처리 결과를 요청한다.
+- 원래 명령의 대상·커넥터와 현재 연결을 대조한 뒤 공유 출처 순서로 잠근다. 같은 출처의 수집·적재가 진행 중이면 결과 채택을 롤백하고 재전달을 기다린다. 최초 요청은 승인 정의와 빈 최신값 배열을 사용한다. 결과 수신, 자식 작업 종료, 다음 명령 저장을 함께 커밋한다.
+
+- [SourceSchedules](src/main/java/com/weavo/control/collection/application/SourceSchedules.java)는 활성 연결과 일정 등록 원장을 비교한다. 출처별로 미래 시작 시각을 분산하고 짧은 임대 기간을 기록한 뒤 DB 트랜잭션 밖에서 Scheduler를 호출한다. [SourceScheduler](src/main/java/com/weavo/control/collection/infrastructure/SourceScheduler.java)는 고정 이름으로 등록·조회하며, 응답을 잃으면 실제 설정을 대조한다. 마지막 연결을 해제하면 원격 일정 삭제를 확인한 뒤 원장을 정리한다.
+- 출처별 12시간 일정과 즉시 최초 작업을 분리한다. [ScheduleSignalListener](src/main/java/com/weavo/control/collection/infrastructure/ScheduleSignalListener.java)는 정기 요청 큐를 소비하고 [CollectionSlots](src/main/java/com/weavo/control/collection/application/CollectionSlots.java)가 같은 공유 출처·예정 시각을 한 번 기록한 뒤에만 메시지를 삭제한다. 비활성 출처의 신호는 무시한 기록을 남긴다.
+- 기존 실행이 모든 활성 연결을 포함하면 해당 작업을 재사용한다. 미참여 대상이 있으면 이전 수집·적재가 끝날 때까지 대기한다. 예약과 수동 요청이 함께 대기하면 우선 큐로 한 번 발행한다. 실행 작업, 발행 대기 기록과 정기 예약의 연결은 함께 커밋한다.
 - 수집 직전 Ingestion의 최신값 응답을 [LatestRecordCoverage.verify](src/main/java/com/weavo/control/collection/domain/LatestRecordCoverage.java)로 대조한다. 대상별 배열이 비면 FULL, 대상 자체가 빠지면 요청 전체를 보류한다. 이 규칙은 **대상 집합만** 검사한다. 최신 0~3건의 형식·활성 버전·커넥터와 연결 소유는 호출부가 다시 검사한다.
 - 최초 FULL은 최대 600초, 정기는 300초, 그 외 FULL 포함은 300초, 나머지 순수 증분은 60초다. 리비전은 전부 FULL이다. Crawler가 항목 순서로 최신값을 일대일 비교한다. 3건 중 2건 일치 시 한 구간 더, 기준 1~2건은 모두 확인한 구간에서 끝낸다. 모든 참여자의 종료 여부를 확인한다.
 - 수동 요청마다 대표 job을 만들고 `job_execution_link`로 실제 수집·연결에 합류한다. 참여하지 않은 대상은 다음 회차로 넘긴다. `job_project_result`에 대상별 건수·오류를 기록한다. snapshot_ref와 대상별 can_ingest를 확인하고 같은 수집·연결에 적재 자식은 한 번만 생성한다. 새 후보가 있는 NO_CHANGE도 포함한다. 필요한 모든 적재가 끝나야 집계하고 같은 출처의 다음 작업을 연다.
+- [ManualRequests](src/main/java/com/weavo/control/collection/application/ManualRequests.java)는 요청 시 대상별 대기 행을 먼저 기록한다. [ManualExecution](src/main/java/com/weavo/control/collection/application/ManualExecution.java)은 진행 중인 실행과 대상이 같으면 연결하고, 요청 범위 안의 수집·적재 결과만 집계한다. 별도 워커는 남은 대기 행을 재조회하므로 프로세스가 재시작되어도 예약이 유지된다.
+- [ManualDispatch](src/main/java/com/weavo/control/collection/application/ManualDispatch.java)는 공유 출처 잠금을 풀고 Ingestion에서 공개 스키마와 최신값을 조회한다. 잠금을 다시 얻어 활성 대상, 커넥터와 탐색 규칙을 재확인하고 실제 수집과 대상별 원장, 우선 큐 발행 대기를 같은 트랜잭션에 저장한다.
 - 작업 목록은 프로젝트 최근 작업과 출처별 실제 수집 회차를 구분한다. 적재 자식을 새 수집으로 세지 않는다. 열린 `source_issue`는 최근 5회 밖에 있어도 조회한다.
+- [JobQueryService](src/main/java/com/weavo/control/job/application/JobQueryService.java)는 같은 읽기 트랜잭션에서 소유권과 삭제 상태를 확인한다. [JobQuery](src/main/java/com/weavo/control/job/infrastructure/JobQuery.java)는 공유 수집에 참여한 연결과 대표 요청의 실행 링크를 구분한다. 적재 대기 중에는 연결 결과를 진행 중으로 표시하고 정상 추출 건수를 비워 둔다. 최초 변경은 정상 APPEND 수신이 확인된 시점부터 공개 버전 1을 표시한다.
 
 ### 4. recovery · deletion
+
+- 이미 공개된 연결은 `RecheckResults`가 검증 결과를 채택하는 트랜잭션에서 기존 반복 수집 요청을 예약한다. `MANUAL` 작업의 부모는 재확인 분석 작업이다. `ManualExecution`은 이 요청을 새로 시작하는 실행에만 연결한다. 출처 조회와 중복 접수는 해당 작업 종료까지 같은 접수 ID를 반환한다.
+
+- `RecheckResults`는 외부 샘플과 공개 정의를 조회한 후 트랜잭션에서 임대·문제·승인 대상을 다시 확인한다. 미공개 연결의 재개는 재확인 분석 ID에 새 변경을 연결하고, 이전 승인과 처리 이력은 유지한다.
+- `RecheckChange`는 재확인 작업, 승인된 한 연결, 원래 BEGIN 명령과 OPEN 결과를 대조한다. 공개된 v1에 추가하는 경우 기존 공개 리비전이 있으므로 추가 커밋이 없는 종료에서도 공개 상태를 유지한다.
+
+- `RecheckRequests`는 프로젝트 행을 잠그고 0건 문제와 기존 승인 정의를 연결한다. V10 `source_recheck`는 재확인 작업별 문제·승인 변경·공유 출처·탐색 버전을 기록한다. 기존 프로젝트의 현재 변경과 분석 ID는 유지한다.
+- 같은 출처의 대기 요청은 발행 기한과 Outbox가 없는 분석 작업으로 조회된다. `InitialEndResults`가 기존 변경의 종료를 확인한 트랜잭션에서 대기를 해제하며, 승인 규칙과 문제를 다시 대조해 같은 작업에 `RECHECK_SOURCE`를 발행하거나 취소한다. 기한은 발행 준비 시점부터 계산한다.
+
+- `CollectionResults`가 현재 시도의 실패를 채택한 트랜잭션에서 `CollectionRetries`가 재수집 자격을 판정한다. 최초 작업에 한해 남은 실행 시간과 DB 기한 중 짧은 쪽의 정수 초를 사용한다. V9 `collection_retry`가 원본과 후속 작업을 일대일로 연결한다. 대상, 규칙, 실행 사유를 유지하고 후속 결과 전에는 부모 작업을 닫지 않는다.
+- 발행 결과가 미확정인 적재는 기존 Outbox 재전달 절차를 따른다. 확정 실패가 기록된 적재를 다시 수행하려면 Ingestion의 처리 이력과 별개의 명시적 요청이 필요하다.
+
+- `IssueObservations`는 Crawler의 유효 시도·임대와 Ingestion의 진행 중인 적재를 각각 원본 명령에 대조한다. 중간 이벤트는 작업을 끝내지 않는다. `SourceIssues`는 관찰과 완료가 같은 문제를 한 번만 열도록 하고, 0건이면 알림 설정에 따라 V8 발송 대기를 같은 트랜잭션에 저장한다. 이후 회차에 목록이 확인되거나 정상 추출이 확인되면 해당 0건 문제를 해제한다.
+- `RepairEvidence`는 탐색·추출·파싱·변환 오류에 한해 수집 회차와 실제 오류 발생 작업, 범위, 허용한 단계 및 명령의 스키마로 확인된 필드 ID를 `source_issue.evidence`에 보존한다. 같은 회차에서는 명시적인 문제 통지를 우선한다. 완료 결과만 받은 경우 필드가 지정된 상세 이동 실패는 해당 연결에 한정한다. 오류 원문과 S3 참조는 이 근거에 복사하지 않는다.
+- `PendingRepairInputs`는 OPEN 변경의 현재 수집 작업과 승인 샘플을 대조해 복구 요청을 만든다. 분석 결과 수신 시 같은 기준을 다시 확인한다. `ConnectorSync`는 ACTIVE와 CHANGE의 결과를 분리한다. `ChangeRecovery`가 동기화 성공을 확인한 뒤 `pending_connector`에 변경별 규칙을 기록하고 `job_execution_link`를 새 FULL 작업으로 옮긴다. 승인 원본과 BEGIN 명령은 유지한다. 리비전 준비와 교체는 새 버전의 PREPARE만 사용한다.
+- `RepairRequests`는 공유 출처 잠금 안에서 작업과 참여 대상을 정한 뒤 트랜잭션 밖에서 Ingestion을 조회한다. 발행 직전에 다시 잠그고 오류·대상·버전과 수집 및 적재 종료를 대조한다. `ActiveConnectors`가 일반 수집과 복구에 같은 필드 규칙을 제공한다.
+- V11 `source_repair`는 수집과 오류 발생 작업, 출처, 탐색 버전, 분석 작업을 연결한다. 같은 회차의 공유 오류는 출처별로 한 건, 개별 오류는 연결별로 한 건만 기록한다. 기준 부족은 `NEEDS_REVIEW`, 발행은 `ANALYZING`으로 기록한다. 조회 실패는 재시도할 수 있도록 기록을 확정하지 않는다.
+- `RepairResults`는 결과의 요청·시도·임대와 분석 대상을 대조하고 트랜잭션 밖에서 `RepairValidation`으로 샘플을 검증한다. 저장 직전에 기한과 대상 버전을 다시 확인한다. 중복 결과와 이전 시도의 결과는 반영하지 않는다.
+- 검증을 마친 후보는 `VERIFIED`, 개별 커넥터의 스키마 변경은 `APPROVAL_REQUIRED`, 공유 실패 중 프로젝트별 검토 근거가 확인된 경우는 `PROJECT_REVIEW`로 기록한다. 분석 결과만으로 활성 버전을 바꾸거나 출처 문제를 해제하지 않는다.
+- `RepairActivation`은 최신값 조회 전후에 승인 변경·검증 범위·활성 버전을 다시 대조한다. 공유 탐색 갱신과 우선순위 `RECOVERY` 등록은 같은 트랜잭션으로 처리한다. 개별 커넥터는 `ConnectorSync`가 `SET_CONNECTOR_REVISION`을 ACTIVE 범위로 보내며 기존 Outbox가 같은 작업을 재발행한다. 성공을 확인할 때까지 해당 연결의 새 발행을 보류한다.
+- V12는 `source_repair`에 버전 동기화와 재수집 작업 ID를 기록한다. `SYNCING`에서 성공 응답과 일치하면 `SYNCED`가 된다. `COLLECTING`에서는 일시 오류 재시도 시 재수집 작업 ID를 갱신한다. `CollectionSummary`가 모든 참여자의 정상 추출과 필요한 APPEND를 확인하고 같은 오류만 해결한다. 0건이나 일부 실패는 확인 대상으로 유지한다.
+- `IssueNotifications`는 해결 여부·연결·프로젝트 설정을 확인해 발송 대상을 확보하고 트랜잭션 밖에서 발송한다. 실패한 발송만 제한 횟수 내에서 다시 시도한다. 공급자 응답이 유실되면 중복 가능성이 있으므로 같은 문제 ID를 전달한다.
 
 - `received_event`의 중복 제거와 현재 작업·대상·시도 검사를 함께 한다. JobService는 DLQ와 기한 초과도 확인해 최종 상태를 기록한다. 수신 기록과 시도별 result.json은 재전달·DLQ 재처리 가능 기간까지 보존한다. S3 정리 시 실제 실행 종료와 참조를 확인하고 새 참조 등록과 삭제 확정을 직렬화한다. 문제 관찰과 최종 결과가 같은 문제를 두 번 열거나 메일을 중복 발송하지 않게 한다. 발송 실패는 수집 결과를 되돌리지 않는다. 차단은 우회하지 않고, 파서 실행기 장애는 기술 재시도, 잘못된 규칙은 복구로 보낸다.
 - 공유 이동 실패는 출처 단위, 필드 실패는 해당 연결 단위다. 기존 적재가 끝난 후 DB 최신 최대 3건을 **모두** 대조한다. 0건이면 승인 샘플을 사용한다. 기준이 없거나 검증에 실패하면 자동 적용하지 않는다. 복구 검증은 최초 포함 최대 3회다. 공유 규칙은 모든 영향 프로젝트가 통과해야 바꾼다. 하나라도 스키마 변경이 필요하면 공유 적용을 보류하고 PROJECT_SCHEMA_REVIEW_REQUIRED가 표시된 프로젝트만 별도 분석·승인을 거친다. 복구 성공도 필요한 재수집·적재까지 확인한다.
@@ -108,3 +148,5 @@ classDiagram
 ## 흐름 테스트
 
 [담당 시나리오](src/test/resources/acceptance/control.tsv)에서 하나를 골라 [테스트 실행과 연결 방법](../../docs/backend-flow-tests.md)을 따른다.
+
+- `RevisionCandidates`는 Ingestion에서 공개 스키마를 조회하고 Control의 활성 연결·커넥터와 함께 `revision_candidate_baseline`에 보관한다. `CandidateApproval`은 승인 시 기준 상태와 현재 상태를 대조하고 승인 스냅샷과 Outbox를 함께 기록한다. `RevisionStart`가 OPEN 결과를 확인한 뒤 스키마 준비를 요청한다.

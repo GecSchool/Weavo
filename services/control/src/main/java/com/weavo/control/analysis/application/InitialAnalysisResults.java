@@ -206,7 +206,10 @@ public class InitialAnalysisResults {
         require(
             fields.add(f.get("field_id").stringValue())
                 && f.path("recommendation_reason").isTextual());
-        ((ObjectNode) f).put("display_order", order++);
+        var field = (ObjectNode) f;
+        if (!field.has("description")) field.putNull("description");
+        if (!field.has("display_order")) field.put("display_order", order);
+        order++;
       }
       for (var c : candidate.get("source_configs")) {
         String source = c.get("project_source_id").stringValue();

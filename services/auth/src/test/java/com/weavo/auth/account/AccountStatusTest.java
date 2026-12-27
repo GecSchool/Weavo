@@ -9,8 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
-import com.weavo.auth.account.api.PublicKeysController;
 import com.weavo.auth.account.application.AccountStatusService;
+import com.weavo.auth.session.infrastructure.TokenIssuer;
+import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -50,7 +52,15 @@ class AccountStatusTest {
         .andExpect(jsonPath("$.keys[0].d").doesNotExist());
     var key = new RSAKeyGenerator(2048).keyID("private").generate();
     String json = new JWKSet(key).toString(false);
-    assertThatThrownBy(() -> new PublicKeysController(json))
+    assertThatThrownBy(() ->
+            new TokenIssuer(
+                json,
+                "",
+                false,
+                "weavo-auth",
+                "weavo-api",
+                Duration.ofMinutes(5),
+                new MockEnvironment()))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

@@ -90,15 +90,18 @@ PostgreSQL 인스턴스 하나에 `weavo_auth`, `weavo_control`, `weavo_data`가
 - Auth·Control·Data는 로컬 Redis 주소를 `REDIS_HOST`, `REDIS_PORT`로 설정합니다. Control·Ingestion의 local 프로필은 LocalStack 전용 SQS·S3 클라이언트를 생성합니다. 이 설정만으로 큐를 소비하지 않습니다.
 #### 인증 연결
 
-- Auth의 `WEAVO_PUBLIC_JWKS`에 서로 다른 kid를 가진 2048비트 이상 RSA **공개키**를 JWKS JSON으로 설정합니다. 개인키가 섞인 설정은 거부하며 미설정 시 공개키 요청은 503입니다. 로그인·토큰 발급은 후속 구현입니다.
+- Auth의 `WEAVO_PUBLIC_JWKS`에 서로 다른 kid를 가진 2048비트 이상 RSA **공개키**를 JWKS JSON으로 설정합니다. 개인키가 섞인 공개키 설정은 거부합니다. 로그인에는 같은 kid의 서명용 개인 JWK를 `WEAVO_SIGNING_JWK`로 별도 주입합니다.
+- 키를 설정하지 않은 로컬 환경에서 로그인까지 확인하려면 Auth 실행 전에 `WEAVO_EPHEMERAL_SIGNING_KEY=true`를 설정합니다. 임시 키는 재시작하면 바뀝니다. 키와 임시 키 설정이 모두 없으면 공개키 조회와 토큰 발급은 503입니다. [Auth 로그인 설정](../services/auth/README.md#로그인)을 참고하세요.
 - Control과 Data는 `WEAVO_AUTH_ORIGIN`(기본 http://localhost:8081)의 공개키를 캐시합니다. JWT의 RS256 서명, exp, UUID sub, `WEAVO_JWT_ISSUER`(기본 weavo-auth), `WEAVO_JWT_AUDIENCE`(기본 weavo-api)를 검증합니다.
 - 서비스마다 별도 내부 토큰을 주입합니다. 아래 표에서 같은 행의 두 변수는 값이 같아야 합니다. 브라우저에는 전달하지 않습니다.
 
 | 호출 | 호출 측 설정 | 수신 측 설정 |
 |---|---|---|
 | Data → Control 프로젝트 권한 | Data의 `WEAVO_SERVICE_TOKEN` | Control의 `WEAVO_DATA_SERVICE_TOKEN` |
-| Control → Auth 계정 원본 | Control의 `WEAVO_SERVICE_TOKEN` | Auth의 `WEAVO_CONTROL_SERVICE_TOKEN` |
+| Control → Auth 계정 원본·정리 완료 통지 | Control의 `WEAVO_SERVICE_TOKEN` | Auth의 `WEAVO_CONTROL_SERVICE_TOKEN` |
 | Control → Ingestion 내부 조회 | Control의 `WEAVO_SERVICE_TOKEN` | Ingestion의 `WEAVO_CONTROL_SERVICE_TOKEN` |
+
+- Auth → Control 탈퇴 접수에는 Auth의 `WEAVO_CONTROL_ORIGIN`(기본 http://localhost:8082)과 `WEAVO_SERVICE_TOKEN`을 사용합니다. 발신 토큰을 설정하지 않으면 계정을 변경하기 전에 503을 반환합니다. Control의 정리 접수 API는 구현 예정이므로 Auth 테스트에서는 대역을 사용합니다.
 
 - Data의 `WEAVO_CONTROL_ORIGIN` 기본값은 http://localhost:8082입니다. 사용자 요청은 JWT를, 외부 레코드 조회는 X-API-Key를 사용합니다. Data는 Control에 검증된 주체 유형과 ID, 범위만 전달합니다.
 - Auth가 기록한 Redis 계정 상태의 유효기간은 60초입니다. Control은 누락·불명·장애 때만 Auth를 호출합니다. Auth와 Control은 같은 Redis 기본 노드를 사용합니다. 상태 캐시는 백업에서 복원하지 않습니다. Redis 연결·명령 제한은 각각 `WEAVO_REDIS_CONNECT_TIMEOUT`(500ms), `WEAVO_REDIS_TIMEOUT`(750ms)입니다.

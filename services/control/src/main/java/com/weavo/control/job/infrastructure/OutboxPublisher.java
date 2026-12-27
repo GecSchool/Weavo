@@ -1,5 +1,7 @@
 package com.weavo.control.job.infrastructure;
 
+import com.weavo.control.collection.application.InitialChangeResults;
+import com.weavo.control.collection.infrastructure.CollectionInputs;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,28 +19,41 @@ public class OutboxPublisher {
   private final JdbcClient db;
   private final TransactionTemplate transactions;
   private final WorkerCommandSender sender;
+  private final InitialChangeResults changes;
+  private final CollectionInputs inputs;
   private final int redelivery;
 
   public OutboxPublisher(
       JdbcClient db,
       TransactionTemplate transactions,
       WorkerCommandSender sender,
+      InitialChangeResults changes,
+      CollectionInputs inputs,
       @Value("${weavo.jobs.redelivery-seconds:60}") int redelivery) {
     if (redelivery < 1) throw new IllegalArgumentException("Redelivery interval must be positive");
     this.db = db;
     this.transactions = transactions;
     this.sender = sender;
+    this.changes = changes;
+    this.inputs = inputs;
     this.redelivery = redelivery;
   }
 
   private record Pending(
-      UUID job, UUID event, String queue, String body, int attempt, boolean expired) {}
+      UUID job,
+      UUID event,
+      String queue,
+      String body,
+      int attempt,
+      boolean expired,
+      boolean initialRetry) {}
 
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public boolean publishNext() {
     var command = transactions.execute(tx -> reserve());
     if (command == null) return false;
     if (command.expired()) return true;
+    if (command.initialRetry() && !stillPending(command)) return true;
     try {
       sender.send(command.queue(), command.body());
     } catch (SdkException unavailable) {
@@ -65,12 +80,32 @@ public class OutboxPublisher {
     return true;
   }
 
+  private boolean stillPending(Pending command) {
+    var before =
+        changes.pendingPreparation(
+            command.job(), command.event(), command.attempt(), command.body());
+    if (before.isEmpty()) return false;
+    var expected = before.get();
+    try {
+      if (!inputs.matchesPreparedV1(expected.project(), expected.schema()))
+        LOG.warn("Prepared definition differs from the approval for job {}", command.job());
+    } catch (IllegalStateException | IllegalArgumentException unavailable) {
+      LOG.warn("Cannot confirm prepared definition for job {}", command.job());
+    }
+    // 조회에는 change_job_id가 없다. 일치하거나 조회할 수 없어도 원본으로 receipt만 재요청한다.
+    return before.equals(
+        changes.pendingPreparation(
+            command.job(), command.event(), command.attempt(), command.body()));
+  }
+
   private Pending reserve() {
     var command =
         db.sql(
                 """
                 SELECT j.job_id,o.event_id,o.worker_queue,o.payload::text,o.attempts+1,
-                    j.start_deadline<=clock_timestamp() AS expired
+                    j.start_deadline<=clock_timestamp() AS expired,
+                    o.attempts>0 AND o.message_type='schema.prepare'
+                      AND o.payload->'payload'->'schema_version'='1'::jsonb AS initial_retry
                 FROM job j JOIN outbox o USING(job_id)
                 WHERE o.worker_queue IS NOT NULL AND j.status IN ('QUEUED','RUNNING')
                   AND (j.lease_expires_at IS NULL OR j.lease_expires_at<=clock_timestamp())
@@ -84,7 +119,8 @@ public class OutboxPublisher {
                     rs.getString(3),
                     rs.getString(4),
                     rs.getInt(5),
-                    rs.getBoolean(6)))
+                    rs.getBoolean(6),
+                    rs.getBoolean(7)))
             .optional()
             .orElse(null);
     if (command == null) return null;

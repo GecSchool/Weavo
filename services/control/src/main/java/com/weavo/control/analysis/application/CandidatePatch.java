@@ -83,6 +83,10 @@ final class CandidatePatch {
             "display_order",
             "nullable");
         check(!removed.contains(id), "fields");
+        if (update.has("nullable"))
+          check(
+              update.path("nullable").isBoolean() && update.get("nullable").booleanValue(),
+              "fields.nullable");
         var field =
             fields.computeIfAbsent(
                 id, k -> json.createObjectNode().putNull("recommendation_reason"));
@@ -110,7 +114,7 @@ final class CandidatePatch {
               && order.intValue() >= 0
               && orders.add(order.intValue()),
           "fields.display_order");
-      check(f.path("nullable").isBoolean() && f.get("nullable").booleanValue(), "fields.nullable");
+      check(f.path("nullable").isBoolean(), "fields.nullable");
     }
     schema.set("fields", json.valueToTree(fields.values()));
     var updates =
