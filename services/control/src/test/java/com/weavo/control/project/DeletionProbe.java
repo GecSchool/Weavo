@@ -37,6 +37,51 @@ public record DeletionProbe(
     });
   }
 
+  public void verifyWaitsForArtifacts() {
+    tx.executeWithoutResult(state -> {
+      state.setRollbackOnly();
+      var project = project(owner);
+      var analysis = UUID.randomUUID();
+      db.sql(
+              "INSERT INTO analysis(analysis_id,project_id,mode,current_revision,status) VALUES(?,?,'INITIAL',1,'READY')")
+          .params(analysis, project)
+          .update();
+      var job = deletions.delete(owner, project).orElseThrow();
+      accept(job, project, "project-data.deleted");
+      assertThat(
+              db.sql("SELECT status FROM project WHERE project_id=?")
+                  .param(project)
+                  .query(String.class)
+                  .single())
+          .isEqualTo("DELETING");
+      assertThat(deletions.delete(owner, project)).contains(job);
+      deletions.finishArtifactDeletion(job);
+      assertThat(
+              db.sql("SELECT status FROM job WHERE job_id=?")
+                  .param(job)
+                  .query(String.class)
+                  .single())
+          .isEqualTo("RUNNING");
+      db.sql(
+              "UPDATE project_artifact_cleanup SET completed_at=clock_timestamp() WHERE cleanup_job_id=?")
+          .param(job)
+          .update();
+      deletions.finishArtifactDeletion(job);
+      assertThat(
+              db.sql("SELECT status FROM job WHERE job_id=?")
+                  .param(job)
+                  .query(String.class)
+                  .single())
+          .isEqualTo("SUCCEEDED");
+      assertThat(
+              db.sql("SELECT count(*) FROM project WHERE project_id=?")
+                  .param(project)
+                  .query(Integer.class)
+                  .single())
+          .isZero();
+    });
+  }
+
   private Object deleteProject(JsonNode input) throws Exception {
     var project = project(owner);
     UUID source = null;

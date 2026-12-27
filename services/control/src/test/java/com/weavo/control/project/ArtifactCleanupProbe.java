@@ -104,7 +104,14 @@ public record ArtifactCleanupProbe(
           .deleteObject(org.mockito.ArgumentMatchers.<Consumer<DeleteObjectRequest.Builder>>any());
       var beans = new StaticListableBeanFactory(Map.of("s3", s3));
       var cleaner =
-          new ArtifactCleanup(db, tx, json, beans.getBeanProvider(S3Client.class), bucket, 60);
+          new ArtifactCleanup(
+              db,
+              tx,
+              json,
+              beans.getBeanProvider(S3Client.class),
+              bucket,
+              60,
+              mock(com.weavo.control.project.application.ProjectDeletions.class));
       db.sql("INSERT INTO job(job_id,job_type,status) VALUES(?,'PROJECT_DELETE','SUCCEEDED')")
           .param(cleanup)
           .update();

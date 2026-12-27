@@ -515,6 +515,13 @@ class ControlFlowTest {
         .verifyPendingRecovery();
   }
 
+  @Test
+  void holdsProjectDeletionUntilArtifactRetirementCompletes() {
+    new com.weavo.control.project.DeletionProbe(
+            db, mvc, json, transactions, deletions, recheckOwner())
+        .verifyWaitsForArtifacts();
+  }
+
   @TestFactory
   List<DynamicTest> contractFlows() throws Exception {
     var workers = new WorkerJobProbe(ledger, db, mvc, json);

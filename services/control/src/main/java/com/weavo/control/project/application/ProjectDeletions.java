@@ -151,7 +151,7 @@ public class ProjectDeletions {
     var status =
         db.sql(
                 """
-                SELECT j.status FROM project_deletion d JOIN job j USING(job_id)
+                SELECT CASE WHEN j.accepted_event_id IS NULL THEN j.status ELSE 'ADOPTED' END FROM project_deletion d JOIN job j USING(job_id)
                 WHERE d.project_id=? AND d.job_id=? FOR UPDATE OF d,j
                 """)
             .params(project, job)
@@ -159,7 +159,7 @@ public class ProjectDeletions {
             .optional()
             .orElse(null);
     if (status == null) return STALE;
-    if (List.of("SUCCEEDED", "FAILED").contains(status)) return DUPLICATE;
+    if (List.of("SUCCEEDED", "FAILED", "ADOPTED").contains(status)) return DUPLICATE;
     var reported = data.path("status").asText("");
     boolean success = reported.equals("SUCCEEDED");
     if (success && !data.path("error").isNull()) return STALE;
@@ -179,21 +179,57 @@ public class ProjectDeletions {
         .update();
     if (success) {
       artifacts.project(project, job);
-      purgeProject(project);
-      db.sql("UPDATE project_deletion SET finished_at=clock_timestamp() WHERE project_id=?")
-          .param(project)
+      // The result has been durably received. Until artifact retirement finishes the project stays
+      // inaccessible.
+      db.sql(
+              "UPDATE outbox SET worker_queue=NULL WHERE job_id=? AND message_type='project-data.delete'")
+          .param(job)
           .update();
-    } else
+      db.sql("UPDATE job SET status='RUNNING',completed_at=NULL WHERE job_id=?")
+          .param(job)
+          .update();
+      finishArtifactDeletion(job);
+    } else {
       db.sql("UPDATE project SET status='DELETE_FAILED' WHERE project_id=? AND current_job_id=?")
           .params(project, job)
           .update();
+      settleAccounts(project);
+    }
+    return ACCEPTED;
+  }
+
+  @Transactional
+  public void finishArtifactDeletion(UUID job) {
+    var project =
+        db.sql(
+                """
+                SELECT p.project_id FROM project_deletion d JOIN project p USING(project_id) JOIN job j ON j.job_id=d.job_id
+                WHERE d.job_id=? AND p.status='DELETING' AND j.ingestion_result->>'status'='SUCCEEDED'
+                  AND NOT EXISTS(SELECT 1 FROM project_artifact_cleanup c WHERE c.cleanup_job_id=d.job_id AND c.completed_at IS NULL)
+                FOR UPDATE OF p
+                """)
+            .param(job)
+            .query(UUID.class)
+            .optional()
+            .orElse(null);
+    if (project == null) return;
+    purgeProject(project);
+    db.sql("UPDATE project_deletion SET finished_at=clock_timestamp() WHERE project_id=?")
+        .param(project)
+        .update();
+    db.sql("UPDATE job SET status='SUCCEEDED',completed_at=clock_timestamp() WHERE job_id=?")
+        .param(job)
+        .update();
+    settleAccounts(project);
+  }
+
+  private void settleAccounts(UUID project) {
     db.sql(
             "SELECT account_job_id FROM account_deletion_project WHERE project_id=? ORDER BY account_job_id")
         .param(project)
         .query(UUID.class)
         .list()
         .forEach(this::settle);
-    return ACCEPTED;
   }
 
   private void settle(UUID parent) {

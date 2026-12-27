@@ -23,6 +23,7 @@ public class ArtifactCleanup {
   private final ObjectProvider<S3Client> clients;
   private final String bucket;
   private final long retention;
+  private final com.weavo.control.project.application.ProjectDeletions deletions;
 
   public ArtifactCleanup(
       JdbcClient db,
@@ -31,13 +32,15 @@ public class ArtifactCleanup {
       ObjectProvider<S3Client> clients,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket,
       @Value("${weavo.s3.redrive-retention-seconds:${WEAVO_S3_REDRIVE_RETENTION_SECONDS:0}}")
-          long retention) {
+          long retention,
+      com.weavo.control.project.application.ProjectDeletions deletions) {
     this.db = db;
     this.transactions = transactions;
     this.json = json;
     this.clients = clients;
     this.bucket = bucket;
     this.retention = retention;
+    this.deletions = deletions;
   }
 
   @Scheduled(fixedDelayString = "${weavo.s3.cleanup-poll-ms:60000}")
@@ -287,5 +290,6 @@ public class ArtifactCleanup {
             "UPDATE project_artifact_cleanup SET completed_at=clock_timestamp() WHERE cleanup_job_id=? AND scope_id=? AND kind=?")
         .params(work.job(), work.scope(), work.kind())
         .update();
+    deletions.finishArtifactDeletion(work.job());
   }
 }
