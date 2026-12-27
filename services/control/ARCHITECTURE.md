@@ -50,7 +50,7 @@ classDiagram
 | `DELETE /control/v1/projects/{p}` | `ProjectDeletionService.start` | 예정 | confirm=true → 202 정리 job_id |
 | `GET /control/v1/projects/{p}/sources` | `ProjectController.sources` | 연결 | 프로젝트 → 연결별 ID·URL·진행 상태 |
 | `POST /control/v1/projects/{p}/sources` | `SourceChangeController.addSource` | 연결 | 분석 ID·예상 revision·URL → 201 새 연결·revision·작업 |
-| `DELETE /control/v1/projects/{p}/sources/{s}` | `CandidateService.markRemoval` | 예정 | 분석 ID·예상 revision → 삭제 후보와 새 revision |
+| `DELETE /control/v1/projects/{p}/sources/{s}` | `SourceChangeController.removeSource` | 연결 | 분석 ID·예상 revision → 삭제 후보와 새 revision |
 | `POST /control/v1/projects/{p}/analyses` | `AnalysisController.start` | 연결 | initial·연결 목록 → 202 분석과 작업 ID (initial·schema_revision·source_attachment) |
 | `GET /control/v1/projects/{p}/analyses/{a}` | `AnalysisCandidateController.find` | 연결 | 분석 ID → 진행률·후보·검증·샘플·삭제 영향 |
 | `POST /control/v1/projects/{p}/analyses/{a}/sources/{s}/retry` | `CandidateEditing.retry` | 연결 | 분석·연결 → 202 해당 출처 작업 ID |

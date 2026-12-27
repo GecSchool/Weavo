@@ -59,6 +59,17 @@ public class SourceChangeController {
     }
   }
 
+  @DeleteMapping("/sources/{s}")
+  public ResponseEntity<?> removeSource(
+      @PathVariable UUID p,
+      @PathVariable UUID s,
+      @RequestParam("analysis_id") UUID analysis,
+      @RequestParam("expected_revision") @Min(1) int revision,
+      @AuthenticationPrincipal Jwt user) {
+    return ResponseEntity.ok(
+        edits.markRemoval(UUID.fromString(user.getSubject()), p, analysis, revision, s));
+  }
+
   @ExceptionHandler(CandidateEditing.Unavailable.class)
   ResponseEntity<?> unavailable() {
     return ResponseEntity.notFound().build();

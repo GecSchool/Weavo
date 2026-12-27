@@ -143,6 +143,30 @@ public class CandidateEditing {
         () -> enqueue(st, st.revision, st.candidate, purpose, Set.of(source.toString()), rows));
   }
 
+  public record Removed(UUID analysisId, int candidateRevision) {}
+
+  @Transactional
+  public Removed markRemoval(UUID owner, UUID project, UUID analysis, int expected, UUID link) {
+    var state = lock(project, analysis, owner);
+    revision(state, expected);
+    if (!state.mode.equals("SOURCE_ATTACHMENT")
+        || !state.status.equals("READY")
+        || sources(state).values().stream().anyMatch(row -> row.validation.equals("PENDING")))
+      throw new Conflict(state.revision);
+    if (!db.sql(
+            "SELECT EXISTS(SELECT 1 FROM project_source WHERE project_id=? AND project_source_id=? AND status IN ('ACTIVE','NEEDS_REVIEW'))")
+        .params(project, link)
+        .query(Boolean.class)
+        .single()) throw new Unavailable();
+    if (db.sql(
+                "INSERT INTO source_removal_candidate(analysis_id,project_source_id) VALUES(?,?) ON CONFLICT DO NOTHING")
+            .params(analysis, link)
+            .update()
+        == 0) return new Removed(analysis, expected);
+    advance(state, state.candidate, Set.of());
+    return new Removed(analysis, expected + 1);
+  }
+
   public record Added(UUID projectSourceId, UUID analysisId, int candidateRevision, UUID jobId) {}
 
   @Transactional

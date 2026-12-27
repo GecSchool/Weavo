@@ -100,13 +100,29 @@ public record SourceChangeProbe(
             connector.get("selector").stringValue(),
             connector.at("/parser/code").stringValue())
         .update();
+    var links = new ArrayList<>(List.of(link));
+    if (in.has("message")) {
+      var retained = UUID.randomUUID();
+      db.sql(
+              "INSERT INTO project_source(project_source_id,project_id,source_id,submitted_list_url,status,connector_revision) VALUES(?,?,?,?,'ACTIVE',2)")
+          .params(retained, project, source, url)
+          .update();
+      db.sql(
+              """
+              INSERT INTO field_connector(project_source_id,schema_version,field_id,connector_revision,location,selector,extract_type,parser_code)
+              SELECT ?,schema_version,field_id,connector_revision,location,selector,extract_type,parser_code FROM field_connector WHERE project_source_id=?
+              """)
+          .params(retained, link)
+          .update();
+      links.add(retained);
+    }
     String path = "/control/v1/projects/" + project;
     var start =
         request(
             post(path + "/analyses")
                 .content(
                     json.writeValueAsString(
-                        Map.of("mode", "source_attachment", "project_source_ids", List.of(link)))),
+                        Map.of("mode", "source_attachment", "project_source_ids", links))),
             202);
     var analysis = UUID.fromString(start.path("analysis_id").stringValue());
     var candidate = path + "/analyses/" + analysis;
@@ -115,6 +131,14 @@ public record SourceChangeProbe(
       assertThat(current.get("fields")).isEqualTo(schema.get("fields"));
       return Map.of("schemaVersion", current.get("schema_version").intValue());
     }
+    boolean remove =
+        in.has("deleted")
+            || in.has("responses")
+            || in.has("deleteOnly")
+            || in.has("message")
+            || in.has("choice")
+            || in.has("deleting");
+    if (remove) return remove(in, project, link, analysis, config, version, path, candidate);
     int current = in.path("current").asInt(1);
     if (current != 1)
       db.sql("UPDATE analysis SET current_revision=? WHERE analysis_id=?")
@@ -154,6 +178,193 @@ public record SourceChangeProbe(
           "activeChanged",
           !active(link) || active(target));
     }
+    validateAddition(project, analysis, target, job, 2, config, newUrl);
+    var change = open(project, candidate, 2);
+    var collection = child(change, "collection.execute");
+    boolean failed = in.path("failed").asBoolean();
+    var write = collect(collection, target, version, failed);
+    close(project, change, failed ? 19 : 20, failed ? Map.of() : Map.of(target, write), null, null);
+    assertThat(active(link)).isTrue();
+    assertThat(active(target)).isEqualTo(!failed);
+    if (failed) return Map.of("activeChanged", !active(link), "newSourceActive", active(target));
+    return Map.of(
+        "reason",
+        collection.at("/payload/execution_reason").stringValue(),
+        "mode",
+        write.at("/payload/mode").stringValue(),
+        "collectionCount",
+        collection.at("/payload/projects").size());
+  }
+
+  private Object remove(
+      JsonNode in,
+      UUID project,
+      UUID link,
+      UUID analysis,
+      JsonNode config,
+      int version,
+      String path,
+      String candidate)
+      throws Exception {
+    when(inputs.deletionCount(project, link)).thenReturn(in.path("impact").asLong(4));
+    if (in.has("responses"))
+      when(inputs.deletionCount(project, link))
+          .thenThrow(new IllegalStateException("503"))
+          .thenReturn(in.get("impact").longValue());
+    var marked =
+        request(
+            delete(path + "/sources/" + link)
+                .queryParam("analysis_id", analysis.toString())
+                .queryParam("expected_revision", "1"),
+            200);
+    int revision = marked.get("candidate_revision").intValue();
+    if (in.has("choice")) {
+      var prior = UUID.randomUUID();
+      var previous = UUID.randomUUID();
+      db.sql(
+              "INSERT INTO analysis(analysis_id,project_id,mode,current_revision,status) VALUES(?,?,'INITIAL',1,'APPROVED')")
+          .params(previous, project)
+          .update();
+      db.sql(
+              "INSERT INTO job(job_id,project_id,analysis_id,job_type,status) VALUES(?,?,?,'CHANGE','RUNNING')")
+          .params(prior, project, previous)
+          .update();
+      db.sql(
+              "INSERT INTO approved_change(change_job_id,project_id,analysis_id,candidate_revision,candidate_settings,approved_samples) VALUES(?,?,?,1,'{}','[]')")
+          .params(prior, project, previous)
+          .update();
+      var blocked =
+          request(
+              post(candidate + "/approve")
+                  .content(json.createObjectNode().put("candidate_revision", revision).toString()),
+              409);
+      assertThat(blocked.at("/error/code").stringValue()).isEqualTo("PREVIOUS_CHANGE_PENDING");
+      var view = request(get(candidate), 200);
+      return Map.of(
+          "canEdit",
+          view.path("source_removal_preview").isObject(),
+          "canApprove",
+          view.path("approval_block").isNull(),
+          "outbox",
+          outbox(analysis));
+    }
+    var preview = request(get(candidate), 200).at("/source_removal_preview/sources/0");
+    if (in.has("deleted"))
+      return Map.of(
+          "removed",
+          active(link) ? 0 : 1,
+          "displayCount",
+          preview.get("record_count").longValue(),
+          "outbox",
+          outbox(analysis));
+    if (in.has("responses")) {
+      var retry = request(get(candidate), 200).at("/source_removal_preview/sources/0");
+      assertThat(preview.get("status").stringValue()).isEqualTo("UNAVAILABLE");
+      assertThat(retry.get("status").stringValue()).isEqualTo("READY");
+      var observation = new LinkedHashMap<String, Object>();
+      observation.put(
+          "firstCount",
+          preview.get("record_count").isNull() ? null : preview.get("record_count").longValue());
+      observation.put("retryCount", retry.get("record_count").longValue());
+      observation.put("removed", active(link) ? 0 : 1);
+      return observation;
+    }
+    var additions = new ArrayList<UUID>();
+    for (int i = 0; i < in.path("adding").asInt(0); i++) {
+      String url = "https://addition" + i + ".example/list";
+      var added =
+          request(
+              post(path + "/sources")
+                  .content(
+                      json.createObjectNode()
+                          .put("analysis_id", analysis.toString())
+                          .put("expected_revision", revision)
+                          .put("list_url", url)
+                          .toString()),
+              201);
+      var id = UUID.fromString(added.get("project_source_id").stringValue());
+      revision = added.get("candidate_revision").intValue();
+      validateAddition(
+          project,
+          analysis,
+          id,
+          UUID.fromString(added.get("job_id").stringValue()),
+          revision,
+          config,
+          url);
+      additions.add(id);
+    }
+    var change = open(project, candidate, revision);
+    var queued = children(change, "collection.execute");
+    if (in.has("deleteOnly")) {
+      assertThat(active(link)).isTrue();
+      return Map.of(
+          "operation",
+          child(change, "dataset.apply", "UPDATE_SOURCES").at("/payload/operation").stringValue(),
+          "collections",
+          queued.size());
+    }
+    if (in.has("deleting")) {
+      var succeeded = new LinkedHashMap<UUID, ObjectNode>();
+      int count = 0;
+      for (var crawl : queued) {
+        var id = UUID.fromString(crawl.at("/payload/projects/0/project_source_id").stringValue());
+        boolean fail = count++ >= in.path("success").intValue();
+        var result = collect(crawl, id, version, fail);
+        if (!fail) succeeded.put(id, result);
+      }
+      assertThat(
+              db.sql(
+                      "SELECT count(*) FROM outbox JOIN job USING(job_id) WHERE parent_job_id=? AND payload->'payload'->>'operation'='UPDATE_SOURCES'")
+                  .param(change)
+                  .query(Integer.class)
+                  .single())
+          .isZero();
+      close(project, change, 20, succeeded, null, null);
+      return Map.of(
+          "deletions",
+          active(link) ? 0 : 1,
+          "successfulAdditions",
+          additions.stream().filter(this::active).count());
+    }
+    var write = child(change, "dataset.apply", "UPDATE_SOURCES");
+    var result = Messages.resultFor(write, in.get("message").stringValue());
+    var payload = (ObjectNode) result.get("payload");
+    payload
+        .put("project_id", project.toString())
+        .put("change_job_id", change.toString())
+        .put("schema_version", version);
+    payload.set("active_project_source_ids", write.at("/payload/final_project_source_ids"));
+    assertThat(ends.receive(result)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
+    assertThat(ends.receive(result)).isEqualTo(InitialAnalysisResults.Outcome.DUPLICATE);
+    close(project, change, payload.get("dataset_revision").longValue(), Map.of(), write, link);
+    assertThat(active(link)).isFalse();
+    return Map.of(
+        "datasetRevision",
+        payload.get("dataset_revision").longValue(),
+        "activeSources",
+        db.sql("SELECT count(*) FROM project_source WHERE project_id=? AND status='ACTIVE'")
+            .param(project)
+            .query(Integer.class)
+            .single());
+  }
+
+  private List<String> outbox(UUID analysis) {
+    return db.sql("SELECT message_type FROM outbox JOIN job USING(job_id) WHERE analysis_id=?")
+        .param(analysis)
+        .query(String.class)
+        .list();
+  }
+
+  private void validateAddition(
+      UUID project,
+      UUID analysis,
+      UUID target,
+      UUID job,
+      int revision,
+      JsonNode config,
+      String newUrl) {
+    var command = command(job);
     var event = Messages.example("analysis.completed");
     var payload = (ObjectNode) event.get("payload");
     var attempt = UUID.fromString(payload.get("attempt_id").stringValue());
@@ -162,7 +373,7 @@ public record SourceChangeProbe(
         .put("analysis_id", analysis.toString())
         .put("project_id", project.toString())
         .put("purpose", "ADD_SOURCE")
-        .put("revision", 2)
+        .put("revision", revision)
         .putNull("recommendation_sample_count");
     var proposed = (ObjectNode) command.at("/payload/current_candidate").deepCopy();
     var newConfig = (ObjectNode) config.deepCopy();
@@ -175,7 +386,9 @@ public record SourceChangeProbe(
     var key =
         "analysis/"
             + analysis
-            + "/revisions/2/"
+            + "/revisions/"
+            + revision
+            + "/"
             + target
             + "/"
             + job
@@ -189,11 +402,18 @@ public record SourceChangeProbe(
             .put("project_id", project.toString())
             .put("project_source_id", target.toString())
             .put("analysis_id", analysis.toString())
-            .put("revision", 2);
+            .put("revision", revision);
     when(objects.read(any(), eq(key))).thenReturn(sample);
     leases.claim("ANALYSIS", job, attempt);
     assertThat(edits.receive(event)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
-    var approval = request(post(candidate + "/approve").content("{\"candidate_revision\":2}"), 202);
+  }
+
+  private UUID open(UUID project, String candidate, int revision) throws Exception {
+    var approval =
+        request(
+            post(candidate + "/approve")
+                .content(json.createObjectNode().put("candidate_revision", revision).toString()),
+            202);
     var change = UUID.fromString(approval.get("job_id").stringValue());
     var begin = child(change, "dataset.apply");
     var opened = Messages.resultFor(begin, "dataset-end-result");
@@ -206,7 +426,11 @@ public record SourceChangeProbe(
         .put("dataset_revision", 19)
         .putArray("committed_appends");
     assertThat(changes.receive(opened)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
-    var collection = child(change, "collection.execute");
+    return change;
+  }
+
+  private ObjectNode collect(ObjectNode command, UUID target, int version, boolean failed) {
+    var collection = command;
     var collectionId = UUID.fromString(collection.get("job_id").stringValue());
     var targetInfo = collection.at("/payload/projects/0");
     assertThat(targetInfo.get("project_source_id").stringValue()).isEqualTo(target.toString());
@@ -225,35 +449,59 @@ public record SourceChangeProbe(
     leases.claim("COLLECTION", collectionId, UUID.fromString(body.get("attempt_id").stringValue()));
     assertThat(collections.receive(result)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
     var write = child(collectionId, "ingestion.execute");
-    boolean failed = in.path("failed").asBoolean();
     var completion = RevisionProbe.completion(write, failed ? 0 : 1);
     if (!failed) ((ObjectNode) completion.get("payload")).put("dataset_revision", 20);
     assertThat(appends.receive(completion)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
+    return write;
+  }
+
+  private void close(
+      UUID project,
+      UUID change,
+      long datasetRevision,
+      Map<UUID, ObjectNode> writes,
+      ObjectNode removal,
+      UUID removed) {
     var end = child(change, "dataset.apply");
     var closed = Messages.resultFor(end, "dataset-end-result");
     var finalBody = (ObjectNode) closed.get("payload");
     finalBody
         .put("project_id", project.toString())
         .put("change_job_id", change.toString())
-        .put("dataset_revision", failed ? 19 : 20);
+        .put("dataset_revision", datasetRevision);
     finalBody.set("disposition", end.at("/payload/disposition"));
     var committed = finalBody.putArray("committed_appends");
-    if (!failed)
-      committed
+    writes.forEach((target, write) ->
+        committed
+            .addObject()
+            .put("project_source_id", target.toString())
+            .set("job_id", write.get("job_id")));
+    if (removal != null)
+      finalBody
+          .putArray("committed_deletions")
           .addObject()
-          .put("project_source_id", target.toString())
-          .put("job_id", write.get("job_id").stringValue());
+          .put("project_source_id", removed.toString())
+          .set("job_id", removal.get("job_id"));
     assertThat(ends.receive(closed)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
-    assertThat(active(link)).isTrue();
-    assertThat(active(target)).isEqualTo(!failed);
-    if (failed) return Map.of("activeChanged", !active(link), "newSourceActive", active(target));
-    return Map.of(
-        "reason",
-        collection.at("/payload/execution_reason").stringValue(),
-        "mode",
-        write.at("/payload/mode").stringValue(),
-        "collectionCount",
-        collection.at("/payload/projects").size());
+    assertThat(ends.receive(closed)).isEqualTo(InitialAnalysisResults.Outcome.DUPLICATE);
+  }
+
+  private List<ObjectNode> children(UUID parent, String command) {
+    return db.sql(
+            "SELECT payload::text FROM outbox JOIN job USING(job_id) WHERE parent_job_id=? AND message_type=? ORDER BY job_id")
+        .params(parent, command)
+        .query((r, n) -> (ObjectNode) json.readTree(r.getString(1)))
+        .list();
+  }
+
+  private ObjectNode child(UUID parent, String type, String operation) {
+    return (ObjectNode)
+        json.readTree(
+            db.sql(
+                    "SELECT payload::text FROM outbox JOIN job USING(job_id) WHERE parent_job_id=? AND message_type=? AND outbox.payload->'payload'->>'operation'=?")
+                .params(parent, type, operation)
+                .query(String.class)
+                .single());
   }
 
   private boolean active(UUID link) {

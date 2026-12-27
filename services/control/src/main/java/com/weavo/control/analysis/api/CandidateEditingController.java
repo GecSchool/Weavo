@@ -77,6 +77,9 @@ public class CandidateEditingController {
     } catch (CandidateApproval.PreviousChangePending pending) {
       return ResponseEntity.status(409)
           .body(ApiError.of("PREVIOUS_CHANGE_PENDING", "이전 변경의 종료 확인을 기다리고 있습니다.", true));
+    } catch (CandidateApproval.RemovalPreviewUnavailable unavailable) {
+      return ResponseEntity.status(503)
+          .body(ApiError.of("SOURCE_REMOVAL_PREVIEW_UNAVAILABLE", "삭제 영향 조회를 다시 시도해 주세요.", true));
     } catch (CandidateApproval.ValidationIncomplete invalid) {
       return ResponseEntity.unprocessableContent()
           .body(ApiError.of("VALIDATION_INCOMPLETE", "포함된 모든 출처의 현재 검증 결과가 필요합니다.", false));
