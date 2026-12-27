@@ -18,6 +18,7 @@ public class CandidateApproval {
   public static class RemovalPreviewUnavailable extends RuntimeException {}
 
   private final SourceRemovalPreview removals;
+  private final com.weavo.control.collection.application.DatasetCommands datasetCommands;
   private final JdbcClient db;
   private final CandidateEditing candidates;
   private final ObjectMapper json;
@@ -36,10 +37,12 @@ public class CandidateApproval {
       StoredRepairCandidates repairs,
       TransactionTemplate transactions,
       SourceRemovalPreview removals,
+      com.weavo.control.collection.application.DatasetCommands datasetCommands,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     if (window < 1) throw new IllegalArgumentException("Approval start window must be positive");
     this.revisions = revisions;
     this.removals = removals;
+    this.datasetCommands = datasetCommands;
     this.repairs = repairs;
     this.transactions = transactions;
     this.mappings = mappings;
@@ -76,6 +79,16 @@ public class CandidateApproval {
             .query(UUID.class)
             .optional();
     if (existing.isPresent()) return existing.get();
+    var metadata =
+        db.sql(
+                """
+                SELECT j.job_id FROM job j JOIN outbox o USING(job_id) WHERE j.analysis_id=?
+                  AND o.message_type='dataset.apply' AND o.payload->'payload'->>'operation'='UPDATE_SCHEMA_METADATA'
+                """)
+            .param(analysis)
+            .query(UUID.class)
+            .optional();
+    if (metadata.isPresent()) return metadata.get();
     if (db.sql(
             "SELECT EXISTS(SELECT 1 FROM approved_change WHERE project_id=? AND end_confirmed_at IS NULL)")
         .param(project)
@@ -135,7 +148,10 @@ public class CandidateApproval {
     if (samples == null || samples.size() != targets.size()) throw new ValidationIncomplete();
 
     boolean isRevision = state.mode().equals("SCHEMA_REVISION");
-    int previous = isRevision || attachment ? revisions.checkApproval(state, published) : 0;
+    var version = isRevision || attachment ? revisions.checkApproval(state, published) : null;
+    int previous = version == null ? 0 : version.version();
+    if (version != null && version.metadataOnly())
+      return publishMetadata(state, published, previous);
     int target = attachment ? previous : Math.incrementExact(previous);
     var parent = UUID.randomUUID();
     var child = UUID.randomUUID();
@@ -213,5 +229,32 @@ public class CandidateApproval {
         .params(parent, project)
         .update();
     return parent;
+  }
+
+  private UUID publishMetadata(
+      CandidateEditing.State state, tools.jackson.databind.JsonNode published, int version) {
+    var metadata = published.path("schema_metadata_revision");
+    if (!metadata.isIntegralNumber() || !metadata.canConvertToLong() || metadata.longValue() < 0)
+      throw new ValidationIncomplete();
+    var request =
+        json.createObjectNode()
+            .put("project_id", state.project().toString())
+            .put("operation", "UPDATE_SCHEMA_METADATA")
+            .putNull("change_job_id")
+            .put("expected_schema_version", version)
+            .put("expected_metadata_revision", metadata.longValue());
+    var fields = request.putArray("fields");
+    for (var f : state.candidate().at("/schema/fields")) {
+      var field = (tools.jackson.databind.node.ObjectNode) f.deepCopy();
+      fields.add(field.retain("field_id", "display_name", "description", "display_order"));
+    }
+    var job = datasetCommands.enqueue(state.project(), state.analysis(), null, request);
+    db.sql("UPDATE analysis SET status='APPROVED' WHERE analysis_id=?")
+        .param(state.analysis())
+        .update();
+    db.sql("UPDATE project SET current_job_id=?,status='APPLYING' WHERE project_id=?")
+        .params(job, state.project())
+        .update();
+    return job;
   }
 }

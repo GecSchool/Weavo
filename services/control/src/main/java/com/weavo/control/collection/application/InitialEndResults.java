@@ -19,11 +19,17 @@ public class InitialEndResults {
   private final JdbcClient db;
   private final RecheckRequests rechecks;
   private final SourceRemovalResults removals;
+  private final SchemaMetadataResults metadata;
 
-  public InitialEndResults(JdbcClient db, RecheckRequests rechecks, SourceRemovalResults removals) {
+  public InitialEndResults(
+      JdbcClient db,
+      RecheckRequests rechecks,
+      SourceRemovalResults removals,
+      SchemaMetadataResults metadata) {
     this.db = db;
     this.rechecks = rechecks;
     this.removals = removals;
+    this.metadata = metadata;
   }
 
   private record Change(
@@ -42,6 +48,8 @@ public class InitialEndResults {
   @Transactional
   public Outcome receive(JsonNode event) {
     var result = event.path("payload");
+    if ("UPDATE_SCHEMA_METADATA".equals(result.path("operation").asText("")))
+      return metadata.receive(event);
     if (!"dataset.applied".equals(event.path("event_type").asString(""))
         || !"END_CHANGE".equals(result.path("operation").asString("")))
       return removals.receive(event);
