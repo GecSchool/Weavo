@@ -185,8 +185,7 @@ public class CandidateApproval {
       return parent;
     }
     mappings.connect(project, targets, configs);
-    db.sql(
-            "UPDATE project SET source_mapping_revision=source_mapping_revision+1,current_job_id=?,status='APPLYING' WHERE project_id=?")
+    db.sql("UPDATE project SET current_job_id=?,status='APPLYING' WHERE project_id=?")
         .params(parent, project)
         .update();
     return parent;

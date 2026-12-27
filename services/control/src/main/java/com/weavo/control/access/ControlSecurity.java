@@ -29,7 +29,19 @@ public class ControlSecurity {
   SecurityFilterChain dataAccess(
       HttpSecurity http, ObjectMapper mapper, @Value("${weavo.data.token}") String token)
       throws Exception {
-    return WebApiSecurity.internalRead(http, mapper, "/internal/v1/projects/{p}/access", token);
+    var paths =
+        org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+            .withDefaults();
+    var get = org.springframework.http.HttpMethod.GET;
+    return WebApiSecurity.internal(
+        http,
+        mapper,
+        new org.springframework.security.web.util.matcher.OrRequestMatcher(
+            paths.matcher(get, "/internal/v1/projects/{p}/access"),
+            paths.matcher(get, "/internal/v1/projects/{p}/source-mappings"),
+            paths.matcher(
+                org.springframework.http.HttpMethod.POST, "/internal/v1/project-sources:resolve")),
+        token);
   }
 
   @Bean
