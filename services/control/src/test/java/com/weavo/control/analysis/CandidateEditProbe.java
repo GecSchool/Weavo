@@ -98,7 +98,7 @@ public record CandidateEditProbe(
       return approval(in, project, analysis, source, originalJob, url, rev);
     var body = json.createObjectNode().put("expected_revision", in.path("expected").asInt(rev));
     var originalSample = row.get("sample_ref");
-    if (in.has("failed") || in.has("message")) {
+    if (in.has("failed") || in.has("message") || in.has("exclude")) {
       var other = UUID.randomUUID();
       db.sql(
               "INSERT INTO project_source(project_source_id,project_id,submitted_list_url,status) VALUES(?,?,'https://other.example','PENDING')")
@@ -113,6 +113,48 @@ public record CandidateEditProbe(
               in.has("message") ? "PASSED" : "FAILED",
               in.has("message") ? "SUCCEEDED" : "FAILED")
           .update();
+      if (in.has("exclude")) {
+        body.putArray("excluded_project_source_ids").add(other.toString());
+        db.sql(
+                "UPDATE source_validation SET validation_status='PENDING' WHERE analysis_id=? AND project_source_id=?")
+            .params(analysis, source)
+            .update();
+        var response = call(patch(url + "/candidate"), body);
+        assertThat(response.status).as(response.data.toString()).isEqualTo(202);
+        assertThat(call(patch(url + "/candidate"), body).status).isEqualTo(409);
+        assertThat(revision(analysis)).isEqualTo(rev + 1);
+        var job =
+            db.sql("SELECT job_id FROM job WHERE analysis_id=? AND status='QUEUED'")
+                .param(analysis)
+                .query(UUID.class)
+                .single();
+        var command = command(job);
+        assertThat(command.path("purpose").stringValue()).isEqualTo("REVALIDATE");
+        var targets =
+            command
+                .path("sources")
+                .valueStream()
+                .map(s -> s.path("project_source_id").stringValue())
+                .toList();
+        var excluded =
+            candidate(analysis)
+                .path("excluded_project_source_ids")
+                .valueStream()
+                .map(JsonNode::stringValue)
+                .toList();
+        assertThat(targets).containsExactly(source.toString());
+        assertThat(excluded).containsExactly(other.toString());
+        assertThat(complete(event, originalJob, "REVALIDATE", rev, true))
+            .isNotEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
+        assertThat(revision(analysis)).isEqualTo(rev + 1);
+        return Map.of(
+            "validationTargets",
+            targets.stream().map(id -> in.path("remaining").get(0).stringValue()).toList(),
+            "excluded",
+            excluded.stream().map(id -> in.path("exclude").stringValue()).toList(),
+            "outbox",
+            outbox(analysis));
+      }
     }
     if (retry) {
       var first = call(post(url + "/sources/" + source + "/retry"), null);
