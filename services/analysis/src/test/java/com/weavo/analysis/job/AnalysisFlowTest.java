@@ -15,6 +15,10 @@ class AnalysisFlowTest {
     return FlowSuite.tests(
         "analysis",
         Map.of(
+            "repair",
+            com.weavo.analysis.approval.application.RecoveryAnalysisTest::recover,
+            "analysis-heartbeat",
+            com.weavo.worker.application.AnalysisDeliveryProbe::observe,
             "analysis-recommend",
             com.weavo.worker.application.AnalysisDeliveryProbe::observe,
             "analysis-storage-fail",

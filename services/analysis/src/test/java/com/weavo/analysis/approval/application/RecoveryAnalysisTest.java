@@ -41,7 +41,69 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
-class RecoveryAnalysisTest {
+public class RecoveryAnalysisTest {
+  public static Object recover(tools.jackson.databind.JsonNode in) throws Exception {
+    var storage = new LinkedHashMap<String, byte[]>();
+    var artifacts = artifacts(storage);
+    var targets = new ArrayList<TestTarget>();
+    var observed = new LinkedHashMap<String, List<String>>();
+    for (int i = 0; i < in.path("available").size(); i++) {
+      int count = in.path("available").get(i).intValue();
+      var values = IntStream.range(0, Math.max(count, 1)).mapToObj(n -> "Notice " + n).toList();
+      var target = target(values.subList(0, count));
+      if (count == 0) {
+        assertThat(in.path("sample").get(i).booleanValue()).isTrue();
+        var approved = FinalAnalysis.source(target.baseline().schema(), target.config());
+        var command = request(Purpose.REPAIR_CONNECTOR, List.of(target));
+        target =
+            target.withSample(
+                new ApprovalSamples(artifacts)
+                    .save(
+                        id(),
+                        command,
+                        command.projectId(),
+                        target.baseline().projectSourceId(),
+                        verify(approved, values).samples(),
+                        attempt()));
+      }
+      targets.add(target);
+      observed.put(target.fieldId(), values.subList(0, in.path("matched").get(i).intValue()));
+    }
+    var repair =
+        new RecoveryAnalysis(
+            (approved, previous, failure, purpose, shared, attempt) ->
+                proposal(targets.getFirst(), ".fixed-list", ".title"),
+            (rules, comparison, attempt) ->
+                verify(rules, observed.get(rules.fields().getFirst().connector().fieldId())),
+            (rules, purpose, affected, comparison, attempt) -> {
+              throw new AssertionError("Shared navigation only");
+            },
+            artifacts);
+    var result = repair.execute(id(), request(Purpose.REPAIR_NAVIGATION, targets), attempt());
+    boolean canApply = "SUCCEEDED".equals(result.status()) && result.candidate() != null;
+    var reviews = new ArrayList<Integer>();
+    for (var row : result.sourceResults()) {
+      if ("FAILED".equals(row.validationStatus())) {
+        assertThat(row.error().details()).containsEntry("reason", "RECOVERY_VALUES_MISMATCH");
+        assertThat(result.schemaChangeRequired()).isFalse();
+        int index =
+            targets.stream()
+                .map(s -> s.baseline().projectSourceId())
+                .toList()
+                .indexOf(row.projectSourceId());
+        assertThat(index).isNotNegative();
+        reviews.add(index);
+      }
+    }
+    assertThat(result.sourceResults()).hasSize(targets.size());
+    if (canApply) {
+      assertThat(result.candidate().sourceConfigs()).hasSize(targets.size());
+      assertThat(reviews).isEmpty();
+      return Map.of("canApply", true);
+    }
+    return Map.of("canApply", false, "reviewIndexes", reviews);
+  }
+
   private static final String URL = "https://source.example/notices";
   private static final Instant NOW = Instant.parse("2026-11-24T00:00:00Z");
 
