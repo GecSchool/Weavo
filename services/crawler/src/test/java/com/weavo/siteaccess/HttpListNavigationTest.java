@@ -51,6 +51,22 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 public class HttpListNavigationTest {
+  public static Object backoff(tools.jackson.databind.JsonNode in) throws Exception {
+    var codes = in.path("siteResponses");
+    var times = new java.util.concurrent.CopyOnWriteArrayList<Long>();
+    try (var site = new TestSite(Map.of("/list", page("A", "")), codes, times)) {
+      var budget = new WorkBudget(Instant.now().plusSeconds(20), () -> false, deadline -> {});
+      site.access((uri, work) -> () -> {}).open(budget).fetchHtml(site.url("/list"));
+      var delays = new java.util.ArrayList<Long>();
+      for (int i = 1; i < times.size(); i++) {
+        double seconds = (times.get(i) - times.get(i - 1)) / 1e9;
+        assertThat(seconds).isGreaterThanOrEqualTo(i == 1 ? 2 : 5);
+        delays.add(Math.round(seconds));
+      }
+      return Map.of("delaysSeconds", delays, "requests", site.requests.size());
+    }
+  }
+
   public static Object nullSkip(tools.jackson.databind.JsonNode in) throws Exception {
     try (var site = new TestSite(Map.of("/list", page("미기재", "") + page("금액42", "")))) {
       var url = site.url("/list");
@@ -1045,6 +1061,12 @@ public class HttpListNavigationTest {
     private final List<String> requests = new CopyOnWriteArrayList<>();
 
     private TestSite(Map<String, String> pages) throws IOException {
+      this(pages, null, null);
+    }
+
+    private TestSite(
+        Map<String, String> pages, tools.jackson.databind.JsonNode codes, List<Long> times)
+        throws IOException {
       local = InetAddress.getByAddress(new byte[] {127, 0, 0, 1});
       server = HttpServer.create(new InetSocketAddress(local, 0), 0);
       server.createContext(
@@ -1054,6 +1076,14 @@ public class HttpListNavigationTest {
               String path = exchange.getRequestURI().toString();
               if (!path.equals("/robots.txt")) {
                 requests.add(path);
+                if (codes != null) {
+                  times.add(System.nanoTime());
+                  var code = codes.get(times.size() - 1).intValue();
+                  if (code != 200) {
+                    exchange.sendResponseHeaders(code, -1);
+                    return;
+                  }
+                }
               }
               String body = pages.get(path);
               if (body == null) {
