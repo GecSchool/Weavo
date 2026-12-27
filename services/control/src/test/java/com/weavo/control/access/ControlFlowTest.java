@@ -733,6 +733,33 @@ class ControlFlowTest {
             "control-resolve", "control-resolve-approved", "control-access", "control-bad-token"))
       bindings.put(id, input -> mappings.observe(id, input));
     bindings.put("settings", this::settings);
+    var races =
+        new CollectionResultProbe(
+            db, json, transactions, ledger, leases, collectionResults, bucket);
+    bindings.put(
+        "race",
+        in ->
+            races.race(
+                in,
+                outbox,
+                (sqs, receiver) ->
+                    new com.weavo.control.analysis.infrastructure.AnalysisResultListener(
+                        sqs,
+                        "result",
+                        json,
+                        results,
+                        editResults,
+                        initialChanges,
+                        receiver,
+                        appends,
+                        ends,
+                        rechecks,
+                        repairResults,
+                        connectorSync,
+                        revisionStart,
+                        revisionWrites,
+                        revisionResults,
+                        observations)));
     return FlowSuite.tests("control", bindings);
   }
 
