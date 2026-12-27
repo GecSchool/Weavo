@@ -731,7 +731,83 @@ class ControlFlowTest {
         List.of(
             "control-resolve", "control-resolve-approved", "control-access", "control-bad-token"))
       bindings.put(id, input -> mappings.observe(id, input));
+    bindings.put("settings", this::settings);
     return FlowSuite.tests("control", bindings);
+  }
+
+  private Object settings(JsonNode in) {
+    return transactions.execute(tx -> {
+      tx.setRollbackOnly();
+      try {
+        var owner = recheckOwner();
+        var fixture = manualFixture();
+        var owned = new ArrayList<UUID>();
+        var foreign = new ArrayList<UUID>();
+        for (int i = 0; i < in.path("owned").asInt(1); i++) owned.add(fixture.project(owner));
+        for (int i = 0; i < in.path("notOwned").asInt(1); i++)
+          foreign.add(fixture.project(UUID.randomUUID()));
+        String path = "/control/v1/projects";
+        String auth = "Bearer recheck-flow";
+        var list =
+            json.readTree(
+                    mvc.perform(get(path).header("Authorization", auth))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsByteArray())
+                .get("projects");
+        var ids =
+            list.valueStream()
+                .map(v -> UUID.fromString(v.get("project_id").stringValue()))
+                .toList();
+        if (in.has("owned"))
+          return Map.of(
+              "listed", ids.size(), "foreign", ids.stream().filter(foreign::contains).count());
+        var id = owned.getFirst();
+        db.sql("UPDATE project SET email_enabled=true WHERE project_id=?").param(id).update();
+        var body =
+            json.createObjectNode()
+                .put("name", in.get("name").stringValue())
+                .put("email_enabled", in.get("emailEnabled").booleanValue());
+        var request =
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+                    path + "/" + id)
+                .header("Authorization", auth)
+                .contentType("application/json");
+        mvc.perform(request.content(body.toString())).andExpect(status().isOk());
+        mvc.perform(request.content("{\"purpose\":\"other\"}")).andExpect(status().isBadRequest());
+        mvc.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+                        path + "/" + foreign.getFirst())
+                    .header("Authorization", auth)
+                    .contentType("application/json")
+                    .content(body.toString()))
+            .andExpect(status().isNotFound());
+        var detail =
+            json.readTree(
+                mvc.perform(get(path + "/" + id).header("Authorization", auth))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsByteArray());
+        assertThat(detail.get("status").stringValue()).isEqualTo("ACTIVE");
+        assertThat(
+                db.sql("SELECT count(*) FROM outbox JOIN job USING(job_id) WHERE project_id=?")
+                    .param(id)
+                    .query(Integer.class)
+                    .single())
+            .isZero();
+        return Map.of(
+            "emailEnabled",
+            detail.get("email_enabled").booleanValue(),
+            "name",
+            detail.get("name").stringValue(),
+            "purposeChanged",
+            !detail.get("purpose").stringValue().equals("notices"));
+      } catch (Exception e) {
+        throw new AssertionError(e);
+      }
+    });
   }
 
   private Object observeCreation(JsonNode input) {

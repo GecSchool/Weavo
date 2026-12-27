@@ -39,6 +39,34 @@ public class ProjectController {
     return ResponseEntity.ok(ProjectResponse.from(project.get()));
   }
 
+  @org.springframework.web.bind.annotation.PatchMapping("/control/v1/projects/{p}")
+  public ResponseEntity<?> update(
+      @PathVariable("p") @Pattern(regexp = UUID_V4) String id,
+      @AuthenticationPrincipal Jwt token,
+      @org.springframework.web.bind.annotation.RequestBody tools.jackson.databind.JsonNode body) {
+    var name = body.path("name");
+    var enabled = body.path("email_enabled");
+    if (!body.isObject()
+        || body.isEmpty()
+        || body.size() != (body.has("name") ? 1 : 0) + (body.has("email_enabled") ? 1 : 0)
+        || (body.has("name")
+            && (!name.isString()
+                || name.stringValue().isBlank()
+                || name.stringValue().indexOf(0) >= 0))
+        || (body.has("email_enabled") && !enabled.isBoolean())) {
+      return ResponseEntity.badRequest()
+          .body(ApiError.of("INVALID_REQUEST", "이름과 이메일 알림 설정만 변경할 수 있습니다.", false));
+    }
+    var project =
+        projects.update(
+            UUID.fromString(id),
+            UUID.fromString(token.getSubject()),
+            name.stringValue(),
+            enabled.isBoolean() ? enabled.booleanValue() : null);
+    if (project.isEmpty()) return notFound();
+    return ResponseEntity.ok(ProjectResponse.from(project.get()));
+  }
+
   @GetMapping("/control/v1/projects/{p}/sources")
   public ResponseEntity<?> sources(
       @PathVariable("p") @Pattern(regexp = UUID_V4) String id, @AuthenticationPrincipal Jwt token) {
