@@ -100,7 +100,18 @@ public class RecordQuery {
         });
   }
 
-  /** published와 같은 REPEATABLE READ 트랜잭션에서 호출해야 시점이 맞는다. */
+  public boolean isPublic(UUID projectId, int version, long recordId) {
+    return db.sql(
+            """
+            SELECT EXISTS (SELECT 1 FROM record WHERE project_id = ? AND record_id = ?
+              AND schema_version = ? AND prepare_job_id IS NULL)
+            """)
+        .params(projectId, recordId, version)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** published와 같은 REPEATABLE READ 트랜잭션에서 호출해야 시점이 맞는다. after가 있으면 정렬 순서에서 그 레코드 다음부터 읽는다. */
   @Transactional(propagation = Propagation.MANDATORY)
   public List<Row> list(
       UUID projectId,
@@ -108,6 +119,7 @@ public class RecordQuery {
       List<RecordField> selected,
       List<RecordFilter> filters,
       RecordSort sort,
+      Long after,
       int limit) {
     var conditions = new StringBuilder();
     var params = new LinkedHashMap<String, Object>();
@@ -118,19 +130,38 @@ public class RecordQuery {
     }
     var direction = sort.ascending() ? " ASC" : " DESC";
     // record_id는 유일하고 null이 없어 기본 키 순서만으로 정렬한다.
-    var order =
-        sort.field().name().equals("record_id")
-            ? ""
-            : value(sort.field()) + direction + " NULLS LAST, ";
+    boolean byId = sort.field().name().equals("record_id");
+    var key = value(sort.field());
+    var order = byId ? "" : key + direction + " NULLS LAST, ";
+    var last = "";
+    if (after != null) {
+      params.put("after", after);
+      var beyond = sort.ascending() ? " > " : " < ";
+      var laterId = "r.record_id" + beyond + ":after";
+      if (byId) {
+        conditions.append(" AND ").append(laterId);
+      } else {
+        // 정렬값을 DB 안에서만 비교해 큰 수와 나노초의 정밀도를 유지한다.
+        last =
+            "WITH last AS MATERIALIZED (SELECT "
+                + key
+                + " AS key FROM record r WHERE r.project_id = :project AND r.record_id = :after) ";
+        var lastKey = "(SELECT key FROM last)";
+        conditions.append(
+            " AND CASE WHEN %2$s IS NULL THEN %1$s IS NULL AND %4$s ELSE %1$s IS NULL OR %1$s%3$s%2$s OR (%1$s = %2$s AND %4$s) END"
+                .formatted(key, lastKey, beyond, laterId));
+      }
+    }
     var sql =
-        """
-        SELECT r.record_id, r.project_source_id, r.source_url, r.collected_at,
-               ARRAY(SELECT (r.field_values -> s.field_id)::text
-                     FROM unnest(:selected::text[]) WITH ORDINALITY s(field_id, position)
-                     ORDER BY s.position) AS field_json
-        FROM record r
-        WHERE r.project_id = :project AND r.schema_version = :version AND r.prepare_job_id IS NULL
-        """
+        last
+            + """
+            SELECT r.record_id, r.project_source_id, r.source_url, r.collected_at,
+                   ARRAY(SELECT (r.field_values -> s.field_id)::text
+                         FROM unnest(:selected::text[]) WITH ORDINALITY s(field_id, position)
+                         ORDER BY s.position) AS field_json
+            FROM record r
+            WHERE r.project_id = :project AND r.schema_version = :version AND r.prepare_job_id IS NULL
+            """
             + conditions
             + (" ORDER BY " + order + "r.record_id" + direction + " LIMIT :limit");
     return db.sql(sql)

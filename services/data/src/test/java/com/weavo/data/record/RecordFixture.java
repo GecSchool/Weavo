@@ -81,6 +81,13 @@ public final class RecordFixture {
         .single();
   }
 
+  public void bumpRevision(UUID project) {
+    db.sql(
+            "UPDATE project_data_state SET dataset_revision = dataset_revision + 1 WHERE project_id = ?")
+        .param(project)
+        .update();
+  }
+
   /** Ingestion의 REPLACE처럼 이전 버전의 레코드와 스키마를 지우고 새 버전만 남긴다. */
   public void removeOtherVersions(UUID project, int version) {
     for (var table : new String[] {"record", "schema_field", "project_schema"})
