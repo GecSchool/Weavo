@@ -4,6 +4,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.weavo.data.PeerServices;
 import com.weavo.data.key.application.KeyService;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -94,6 +96,86 @@ public final class RecordProbe {
     if (asUser(project, next).getStatus() != 200) throw new AssertionError("다음 페이지를 읽지 못했습니다.");
     if (input.path("oldDatasetRevision").booleanValue()) fixture.bumpRevision(project);
     return Map.of("restartRequired", asUser(project, next).getStatus() == 409);
+  }
+
+  public Object query(JsonNode input) throws Exception {
+    var project = UUID.randomUUID();
+    var title = fixture.publish(project);
+    var links = Map.of("A", UUID.randomUUID(), "B", UUID.randomUUID());
+    var shared = Map.of("A", UUID.randomUUID(), "B", UUID.randomUUID());
+    peers.mapProject(
+        project, 1, Map.of(links.get("A"), shared.get("A"), links.get("B"), shared.get("B")));
+    var text = input.path("text").stringValue();
+    for (var row :
+        new String[] {
+          "A:" + text + " 1", "B:" + text + " 9", "A:기타", "A:" + text + " 3", "A:" + text + " 2"
+        }) {
+      var parts = row.split(":");
+      fixture.record(
+          project, 1, links.get(parts[0]), null, "{\"" + title + "\":\"" + parts[1] + "\"}", null);
+    }
+    var data =
+        list(
+            project,
+            "filter[source_id][eq]",
+            shared.get(input.path("source").stringValue()).toString(),
+            "filter[title][contains]",
+            text,
+            "sort_by",
+            "title",
+            "sort_order",
+            input.path("order").stringValue(),
+            "limit",
+            input.path("limit").asString());
+    var titles = data.valueStream().map(row -> row.get("title").stringValue()).toList();
+    var names =
+        data.valueStream()
+            .map(row -> UUID.fromString(row.get("source_id").stringValue()))
+            .map(id -> id.equals(shared.get("A")) ? "A" : id.equals(shared.get("B")) ? "B" : "?")
+            .toList();
+    return Map.of(
+        "sources", names,
+        "sorted", titles.equals(List.of(text + " 3", text + " 2")),
+        "matchesAll", titles.stream().allMatch(value -> value.contains(text)));
+  }
+
+  public Object mapping(JsonNode input) throws Exception {
+    var shared = UUID.randomUUID();
+    var projects = new ArrayList<UUID>();
+    var own = new ArrayList<List<Long>>();
+    for (int i = 0; i < input.path("links").size(); i++) {
+      var project = fixture.publish();
+      var link = UUID.randomUUID();
+      var unrelated = UUID.randomUUID();
+      peers.mapProject(project, 1, Map.of(link, shared, unrelated, UUID.randomUUID()));
+      // 다른 출처의 레코드가 앞에 있어도 페이지가 요청한 출처로 채워져야 한다.
+      for (int n = 0; n < 2; n++) fixture.record(project, 1, unrelated, null, "{}", null);
+      var ids = new ArrayList<Long>();
+      for (int n = 0; n < 2; n++) ids.add(fixture.record(project, 1, link, null, "{}", null));
+      projects.add(project);
+      own.add(ids);
+    }
+    int foreign = 0;
+    boolean filled = true;
+    for (int i = 0; i < projects.size(); i++) {
+      var rows =
+          list(projects.get(i), "filter[source_id][eq]", shared.toString(), "limit", "2")
+              .valueStream()
+              .map(row -> row.get("record_id").longValue())
+              .toList();
+      for (var id : rows) if (!own.get(i).contains(id)) foreign++;
+      filled &= rows.equals(own.get(i));
+    }
+    return Map.of("foreignRecords", foreign, "filteredBeforePaging", filled);
+  }
+
+  private JsonNode list(UUID project, String... query) throws Exception {
+    var request =
+        get("/api/projects/{p}/v1/records", project).header("Authorization", peers.bearerToken());
+    for (int i = 0; i < query.length; i += 2) request.queryParam(query[i], query[i + 1]);
+    var response = mvc.perform(request).andReturn().getResponse();
+    if (response.getStatus() != 200) throw new AssertionError("HTTP " + response.getStatus());
+    return json.readTree(response.getContentAsByteArray()).get("data");
   }
 
   private int charges(UUID key) {

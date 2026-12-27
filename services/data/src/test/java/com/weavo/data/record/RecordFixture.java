@@ -22,10 +22,11 @@ public final class RecordFixture {
     return project;
   }
 
-  public void publish(UUID project) {
+  /** title 필드의 ID를 반환한다. */
+  public UUID publish(UUID project) {
     activate(project, 1);
     schema(project, 1);
-    field(project, 1, 0, "title", "string");
+    return field(project, 1, 0, "title", "string");
   }
 
   public void activate(UUID project, Integer version) {

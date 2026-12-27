@@ -138,6 +138,11 @@ public class RecordController {
     return restart("DATASET_CHANGED", "데이터가 바뀌었습니다. 첫 페이지부터 다시 조회해 주세요.");
   }
 
+  @ExceptionHandler(RecordService.SourcesChanged.class)
+  ResponseEntity<ApiError> sourcesChanged() {
+    return restart("SOURCE_MAPPING_CHANGED", "출처 연결이 바뀌었습니다. 첫 페이지부터 다시 조회해 주세요.");
+  }
+
   /** 같은 커서로는 다시 시도해도 성공하지 않는다. */
   private static ResponseEntity<ApiError> restart(String code, String message) {
     return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of(code, message, false));
