@@ -26,6 +26,8 @@ cd services/control
 
 서채원·김어령은 Auth와 Control을 함께 맡는다. 가입 코드 유효 시간과 최신값 응답 누락을 먼저 읽는다. 김다은·박민서는 Ingestion과 Data를 함께 맡는다. 적재 모드와 권한 확인 실패를 먼저 읽는다. Analysis·Crawler는 도학규가 맡는다.
 
+Crawler의 최초 수집·상세 페이지·무한 스크롤 시나리오는 Chromium에서 로컬 테스트 페이지를 연다. Crawler 폴더에서 `./gradlew installChromium`으로 브라우저를 설치한 뒤 테스트를 실행한다.
+
 ## 2. 명세에서 테스트 찾기
 
 [전달 흐름](service-message-flows.md) 3.5에서 최신값을 조회하는 경우를 확인한다. `3.5:3b`는 3.5의 3b 행이다. 같은 행의 `15.5,16.1`은 [메시지 계약](service-message-contracts.md)의 절 번호다. `11.2#3`은 11.2의 세 번째 경합 조건이다. HTTP에서 출발하면 [경로별 대표 시나리오](contracts/acceptance-http.tsv)를 먼저 본다.
