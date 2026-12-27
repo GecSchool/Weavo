@@ -1,7 +1,15 @@
 package com.weavo.data.access;
 
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.DateTimeParseException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -10,6 +18,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class KeyUsage {
+  private static final Logger LOG = LoggerFactory.getLogger(KeyUsage.class);
   private static final DefaultRedisScript<Long> LIMIT =
       new DefaultRedisScript<>(
           """
@@ -25,13 +34,15 @@ public class KeyUsage {
   private static final DefaultRedisScript<Long> LAST_USED =
       new DefaultRedisScript<>(
           """
-          local t = redis.call('TIME')
-          local ms = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
           local previous = redis.call('GET', KEYS[1])
-          if not previous or tonumber(previous) < ms then redis.call('SET', KEYS[1], ms) end
-          return ms
+          if not previous or previous < ARGV[1] then redis.call('SET', KEYS[1], ARGV[1]) end
+          return 1
           """,
           Long.class);
+
+  // 자릿수가 고정된 UTC 시각이라 문자열 순서가 시간 순서와 같다.
+  private static final DateTimeFormatter UTC_MILLIS =
+      new DateTimeFormatterBuilder().appendInstant(3).toFormatter();
 
   private final StringRedisTemplate redis;
 
@@ -47,9 +58,35 @@ public class KeyUsage {
 
   public void recordUse(UUID keyId) {
     try {
-      redis.execute(LAST_USED, List.of("weavo:data:last-used:" + keyId));
+      redis.execute(LAST_USED, List.of(lastUsedKey(keyId)), UTC_MILLIS.format(Instant.now()));
     } catch (DataAccessException unavailable) {
       // Usage metadata is optional. Quota enforcement is not.
     }
+  }
+
+  /** 사용 이력이 없거나 확인할 수 없는 키는 결과에서 빠진다. */
+  public Map<UUID, Instant> lastUsed(List<UUID> keyIds) {
+    if (keyIds.isEmpty()) return Map.of();
+    try {
+      var values =
+          redis.opsForValue().multiGet(keyIds.stream().map(KeyUsage::lastUsedKey).toList());
+      var result = new HashMap<UUID, Instant>();
+      for (int i = 0; i < keyIds.size(); i++) {
+        if (values.get(i) == null) continue;
+        try {
+          result.put(keyIds.get(i), Instant.parse(values.get(i)));
+        } catch (DateTimeParseException invalid) {
+          LOG.warn("API key usage invalid key_id={}", keyIds.get(i));
+        }
+      }
+      return result;
+    } catch (DataAccessException unavailable) {
+      LOG.warn("API key usage unavailable cause={}", unavailable.getClass().getSimpleName());
+      return Map.of();
+    }
+  }
+
+  private static String lastUsedKey(UUID keyId) {
+    return "api-key:last-used:" + keyId;
   }
 }

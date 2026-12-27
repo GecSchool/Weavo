@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.weavo.data.key.application.KeyService;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,11 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 class DataSecurityTest {
   @RestController
   static class Probe {
-    @GetMapping({
-      "/api/projects/{p}/v{v}/records",
-      "/api/projects/{p}/v{v}/records/{r}",
-      "/api/projects/{p}/keys"
-    })
+    @GetMapping({"/api/projects/{p}/v{v}/records", "/api/projects/{p}/v{v}/records/{r}"})
     public String read(Authentication auth) {
       if (auth.getPrincipal() instanceof DataAccessFilter.KeyPrincipal key
           && auth.getCredentials() == null) return key.keyId().toString();
@@ -57,6 +54,7 @@ class DataSecurityTest {
   @MockitoBean ProjectKeys keys;
   @MockitoBean KeyUsage usage;
   @MockitoBean ProjectAccessClient control;
+  @MockitoBean KeyService keyService;
   private final UUID project = UUID.randomUUID(), user = UUID.randomUUID(), key = UUID.randomUUID();
   private final String root = "/api/projects/" + project;
   private final String list = root + "/v1/records";
@@ -109,7 +107,7 @@ class DataSecurityTest {
     mvc.perform(delete(root + "/keys/" + key).header("X-API-Key", "example"))
         .andExpect(status().isForbidden());
     mvc.perform(get(list).header("X-API-Key", "revoked")).andExpect(status().isUnauthorized());
-    verifyNoInteractions(control, usage);
+    verifyNoInteractions(control, usage, keyService);
   }
 
   @Test
