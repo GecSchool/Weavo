@@ -15,6 +15,19 @@ public final class RecordFixture {
     this.db = db;
   }
 
+  /** 필드 하나를 가진 v1을 공개한다. */
+  public UUID publish() {
+    var project = UUID.randomUUID();
+    publish(project);
+    return project;
+  }
+
+  public void publish(UUID project) {
+    activate(project, 1);
+    schema(project, 1);
+    field(project, 1, 0, "title", "string");
+  }
+
   public void activate(UUID project, Integer version) {
     db.sql(
             """
