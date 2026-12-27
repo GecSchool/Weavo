@@ -146,6 +146,19 @@ public class CollectionInputs {
     return count.longValue();
   }
 
+  public static final class NoPublishedSchema extends IllegalStateException {}
+
+  public JsonNode preparedV1(UUID project) {
+    var body = query("/internal/v1/projects/" + project + "/schemas/1/prepared", null);
+    if (!project.equals(id(body, "project_id")) || body.path("schema_version").asInt() != 1)
+      invalid("$.schema_version");
+    var definition = json.createObjectNode().set("fields", body.get("fields"));
+    fields(definition);
+    var result = json.createObjectNode().put("schema_version", 1).put("is_public", false);
+    result.set("schema", definition);
+    return result;
+  }
+
   public JsonNode publishedSchema(UUID project) {
     return published(List.of(project)).get(project);
   }
@@ -155,8 +168,14 @@ public class CollectionInputs {
     var rows = new HashMap<UUID, JsonNode>();
     for (var row : array(response.get("projects"), "$.projects")) {
       if (rows.put(id(row, "project_id"), row) != null) invalid("$.projects.project_id");
-      if (!row.path("is_public").isBoolean() || !row.get("is_public").booleanValue())
+      if (!row.path("is_public").isBoolean()) invalid("$.projects.is_public");
+      if (!row.get("is_public").booleanValue()) {
+        if (projects.size() == 1
+            && projects.getFirst().equals(id(row, "project_id"))
+            && row.path("schema_version").isNull()
+            && row.path("schema").isNull()) throw new NoPublishedSchema();
         invalid("$.projects.is_public");
+      }
       positiveInt(row.get("schema_version"), "$.projects.schema_version");
       nonnegative(
           row.get("schema_metadata_revision"), "$.projects.schema_metadata_revision", false);

@@ -57,7 +57,13 @@ public class CandidateEditing {
     return db.sql(
             """
             SELECT p.collection_purpose,a.current_revision,a.candidate_settings::text,a.status,
-              p.current_analysis_id=a.analysis_id AND ((a.mode='INITIAL' AND p.status IN ('AWAITING_APPROVAL','ANALYZING','NEEDS_REVIEW')) OR (a.mode IN ('SCHEMA_REVISION','SOURCE_ATTACHMENT') AND p.status='ACTIVE')), a.mode
+              (p.current_analysis_id=a.analysis_id AND
+                ((a.mode='INITIAL' AND p.status IN ('AWAITING_APPROVAL','ANALYZING','NEEDS_REVIEW'))
+                 OR (a.mode='SCHEMA_REVISION' AND p.status='ACTIVE')
+                 OR (a.mode='SOURCE_ATTACHMENT' AND p.status IN ('ACTIVE','NEEDS_REVIEW'))))
+              OR (a.mode='SOURCE_ATTACHMENT' AND p.status IN ('APPLYING','NEEDS_REVIEW')
+                  AND EXISTS (SELECT 1 FROM revision_candidate_baseline b
+                    WHERE b.analysis_id=a.analysis_id AND NOT b.public_schema AND b.previous_analysis_id=p.current_analysis_id)), a.mode
             FROM project p JOIN analysis a USING(project_id)
             WHERE p.project_id=:project AND a.analysis_id=:analysis AND (a.mode IN ('INITIAL','SCHEMA_REVISION','SOURCE_ATTACHMENT') OR (a.mode='REPAIR_CONNECTOR' AND EXISTS(SELECT 1 FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id WHERE j.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED')))
               AND p.status NOT IN ('DELETING','DELETE_FAILED')
@@ -154,7 +160,7 @@ public class CandidateEditing {
         || sources(state).values().stream().anyMatch(row -> row.validation.equals("PENDING")))
       throw new Conflict(state.revision);
     if (!db.sql(
-            "SELECT EXISTS(SELECT 1 FROM project_source WHERE project_id=? AND project_source_id=? AND status IN ('ACTIVE','NEEDS_REVIEW'))")
+            "SELECT EXISTS(SELECT 1 FROM project_source WHERE project_id=? AND project_source_id=? AND status IN ('ACTIVE','NEEDS_REVIEW','APPLYING'))")
         .params(project, link)
         .query(Boolean.class)
         .single()) throw new Unavailable();

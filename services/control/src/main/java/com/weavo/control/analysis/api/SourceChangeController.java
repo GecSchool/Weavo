@@ -32,7 +32,14 @@ public class SourceChangeController {
   public ResponseEntity<?> schema(@PathVariable UUID p, @AuthenticationPrincipal Jwt user) {
     if (projects.find(p, UUID.fromString(user.getSubject())).isEmpty())
       return ResponseEntity.notFound().build();
-    var row = revisions.published(p);
+    tools.jackson.databind.JsonNode row;
+    try {
+      row = revisions.published(p);
+    } catch (
+        com.weavo.control.collection.infrastructure.CollectionInputs.NoPublishedSchema pending) {
+      return ResponseEntity.status(404)
+          .body(ApiError.of("SCHEMA_NOT_FOUND", "공개된 스키마가 없습니다.", false));
+    }
     return ResponseEntity.ok(
         Map.of("schema_version", row.get("schema_version"), "fields", row.at("/schema/fields")));
   }

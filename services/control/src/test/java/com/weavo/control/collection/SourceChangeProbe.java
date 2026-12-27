@@ -67,11 +67,15 @@ public record SourceChangeProbe(
     var field = (ObjectNode) schema.at("/fields/0");
     field.put("display_order", 0).putNull("description");
     field.remove("recommendation_reason");
-    int version = in.path("active").asInt(2);
+    boolean unpublic = in.path("unpublished").asBoolean() || in.has("choice");
+    int version = unpublic ? 1 : in.path("active").asInt(2);
     var publication =
         json.createObjectNode().put("schema_version", version).put("schema_metadata_revision", 1);
     publication.set("schema", schema);
-    when(inputs.publishedSchema(project)).thenReturn(publication);
+    if (unpublic) {
+      when(inputs.publishedSchema(project)).thenThrow(new CollectionInputs.NoPublishedSchema());
+      when(inputs.preparedV1(project)).thenReturn(publication.put("is_public", false));
+    } else when(inputs.publishedSchema(project)).thenReturn(publication);
     db.sql(
             "INSERT INTO project(project_id,owner_id,name,collection_purpose,email_enabled,status) VALUES(?,?,'test','notice',false,'ACTIVE')")
         .params(project, owner)
@@ -87,6 +91,8 @@ public record SourceChangeProbe(
             "INSERT INTO project_source(project_source_id,project_id,source_id,submitted_list_url,status,connector_revision) VALUES(?,?,?,?,'ACTIVE',2)")
         .params(link, project, source, url)
         .update();
+    if (unpublic)
+      db.sql("UPDATE project SET status='NEEDS_REVIEW' WHERE project_id=?").param(project).update();
     var connector = config.at("/field_connectors/0");
     db.sql(
             """
@@ -101,7 +107,10 @@ public record SourceChangeProbe(
             connector.at("/parser/code").stringValue())
         .update();
     var links = new ArrayList<>(List.of(link));
-    if (in.path("message").asText("").equals("dataset-update-sources-result")) {
+    if (unpublic) preparedHistory(project, initial, in.has("choice"));
+
+    if (in.path("message").asText("").equals("dataset-update-sources-result")
+        && in.path("retain").asBoolean(true)) {
       var retained = UUID.randomUUID();
       db.sql(
               "INSERT INTO project_source(project_source_id,project_id,source_id,submitted_list_url,status,connector_revision) VALUES(?,?,?,?,'ACTIVE',2)")
@@ -116,6 +125,10 @@ public record SourceChangeProbe(
           .update();
       links.add(retained);
     }
+    if (unpublic)
+      db.sql("UPDATE project_source SET status=? WHERE project_id=?")
+          .params(in.has("choice") ? "APPLYING" : "NEEDS_REVIEW", project)
+          .update();
     String path = "/control/v1/projects/" + project;
     boolean metadata = in.path("message").asText("").equals("dataset-update-metadata-result");
     var start =
@@ -185,11 +198,12 @@ public record SourceChangeProbe(
           !active(link) || active(target));
     }
     validateAddition(project, analysis, target, job, 2, config, newUrl);
-    var change = open(project, candidate, 2);
+    var change = open(project, candidate, 2, unpublic);
     var collection = child(change, "collection.execute");
     boolean failed = in.path("failed").asBoolean();
     var write = collect(collection, target, version, failed);
-    close(project, change, failed ? 19 : 20, failed ? Map.of() : Map.of(target, write), null, null);
+    close(
+        project, change, failed ? 19L : 20L, failed ? Map.of() : Map.of(target, write), null, null);
     assertThat(active(link)).isTrue();
     assertThat(active(target)).isEqualTo(!failed);
     if (failed) return Map.of("activeChanged", !active(link), "newSourceActive", active(target));
@@ -225,20 +239,6 @@ public record SourceChangeProbe(
             200);
     int revision = marked.get("candidate_revision").intValue();
     if (in.has("choice")) {
-      var prior = UUID.randomUUID();
-      var previous = UUID.randomUUID();
-      db.sql(
-              "INSERT INTO analysis(analysis_id,project_id,mode,current_revision,status) VALUES(?,?,'INITIAL',1,'APPROVED')")
-          .params(previous, project)
-          .update();
-      db.sql(
-              "INSERT INTO job(job_id,project_id,analysis_id,job_type,status) VALUES(?,?,?,'CHANGE','RUNNING')")
-          .params(prior, project, previous)
-          .update();
-      db.sql(
-              "INSERT INTO approved_change(change_job_id,project_id,analysis_id,candidate_revision,candidate_settings,approved_samples) VALUES(?,?,?,1,'{}','[]')")
-          .params(prior, project, previous)
-          .update();
       var blocked =
           request(
               post(candidate + "/approve")
@@ -300,7 +300,8 @@ public record SourceChangeProbe(
           url);
       additions.add(id);
     }
-    var change = open(project, candidate, revision);
+    boolean unpublic = in.path("unpublished").asBoolean();
+    var change = open(project, candidate, revision, unpublic);
     var queued = children(change, "collection.execute");
     if (in.has("deleteOnly")) {
       assertThat(active(link)).isTrue();
@@ -326,7 +327,7 @@ public record SourceChangeProbe(
                   .query(Integer.class)
                   .single())
           .isZero();
-      close(project, change, 20, succeeded, null, null);
+      close(project, change, 20L, succeeded, null, null);
       return Map.of(
           "deletions",
           active(link) ? 0 : 1,
@@ -340,14 +341,41 @@ public record SourceChangeProbe(
         .put("project_id", project.toString())
         .put("change_job_id", change.toString())
         .put("schema_version", version);
-    payload.set("active_project_source_ids", write.at("/payload/final_project_source_ids"));
+    if (unpublic) {
+      assertThat(write.at("/payload/expected_schema_version").isNull()).isTrue();
+      assertThat(write.at("/payload/final_project_source_ids").size())
+          .isEqualTo(in.path("retain").asBoolean() ? 1 : 0);
+      payload
+          .putNull("schema_version")
+          .putNull("dataset_revision")
+          .putArray("active_project_source_ids");
+    } else payload.set("active_project_source_ids", write.at("/payload/final_project_source_ids"));
     assertThat(ends.receive(result)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
     assertThat(ends.receive(result)).isEqualTo(InitialAnalysisResults.Outcome.DUPLICATE);
-    close(project, change, payload.get("dataset_revision").longValue(), Map.of(), write, link);
+    close(
+        project,
+        change,
+        unpublic ? null : payload.get("dataset_revision").longValue(),
+        Map.of(),
+        write,
+        link);
+    if (unpublic) {
+      var next =
+          db.sql("SELECT current_job_id FROM project WHERE project_id=?")
+              .param(project)
+              .query((r, n) -> r.getObject(1, UUID.class))
+              .optional();
+      if (in.path("retain").asBoolean()) {
+        var command = child(next.orElseThrow(), "dataset.apply", "BEGIN_CHANGE").get("payload");
+        assertThat(command.path("change_type").stringValue()).isEqualTo("INITIAL");
+        assertThat(command.path("expected_schema_version").isNull()).isTrue();
+        assertThat(command.path("target_project_source_ids").size()).isOne();
+      } else assertThat(next).isEmpty();
+    }
     assertThat(active(link)).isFalse();
     return Map.of(
         "datasetRevision",
-        payload.get("dataset_revision").longValue(),
+        payload.path("dataset_revision").asLong(0L),
         "activeSources",
         db.sql("SELECT count(*) FROM project_source WHERE project_id=? AND status='ACTIVE'")
             .param(project)
@@ -502,7 +530,8 @@ public record SourceChangeProbe(
     assertThat(edits.receive(event)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
   }
 
-  private UUID open(UUID project, String candidate, int revision) throws Exception {
+  private UUID open(UUID project, String candidate, int revision, boolean unpublic)
+      throws Exception {
     var approval =
         request(
             post(candidate + "/approve")
@@ -519,6 +548,7 @@ public record SourceChangeProbe(
         .putNull("disposition")
         .put("dataset_revision", 19)
         .putArray("committed_appends");
+    if (unpublic) data.putNull("dataset_revision");
     assertThat(changes.receive(opened)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
     return change;
   }
@@ -552,7 +582,7 @@ public record SourceChangeProbe(
   private void close(
       UUID project,
       UUID change,
-      long datasetRevision,
+      Long datasetRevision,
       Map<UUID, ObjectNode> writes,
       ObjectNode removal,
       UUID removed) {
@@ -596,6 +626,38 @@ public record SourceChangeProbe(
                 .params(parent, type, operation)
                 .query(String.class)
                 .single());
+  }
+
+  private void preparedHistory(UUID project, JsonNode initial, boolean pending) {
+    var analysis = UUID.randomUUID();
+    var change = UUID.randomUUID();
+    db.sql(
+            "INSERT INTO analysis(analysis_id,project_id,mode,current_revision,status) VALUES(?,?,'INITIAL',1,'APPROVED')")
+        .params(analysis, project)
+        .update();
+    db.sql(
+            "INSERT INTO job(job_id,project_id,analysis_id,job_type,status) VALUES(?,?,?,'CHANGE',?)")
+        .params(change, project, analysis, pending ? "RUNNING" : "FAILED")
+        .update();
+    db.sql(
+            """
+            INSERT INTO approved_change(change_job_id,project_id,analysis_id,candidate_revision,candidate_settings,approved_samples,end_confirmed_at)
+            VALUES(?,?,?,1,CAST(? AS jsonb),'[]',CASE WHEN ? THEN NULL ELSE clock_timestamp() END)
+            """)
+        .params(change, project, analysis, initial.toString(), pending)
+        .update();
+    db.sql(
+            """
+            INSERT INTO job(job_id,project_id,analysis_id,parent_job_id,job_type,status,ingestion_result)
+            VALUES(?,?,?,?,'SCHEMA_PREPARE','SUCCEEDED','{"schema_version":1}')
+            """)
+        .params(UUID.randomUUID(), project, analysis, change)
+        .update();
+    if (pending)
+      db.sql(
+              "UPDATE project SET status='APPLYING',current_job_id=?,current_analysis_id=? WHERE project_id=?")
+          .params(change, analysis, project)
+          .update();
   }
 
   private boolean active(UUID link) {

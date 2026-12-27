@@ -46,6 +46,15 @@ class SourceRemovalResults {
     var keep = new LinkedHashSet<UUID>(remaining);
     keep.removeAll(deleted);
     keep.addAll(ids(begin.get("add_project_source_ids")));
+    if (begin.path("expected_schema_version").isNull()) {
+      keep.addAll(
+          db.sql(
+                  "SELECT project_source_id FROM project_source WHERE project_id=? AND status IN ('NEEDS_REVIEW','APPLYING')")
+              .param(project)
+              .query(UUID.class)
+              .list());
+      keep.removeAll(deleted);
+    }
     var payload =
         json.createObjectNode()
             .put("project_id", project.toString())
@@ -105,12 +114,18 @@ class SourceRemovalResults {
         || !request.get("change_job_id").equals(result.get("change_job_id"))) return STALE;
     boolean success = result.path("status").asText("").equals("SUCCEEDED");
     if (success) {
-      if (!request.get("target_schema_version").equals(result.get("schema_version"))
-          || !result.path("error").isNull()
-          || !result.path("dataset_revision").isIntegralNumber()
-          || result.path("dataset_revision").longValue() < 1
-          || !ids(request.get("final_project_source_ids"))
-              .equals(ids(result.get("active_project_source_ids")))) return STALE;
+      boolean unpublished = request.get("expected_schema_version").isNull();
+      var revision = result.path("dataset_revision");
+      var resultLinks = ids(result.get("active_project_source_ids"));
+      boolean matches =
+          unpublished
+              ? result.path("schema_version").isNull() && revision.isNull() && resultLinks.isEmpty()
+              : request.get("target_schema_version").equals(result.get("schema_version"))
+                  && revision.isIntegralNumber()
+                  && revision.canConvertToLong()
+                  && revision.longValue() > 0
+                  && ids(request.get("final_project_source_ids")).equals(resultLinks);
+      if (!matches || !result.path("error").isNull()) return STALE;
     } else if (result.path("status").asText("").equals("FAILED")) {
       MessageValidation.messageError(result.path("error"), "$.payload.error", false);
     } else return STALE;

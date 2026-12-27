@@ -104,7 +104,11 @@ public class InitialChangeResults {
     String status = payload.path("status").asString("");
     boolean success = "SUCCEEDED".equals(status);
     if (success) {
-      if (!payload.path("error").isNull() || (begin && !open(payload, change.addition())))
+      if (!payload.path("error").isNull()
+          || (begin
+              && !open(
+                  payload,
+                  change.addition() && !change.begin().path("expected_schema_version").isNull())))
         return Outcome.STALE;
     } else if ("FAILED".equals(status)) {
       MessageValidation.messageError(payload.path("error"), "$.payload.error", false);
@@ -198,7 +202,12 @@ public class InitialChangeResults {
         .update();
     db.sql(
             "UPDATE project SET status=?,current_job_id=NULL WHERE project_id=? AND current_job_id=?")
-        .params(change.addition() ? "ACTIVE" : "NEEDS_REVIEW", change.project(), change.parent())
+        .params(
+            change.addition() && !change.begin().path("expected_schema_version").isNull()
+                ? "ACTIVE"
+                : "NEEDS_REVIEW",
+            change.project(),
+            change.parent())
         .update();
     db.sql("UPDATE approved_change SET end_confirmed_at=clock_timestamp() WHERE change_job_id=?")
         .param(change.parent())
@@ -255,7 +264,8 @@ public class InitialChangeResults {
                     AND original.payload->'payload'->'expected_schema_version'='null'::jsonb)
                 OR (x.mode='SOURCE_ATTACHMENT' AND child.job_id=b.job_id
                     AND original.payload->'payload'->>'change_type'='SOURCE_CHANGE'
-                    AND original.payload->'payload'->'expected_schema_version'=original.payload->'payload'->'target_schema_version')
+                    AND (original.payload->'payload'->'expected_schema_version'='null'::jsonb
+                      OR original.payload->'payload'->'expected_schema_version'=original.payload->'payload'->'target_schema_version'))
                 OR (x.mode='RECHECK_SOURCE' AND child.job_id=b.job_id
                     AND original.payload->'payload'->>'change_type'='SOURCE_CHANGE'
                     AND original.payload->'payload'->'expected_schema_version'='1'::jsonb))
