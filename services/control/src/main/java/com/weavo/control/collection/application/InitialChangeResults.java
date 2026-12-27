@@ -239,10 +239,13 @@ public class InitialChangeResults {
               AND original.payload->'payload'->>'change_job_id'=c.change_job_id::text
               AND ((original.payload->'payload'->>'change_type'='INITIAL'
                     AND original.payload->'payload'->'expected_schema_version'='null'::jsonb)
+                OR (x.mode='SOURCE_ATTACHMENT' AND child.job_id=b.job_id
+                    AND original.payload->'payload'->>'change_type'='SOURCE_CHANGE'
+                    AND original.payload->'payload'->'expected_schema_version'=original.payload->'payload'->'target_schema_version')
                 OR (x.mode='RECHECK_SOURCE' AND child.job_id=b.job_id
                     AND original.payload->'payload'->>'change_type'='SOURCE_CHANGE'
                     AND original.payload->'payload'->'expected_schema_version'='1'::jsonb))
-              AND original.payload->'payload'->'target_schema_version'='1'::jsonb
+              AND (x.mode='SOURCE_ATTACHMENT' OR original.payload->'payload'->'target_schema_version'='1'::jsonb)
             FOR UPDATE OF p,c,parent,child
             """)
         .params(

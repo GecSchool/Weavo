@@ -733,6 +733,27 @@ class ControlFlowTest {
             "control-resolve", "control-resolve-approved", "control-access", "control-bad-token"))
       bindings.put(id, input -> mappings.observe(id, input));
     bindings.put("settings", this::settings);
+    for (var key :
+        List.of("control-schema", "control-add", "control-add-collect", "control-add-failed"))
+      bindings.put(
+          key,
+          in ->
+              new com.weavo.control.collection.SourceChangeProbe(
+                      db,
+                      json,
+                      mvc,
+                      transactions,
+                      recheckOwner(),
+                      collectionInputs,
+                      objects,
+                      leases,
+                      editResults,
+                      initialChanges,
+                      collectionResults,
+                      appends,
+                      ends,
+                      bucket)
+                  .observe(in));
     return FlowSuite.tests("control", bindings);
   }
 

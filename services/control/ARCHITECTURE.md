@@ -49,15 +49,15 @@ classDiagram
 | `PATCH /control/v1/projects/{p}` | `ProjectController.update` | 연결 | 이름·알림만 변경 |
 | `DELETE /control/v1/projects/{p}` | `ProjectDeletionService.start` | 예정 | confirm=true → 202 정리 job_id |
 | `GET /control/v1/projects/{p}/sources` | `ProjectController.sources` | 연결 | 프로젝트 → 연결별 ID·URL·진행 상태 |
-| `POST /control/v1/projects/{p}/sources` | `CandidateService.addSource` | 예정 | 분석 ID·예상 revision·URL → 201 새 연결·revision·작업 |
+| `POST /control/v1/projects/{p}/sources` | `SourceChangeController.addSource` | 연결 | 분석 ID·예상 revision·URL → 201 새 연결·revision·작업 |
 | `DELETE /control/v1/projects/{p}/sources/{s}` | `CandidateService.markRemoval` | 예정 | 분석 ID·예상 revision → 삭제 후보와 새 revision |
-| `POST /control/v1/projects/{p}/analyses` | `AnalysisController.start` | 연결 | initial·연결 목록 → 202 분석과 작업 ID (schema_revision·source_attachment 예정) |
+| `POST /control/v1/projects/{p}/analyses` | `AnalysisController.start` | 연결 | initial·연결 목록 → 202 분석과 작업 ID (initial·schema_revision·source_attachment) |
 | `GET /control/v1/projects/{p}/analyses/{a}` | `AnalysisCandidateController.find` | 연결 | 분석 ID → 진행률·후보·검증·샘플·삭제 영향 |
 | `POST /control/v1/projects/{p}/analyses/{a}/sources/{s}/retry` | `CandidateEditing.retry` | 연결 | 분석·연결 → 202 해당 출처 작업 ID |
 | `PATCH /control/v1/projects/{p}/analyses/{a}/candidate` | `CandidateEditing.patch` | 연결 | 예상 revision·부분 수정 → 승계 200 또는 재검증 202 |
 | `POST /control/v1/projects/{p}/analyses/{a}/approve` | `CandidateApproval.approve` | 연결 | candidate_revision → 202 적용 작업 |
 | `POST /control/v1/projects/{p}/sources/{s}/recheck` | `RecoveryService.recheck` | 예정 | 열린 0건 문제 → 202 분석·작업 ID |
-| `GET /control/v1/projects/{p}/schema` | `SchemaQuery.find` | 예정 | 프로젝트 → 활성 스키마·API 버전 |
+| `GET /control/v1/projects/{p}/schema` | `SourceChangeController.schema` | 연결 | 프로젝트 → 활성 스키마·API 버전 |
 | `POST /control/v1/projects/{p}/analyses/{a}/cancel` | `CandidateEditing.cancel` | 연결 | 예상 revision → 승인 전 취소 204 |
 | `POST /control/v1/projects/{p}/collect` | `ManualCollectionController.collect` | 연결 | 프로젝트 전체 → 대표 작업 또는 409 |
 | `POST /control/v1/projects/{p}/sources/{s}/collect` | `ManualCollectionController.collect` | 연결 | 연결 하나 → 수동 요청 작업 |

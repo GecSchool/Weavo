@@ -122,7 +122,7 @@ public class CollectionResults {
     return Outcome.ACCEPTED;
   }
 
-  private record Approval(boolean recheck, boolean prepared) {}
+  private record Approval(boolean recheck, boolean prepared, boolean attachment) {}
 
   // 수집 결과와 적재 결과에서 같은 부모 변경, 승인 연결과 적재 모드를 확인한다.
   static String appendMode(JdbcClient db, UUID change, UUID collection, Set<UUID> links) {
@@ -138,7 +138,7 @@ public class CollectionResults {
                         AND j.ingestion_result->>'schema_version'='1'
                         AND o.message_type='schema.prepare'
                         AND o.payload->'payload'->>'change_job_id'=a.change_job_id::text
-                        AND o.payload->'payload'->>'schema_version'='1')
+                        AND o.payload->'payload'->>'schema_version'='1'),x.mode='SOURCE_ATTACHMENT'
                 FROM approved_change a
                 JOIN project p ON p.project_id=a.project_id AND p.current_job_id=a.change_job_id
                 JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id
@@ -151,10 +151,28 @@ public class CollectionResults {
                 FOR UPDATE OF p,a,parent
                 """)
             .params(change, collection)
-            .query((r, n) -> new Approval(r.getBoolean(1), r.getBoolean(2)))
+            .query((r, n) -> new Approval(r.getBoolean(1), r.getBoolean(2), r.getBoolean(3)))
             .optional()
             .orElse(null);
     if (approval == null) return null;
+    if (approval.attachment()) {
+      var valid =
+          db.sql(
+                  """
+                  SELECT EXISTS(SELECT 1 FROM job b JOIN outbox o USING(job_id)
+                  JOIN job c ON c.parent_job_id=b.parent_job_id JOIN outbox command ON command.job_id=c.job_id
+                  WHERE b.parent_job_id=? AND c.job_id=? AND b.status='SUCCEEDED' AND b.accepted_event_id IS NOT NULL
+                  AND b.ingestion_result->>'change_state'='OPEN' AND o.payload->'payload'->>'operation'='BEGIN_CHANGE'
+                  AND o.payload->'payload'->>'change_type'='SOURCE_CHANGE'
+                  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(command.payload->'payload'->'projects') target
+                     WHERE NOT (o.payload->'payload'->'add_project_source_ids' @> jsonb_build_array(target->>'project_source_id'))
+                     OR target->'schema_version' <> o.payload->'payload'->'target_schema_version'))
+                  """)
+              .params(change, collection)
+              .query(Boolean.class)
+              .single();
+      return valid ? "APPROVED_SOURCE_APPEND" : null;
+    }
     if (approval.recheck()) {
       var open = RecheckChange.open(db, change).orElse(null);
       if (open == null || !links.equals(Set.of(open.link()))) return null;
@@ -215,7 +233,7 @@ public class CollectionResults {
         if (!"ACTIVE".equals(m.state())) return Map.of();
       } else if (!"APPLYING".equals(m.state())
           || !change.equals(m.current())
-          || t.path("schema_version").asInt(-1) != 1) return Map.of();
+          || t.path("schema_version").asInt(-1) < 1) return Map.of();
     }
     return targets;
   }

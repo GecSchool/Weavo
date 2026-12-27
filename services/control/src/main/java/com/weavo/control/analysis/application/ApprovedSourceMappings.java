@@ -17,7 +17,7 @@ class ApprovedSourceMappings {
     this.json = json;
   }
 
-  void connect(UUID project, Set<String> targets, Map<String, ObjectNode> configs) {
+  void connect(UUID project, Set<String> targets, Map<String, ObjectNode> configs, int version) {
     var byUrl = new TreeMap<String, List<String>>();
     for (String id : targets) {
       String url =
@@ -69,11 +69,11 @@ class ApprovedSourceMappings {
         db.sql(
                 """
                 INSERT INTO field_connector(project_source_id,schema_version,field_id,connector_revision,location,detail_navigation,selector,extract_type,extract_attribute,parser_code)
-                SELECT ?,1,(f->>'field_id')::uuid,?,f->>'location',nullif(f->'detail_navigation','null'::jsonb),f->>'selector',
+                SELECT ?,?,(f->>'field_id')::uuid,?,f->>'location',nullif(f->'detail_navigation','null'::jsonb),f->>'selector',
                   f->'extract'->>'type',f->'extract'->>'attribute',f->'parser'->>'code'
                 FROM jsonb_array_elements(CAST(? AS jsonb)) AS f
                 """)
-            .params(source, revision, config.get("field_connectors").toString())
+            .params(source, version, revision, config.get("field_connectors").toString())
             .update();
       }
     }
