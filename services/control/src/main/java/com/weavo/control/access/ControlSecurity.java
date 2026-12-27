@@ -45,6 +45,20 @@ public class ControlSecurity {
   }
 
   @Bean
+  @Order(2)
+  SecurityFilterChain accountDeletions(
+      HttpSecurity http,
+      ObjectMapper mapper,
+      @Value("${weavo.auth.token:${weavo.service-token}}") String token)
+      throws Exception {
+    var path =
+        org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+            .withDefaults()
+            .matcher(org.springframework.http.HttpMethod.POST, "/internal/v1/account-deletions");
+    return WebApiSecurity.internal(http, mapper, path, token);
+  }
+
+  @Bean
   SecurityFilterChain controlApi(HttpSecurity http, ObjectMapper mapper, AccountAccess accounts)
       throws Exception {
     http.addFilterAfter(new AccountStatusFilter(accounts, mapper), AuthorizationFilter.class);

@@ -26,6 +26,14 @@ public class ProjectCreationService {
 
   @Transactional
   public Optional<UUID> create(UUID owner, UUID key, Settings settings) {
+    db.sql("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")
+        .param("account-deletion:" + owner)
+        .query((r, n) -> true)
+        .single();
+    if (db.sql("SELECT EXISTS(SELECT 1 FROM account_deletion WHERE owner_id=?)")
+        .param(owner)
+        .query(Boolean.class)
+        .single()) return Optional.empty();
     var project = UUID.randomUUID();
     var hash = fingerprint(settings);
     int inserted =

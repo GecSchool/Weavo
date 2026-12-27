@@ -75,7 +75,11 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 @SpringBootTest(
-    properties = {"WEAVO_ANALYSIS_SERVICE_TOKEN=analysis-test", "weavo.data.token=data-test"})
+    properties = {
+      "WEAVO_ANALYSIS_SERVICE_TOKEN=analysis-test",
+      "weavo.data.token=data-test",
+      "weavo.auth.token=auth-test"
+    })
 @AutoConfigureMockMvc
 class ControlFlowTest {
   @Autowired com.weavo.control.analysis.application.InitialAnalysisResults results;
@@ -90,6 +94,7 @@ class ControlFlowTest {
   @Autowired AppendResults appends;
   @Autowired CollectionSummary summary;
   @Autowired InitialEndResults ends;
+  @Autowired com.weavo.control.project.application.ProjectDeletions deletions;
   @Autowired com.weavo.control.collection.application.RecheckResults rechecks;
   @Autowired ManualDispatch manualDispatch;
   @Autowired ManualRequests manualRequests;
@@ -765,6 +770,19 @@ class ControlFlowTest {
                       ends,
                       bucket)
                   .observe(in));
+    for (String key :
+        List.of(
+            "control-delete", "control-delete-failed", "control-shared-delete", "control-withdraw"))
+      bindings.put(
+          key,
+          in ->
+              new com.weavo.control.project.DeletionProbe(
+                      db, mvc, json, transactions, deletions, recheckOwner())
+                  .observe(in));
+    bindings.put(
+        "control-retention",
+        new com.weavo.control.project.ArtifactCleanupProbe(db, json, transactions, bucket)
+            ::retention);
     return FlowSuite.tests("control", bindings);
   }
 

@@ -43,6 +43,7 @@ public class AnalysisResultListener {
   private final CollectionResults collections;
   private final AppendResults appends;
   private final InitialEndResults ends;
+  private final com.weavo.control.project.application.ProjectDeletions deletions;
   private final IssueObservations observations;
   private final RecheckResults rechecks;
   private final RepairResults repairs;
@@ -67,7 +68,8 @@ public class AnalysisResultListener {
       RevisionStart revisions,
       RevisionWrites preparations,
       RevisionResults switches,
-      IssueObservations observations) {
+      IssueObservations observations,
+      com.weavo.control.project.application.ProjectDeletions deletions) {
     this.revisions = revisions;
     this.preparations = preparations;
     this.switches = switches;
@@ -77,6 +79,7 @@ public class AnalysisResultListener {
     this.observations = observations;
     this.appends = appends;
     this.ends = ends;
+    this.deletions = deletions;
     this.collections = collections;
     this.changes = changes;
     this.edits = edits;
@@ -115,6 +118,7 @@ public class AnalysisResultListener {
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = ends.receive(event);
         if (outcome == InitialAnalysisResults.Outcome.UNHANDLED)
           outcome = observations.receive(event);
+        if (outcome == InitialAnalysisResults.Outcome.UNHANDLED) outcome = deletions.receive(event);
         if (outcome != InitialAnalysisResults.Outcome.UNHANDLED)
           sqs.deleteMessage(b -> b.queueUrl(url).receiptHandle(message.receiptHandle()));
       } catch (RuntimeException failure) {

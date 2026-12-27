@@ -100,7 +100,7 @@ public class CollectionResults {
     }
     if (mode == null) return Outcome.STALE;
     var targets = targets(result, request, change);
-    if (targets.isEmpty()) return Outcome.STALE;
+    if (targets == null) return Outcome.STALE;
     if (!accept(result)) return Outcome.STALE;
     for (var entry : targets.entrySet()) {
       UUID link = entry.getKey();
@@ -115,7 +115,16 @@ public class CollectionResults {
         error = event.path("payload").path("error");
       recordTarget(result, link, row, child, error);
     }
-    if (retries.enqueue(result, request, event.get("payload").get("error")))
+    if (change == null && targets.size() != result.results().size())
+      db.sql(
+              """
+              UPDATE job_project_result SET status='CANCELLED',completed_at=clock_timestamp(),can_ingest=false
+              WHERE job_id=? AND status='QUEUED'
+              """)
+          .param(result.job())
+          .update();
+    if (targets.size() == result.results().size()
+        && retries.enqueue(result, request, event.get("payload").get("error")))
       return Outcome.ACCEPTED;
     if (revision) revisions.afterResult(change);
     else summary.afterResult(result.job());
@@ -192,9 +201,25 @@ public class CollectionResults {
           || row == null
           || !t.get("project_id").equals(row.get("project_id"))
           || !t.get("schema_version").equals(row.get("schema_version"))
-          || !t.get("connector_revision").equals(row.get("connector_revision"))) return Map.of();
+          || !t.get("connector_revision").equals(row.get("connector_revision"))) return null;
     }
-    if (!targets.keySet().equals(result.results().keySet())) return Map.of();
+    if (!targets.keySet().equals(result.results().keySet())) return null;
+    if (change == null)
+      targets
+          .entrySet()
+          .removeIf(entry ->
+              db.sql(
+                      """
+                      SELECT EXISTS(SELECT 1 FROM project_deletion WHERE project_id=?)
+                      OR EXISTS(SELECT 1 FROM project_source WHERE project_source_id=? AND project_id=? AND status='DELETED')
+                      """)
+                  .params(
+                      UUID.fromString(entry.getValue().path("project_id").stringValue()),
+                      entry.getKey(),
+                      UUID.fromString(entry.getValue().path("project_id").stringValue()))
+                  .query(Boolean.class)
+                  .single());
+    if (targets.isEmpty()) return targets;
     var mappings =
         db.sql(
                 """
@@ -202,12 +227,16 @@ public class CollectionResults {
                 FROM job_project_result r JOIN project_source s USING(project_source_id)
                 JOIN shared_source src USING(source_id)
                 JOIN project p ON p.project_id=s.project_id
-                LEFT JOIN pending_connector pc ON pc.project_source_id=s.project_source_id AND pc.change_job_id=CAST(? AS uuid)
-                WHERE r.job_id=? AND src.source_id=? AND src.status='ACTIVE'
-                  AND coalesce(pc.navigation_revision,src.navigation_revision)=? AND r.ingestion_job_id IS NULL
+                LEFT JOIN pending_connector pc ON pc.project_source_id=s.project_source_id AND pc.change_job_id=CAST(:change AS uuid)
+                WHERE r.job_id=:job AND s.project_source_id IN (:targets) AND src.source_id=:source AND src.status='ACTIVE'
+                  AND coalesce(pc.navigation_revision,src.navigation_revision)=:revision AND r.ingestion_job_id IS NULL
                 ORDER BY s.project_source_id FOR UPDATE OF src,s,p,r
                 """)
-            .params(change, result.job(), result.source(), result.navigation())
+            .param("change", change)
+            .param("job", result.job())
+            .param("source", result.source())
+            .param("revision", result.navigation())
+            .param("targets", targets.keySet())
             .query((r, n) ->
                 new Mapping(
                     r.getObject(1, UUID.class),
@@ -216,24 +245,24 @@ public class CollectionResults {
                     r.getString(4),
                     r.getObject(5, UUID.class)))
             .list();
-    if (mappings.size() != targets.size()) return Map.of();
+    if (mappings.size() != targets.size()) return null;
     for (var m : mappings) {
       var t = targets.get(m.link());
       if ("REVISION".equals(command.path("execution_reason").asString(""))) {
         if (t == null
             || !"ACTIVE".equals(m.state())
             || !change.equals(m.current())
-            || !m.project().toString().equals(t.path("project_id").asString(""))) return Map.of();
+            || !m.project().toString().equals(t.path("project_id").asString(""))) return null;
         continue;
       }
       if (t == null
           || !m.project().toString().equals(t.path("project_id").asString(""))
-          || m.revision() != t.path("connector_revision").asInt(-1)) return Map.of();
+          || m.revision() != t.path("connector_revision").asInt(-1)) return null;
       if (change == null) {
-        if (!"ACTIVE".equals(m.state())) return Map.of();
+        if (!"ACTIVE".equals(m.state())) return null;
       } else if (!"APPLYING".equals(m.state())
           || !change.equals(m.current())
-          || t.path("schema_version").asInt(-1) < 1) return Map.of();
+          || t.path("schema_version").asInt(-1) < 1) return null;
     }
     return targets;
   }
