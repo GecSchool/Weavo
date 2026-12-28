@@ -34,6 +34,13 @@ public class AnalysisController {
     this.analyses = analyses;
   }
 
+  @ExceptionHandler(
+      com.weavo.control.collection.infrastructure.CollectionInputs.NoPublishedSchema.class)
+  ResponseEntity<?> noPublishedSchema() {
+    return ResponseEntity.status(409)
+        .body(ApiError.of("INVALID_PROJECT_STATE", "공개된 스키마가 없습니다.", false));
+  }
+
   @PostMapping("/control/v1/projects/{p}/analyses")
   public ResponseEntity<?> start(
       @PathVariable("p") @Pattern(regexp = ID) String project,

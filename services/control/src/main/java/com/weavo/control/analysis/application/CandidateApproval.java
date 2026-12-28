@@ -153,6 +153,10 @@ public class CandidateApproval {
     if (version != null && version.metadataOnly())
       return publishMetadata(state, published, previous);
     int target = attachment ? previous : Math.incrementExact(previous);
+    boolean publishedAttachment = attachment && version.publicSchema();
+    boolean changeSources = attachment && (publishedAttachment || !deleted.isEmpty());
+    boolean deleteBeforeFirstCollection = changeSources && !version.publicSchema();
+    var firstTargets = deleteBeforeFirstCollection ? Set.<String>of() : targets;
     var parent = UUID.randomUUID();
     var child = UUID.randomUUID();
     db.sql(
@@ -170,13 +174,13 @@ public class CandidateApproval {
             .put("operation", "BEGIN_CHANGE")
             .put(
                 "change_type",
-                isRevision ? "SCHEMA_REVISION" : attachment ? "SOURCE_CHANGE" : "INITIAL")
+                isRevision ? "SCHEMA_REVISION" : changeSources ? "SOURCE_CHANGE" : "INITIAL")
             .putNull("expected_schema_version")
             .put("target_schema_version", target);
-    if (isRevision || attachment) payload.put("expected_schema_version", previous);
+    if (isRevision || publishedAttachment) payload.put("expected_schema_version", previous);
     var ids = payload.putArray("target_project_source_ids");
     var revisions = payload.putArray("target_connector_revisions");
-    for (String id : targets) {
+    for (String id : firstTargets) {
       var connector = configs.get(id).get("connector_revision");
       if (connector == null
           || !connector.isIntegralNumber()
@@ -190,7 +194,7 @@ public class CandidateApproval {
           .put("connector_revision", connector.intValue());
     }
     var additions = payload.putArray("add_project_source_ids");
-    if (attachment) targets.forEach(additions::add);
+    if (publishedAttachment) firstTargets.forEach(additions::add);
     var deletions = payload.putArray("delete_project_source_ids");
     for (var id : deleted) {
       deletions.add(id.toString());
@@ -223,10 +227,11 @@ public class CandidateApproval {
       return parent;
     }
     mappings.connect(project, targets, configs, target);
-    if (attachment)
+    if (changeSources)
       db.sql("UPDATE analysis SET status='APPROVED' WHERE analysis_id=?").param(analysis).update();
-    db.sql("UPDATE project SET current_job_id=?,status='APPLYING' WHERE project_id=?")
-        .params(parent, project)
+    db.sql(
+            "UPDATE project SET current_job_id=?,current_analysis_id=?,status='APPLYING' WHERE project_id=?")
+        .params(parent, analysis, project)
         .update();
     return parent;
   }

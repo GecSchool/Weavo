@@ -49,26 +49,52 @@ public class RevisionCandidates {
   public JsonNode published(UUID project) {
     try {
       return inputs.publishedSchema(project);
+    } catch (CollectionInputs.NoPublishedSchema pending) {
+      throw pending;
     } catch (IllegalStateException | IllegalArgumentException unavailable) {
       throw new SchemaUnavailable(unavailable);
     }
   }
 
+  private JsonNode attachmentSchema(UUID project) {
+    try {
+      return published(project);
+    } catch (CollectionInputs.NoPublishedSchema pending) {
+      if (!db.sql(
+              """
+              SELECT EXISTS(SELECT 1 FROM approved_change a JOIN job j ON j.parent_job_id=a.change_job_id
+                WHERE a.project_id=? AND j.job_type='SCHEMA_PREPARE' AND j.status='SUCCEEDED'
+                AND j.ingestion_result->>'schema_version'='1')
+              """)
+          .param(project)
+          .query(Boolean.class)
+          .single()) throw new SchemaUnavailable(pending);
+      try {
+        return inputs.preparedV1(project);
+      } catch (IllegalStateException | IllegalArgumentException unavailable) {
+        throw new SchemaUnavailable(unavailable);
+      }
+    }
+  }
+
   public JsonNode beforeApproval(UUID owner, UUID project, UUID analysis) {
-    boolean required =
+    var mode =
         db.sql(
                 """
-                SELECT EXISTS(SELECT 1 FROM analysis a
+                SELECT a.mode FROM analysis a
                   JOIN project p USING(project_id) WHERE p.owner_id=? AND p.project_id=? AND a.analysis_id=?
                   AND p.status NOT IN ('DELETING','DELETE_FAILED') AND a.status<>'APPROVED'
                   AND (EXISTS(SELECT 1 FROM revision_candidate_baseline b WHERE b.analysis_id=a.analysis_id)
                     OR EXISTS(SELECT 1 FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id WHERE j.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED'))
-                  AND NOT EXISTS(SELECT 1 FROM approved_change c WHERE c.analysis_id=a.analysis_id))
+                  AND NOT EXISTS(SELECT 1 FROM approved_change c WHERE c.analysis_id=a.analysis_id)
                 """)
             .params(owner, project, analysis)
-            .query(Boolean.class)
-            .single();
-    return required ? published(project) : null;
+            .query(String.class)
+            .optional()
+            .orElse(null);
+    return mode == null
+        ? null
+        : mode.equals("SOURCE_ATTACHMENT") ? attachmentSchema(project) : published(project);
   }
 
   private record ProjectState(String status, UUID previous, UUID job) {}
@@ -95,7 +121,8 @@ public class RevisionCandidates {
       if (!reviews.marked(project, reviewJob))
         return InitialAnalysisService.Rejection.INVALID_SOURCES;
     }
-    var published = published(project);
+    var published = attachment ? attachmentSchema(project) : published(project);
+    boolean publicSchema = published.path("is_public").asBoolean(true);
     return tx.execute(t -> {
       var state =
           db.sql(
@@ -112,10 +139,14 @@ public class RevisionCandidates {
         var replay = reviews.replay(project, reviewJob, requested);
         if (replay != null) return replay;
       }
-      if (!state.status.equals("ACTIVE") || state.job != null)
-        return InitialAnalysisService.Rejection.INVALID_STATE;
+      boolean detached =
+          attachment && !publicSchema && state.status.equals("APPLYING") && state.job != null;
+      if (!detached
+          && ((!state.status.equals("ACTIVE")
+                  && (publicSchema || !state.status.equals("NEEDS_REVIEW")))
+              || state.job != null)) return InitialAnalysisService.Rejection.INVALID_STATE;
       int version = published.get("schema_version").intValue();
-      var sources = active(project, version);
+      var sources = active(project, version, !publicSchema);
       if ((!attachment && sources.isEmpty())
           || !Set.copyOf(sources.propertyNames())
               .equals(
@@ -141,6 +172,21 @@ public class RevisionCandidates {
           return new InitialAnalysisService.InProgress(state.previous, existing.get());
         if (existing.isPresent())
           return new InitialAnalysisService.Accepted(state.previous, existing.get());
+      }
+      if (detached) {
+        var existing =
+            db.sql(
+                    """
+                    SELECT b.analysis_id,b.start_job_id
+                    FROM revision_candidate_baseline b JOIN analysis a USING(analysis_id)
+                    WHERE a.project_id=? AND b.previous_analysis_id=? AND a.mode='SOURCE_ATTACHMENT' AND a.status='READY'
+                    """)
+                .params(project, state.previous)
+                .query((r, n) ->
+                    new InitialAnalysisService.Accepted(
+                        r.getObject(1, UUID.class), r.getObject(2, UUID.class)))
+                .optional();
+        if (existing.isPresent()) return existing.get();
       }
       var candidate = json.createObjectNode();
       candidate.set("schema", published.get("schema"));
@@ -173,9 +219,10 @@ public class RevisionCandidates {
               attachment ? "SOURCE_ATTACHMENT" : "SCHEMA_REVISION",
               candidate.toString())
           .update();
-      db.sql("UPDATE project SET current_analysis_id=? WHERE project_id=?")
-          .params(analysis, project)
-          .update();
+      if (!detached)
+        db.sql("UPDATE project SET current_analysis_id=? WHERE project_id=?")
+            .params(analysis, project)
+            .update();
       if (!attachment)
         for (var id : requested)
           db.sql(
@@ -194,13 +241,14 @@ public class RevisionCandidates {
                   Set.copyOf(sources.propertyNames()),
                   edits.sources(locked));
       db.sql(
-              "INSERT INTO revision_candidate_baseline VALUES(?,?,?, ?,CAST(? AS jsonb),CAST(? AS jsonb))")
+              "INSERT INTO revision_candidate_baseline(analysis_id,previous_analysis_id,start_job_id,published_version,published_schema,active_sources,public_schema) VALUES(?,?,?, ?,CAST(? AS jsonb),CAST(? AS jsonb),?)")
           .param(analysis)
           .param(state.previous)
           .param(job)
           .param(version)
           .param(published.get("schema").toString())
           .param(sources.toString())
+          .param(publicSchema)
           .update();
       if (reviewJob != null) reviews.link(project, reviewJob, analysis);
       return new InitialAnalysisService.Accepted(analysis, job);
@@ -217,14 +265,18 @@ public class RevisionCandidates {
   }
 
   ObjectNode active(UUID project, int version) {
+    return active(project, version, false);
+  }
+
+  private ObjectNode active(UUID project, int version, boolean includePrepared) {
     var sources = json.createObjectNode();
     db.sql(
             """
             SELECT ps.project_source_id,ps.source_id,ps.connector_revision,ss.navigation_revision,ss.list_navigation_rules
             FROM project_source ps JOIN shared_source ss USING(source_id)
-            WHERE ps.project_id=? AND ps.status='ACTIVE' ORDER BY ps.project_source_id FOR SHARE OF ps,ss
+            WHERE ps.project_id=? AND (ps.status='ACTIVE' OR (? AND ps.status IN ('NEEDS_REVIEW','APPLYING'))) ORDER BY ps.project_source_id FOR SHARE OF ps,ss
             """)
-        .param(project)
+        .params(project, includePrepared)
         .query((r, n) -> {
           var id = r.getObject(1, UUID.class);
           int revision = r.getInt(3);
@@ -242,22 +294,27 @@ public class RevisionCandidates {
     return sources;
   }
 
-  record ApprovalVersion(int version, boolean metadataOnly) {}
+  record ApprovalVersion(int version, boolean metadataOnly, boolean publicSchema) {}
 
   ApprovalVersion checkApproval(CandidateEditing.State state, JsonNode published) {
-    record Base(int version, JsonNode schema, JsonNode sources) {}
+    record Base(int version, JsonNode schema, JsonNode sources, boolean publicSchema) {}
     var base =
         db.sql(
-                "SELECT published_version,published_schema,active_sources FROM revision_candidate_baseline WHERE analysis_id=?")
+                "SELECT published_version,published_schema,active_sources,public_schema FROM revision_candidate_baseline WHERE analysis_id=?")
             .param(state.analysis())
             .query((r, n) ->
-                new Base(r.getInt(1), json.readTree(r.getString(2)), json.readTree(r.getString(3))))
+                new Base(
+                    r.getInt(1),
+                    json.readTree(r.getString(2)),
+                    json.readTree(r.getString(3)),
+                    r.getBoolean(4)))
             .single();
     if (published == null
         || published.path("schema_version").asInt() != base.version
         || !CandidatePatch.index(base.schema.path("fields"), "field_id")
             .equals(CandidatePatch.index(published.path("schema").path("fields"), "field_id"))
-        || !base.sources.equals(active(state.project(), base.version)))
+        || base.publicSchema != published.path("is_public").asBoolean(true)
+        || !base.sources.equals(active(state.project(), base.version, !base.publicSchema)))
       throw new CandidateEditing.Conflict(state.revision());
     var reviewJob = reviews.origin(state.analysis());
     if (reviewJob.isPresent()
@@ -277,7 +334,7 @@ public class RevisionCandidates {
             || !config.get("connector_revision").equals(old.get("connector_revision")))
           throw new CandidateApproval.ValidationIncomplete();
       }
-      return new ApprovalVersion(base.version, false);
+      return new ApprovalVersion(base.version, false, base.publicSchema);
     }
     if (!configs.keySet().equals(Set.copyOf(base.sources.propertyNames()))
         || !state.candidate().path("excluded_project_source_ids").isEmpty())
@@ -306,7 +363,7 @@ public class RevisionCandidates {
           throw new CandidateApproval.ValidationIncomplete();
       }
     }
-    return new ApprovalVersion(base.version, metadataOnly);
+    return new ApprovalVersion(base.version, metadataOnly, true);
   }
 
   private static Map<String, JsonNode> structure(JsonNode schema) {

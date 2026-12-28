@@ -147,7 +147,7 @@ public class CollectionResults {
                         AND j.ingestion_result->>'schema_version'='1'
                         AND o.message_type='schema.prepare'
                         AND o.payload->'payload'->>'change_job_id'=a.change_job_id::text
-                        AND o.payload->'payload'->>'schema_version'='1'),x.mode='SOURCE_ATTACHMENT'
+                        AND o.payload->'payload'->>'schema_version'='1'),x.mode='SOURCE_ATTACHMENT' AND coalesce((SELECT public_schema FROM revision_candidate_baseline WHERE analysis_id=x.analysis_id),true)
                 FROM approved_change a
                 JOIN project p ON p.project_id=a.project_id AND p.current_job_id=a.change_job_id
                 JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id

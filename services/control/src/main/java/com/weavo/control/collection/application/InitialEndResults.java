@@ -20,16 +20,19 @@ public class InitialEndResults {
   private final RecheckRequests rechecks;
   private final SourceRemovalResults removals;
   private final SchemaMetadataResults metadata;
+  private final PreparedCollectionResume resume;
 
   public InitialEndResults(
       JdbcClient db,
       RecheckRequests rechecks,
       SourceRemovalResults removals,
-      SchemaMetadataResults metadata) {
+      SchemaMetadataResults metadata,
+      PreparedCollectionResume resume) {
     this.db = db;
     this.rechecks = rechecks;
     this.removals = removals;
     this.metadata = metadata;
+    this.resume = resume;
   }
 
   private record Change(
@@ -40,7 +43,8 @@ public class InitialEndResults {
       boolean accepted,
       boolean recheck,
       boolean prepared,
-      boolean attachment) {}
+      boolean attachment,
+      boolean publishedAttachment) {}
 
   private record Target(
       UUID link, UUID ingestion, boolean committed, boolean settled, long revision) {}
@@ -115,7 +119,8 @@ public class InitialEndResults {
                        AND j.ingestion_result->'schema_version'='1'::jsonb
                        AND prepared.message_type='schema.prepare' AND prepared.worker_queue='ingestion'
                        AND prepared.payload->'payload'->>'change_job_id'=a.change_job_id::text
-                       AND prepared.payload->'payload'->'schema_version'='1'::jsonb), x.mode='SOURCE_ATTACHMENT'
+                       AND prepared.payload->'payload'->'schema_version'='1'::jsonb), x.mode='SOURCE_ATTACHMENT',
+                   x.mode='SOURCE_ATTACHMENT' AND coalesce((SELECT public_schema FROM revision_candidate_baseline WHERE analysis_id=x.analysis_id),true)
             FROM job child JOIN job parent ON parent.job_id=child.parent_job_id
             JOIN approved_change a ON a.change_job_id=parent.job_id
             JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id
@@ -142,7 +147,8 @@ public class InitialEndResults {
                 r.getBoolean(5),
                 r.getBoolean(6),
                 r.getBoolean(7),
-                r.getBoolean(8)))
+                r.getBoolean(8),
+                r.getBoolean(9)))
         .optional()
         .filter(c -> c.prepared() || c.recheck() || c.attachment())
         .orElse(null);
@@ -150,7 +156,7 @@ public class InitialEndResults {
 
   private List<Target> targets(Change change, RecheckChange recheck) {
     String mode =
-        change.attachment() || (recheck != null && recheck.revision() != null)
+        change.publishedAttachment() || (recheck != null && recheck.revision() != null)
             ? "APPROVED_SOURCE_APPEND"
             : "APPEND";
     return db.sql(
@@ -210,7 +216,9 @@ public class InitialEndResults {
         && (targets.size() != 1 || !recheck.link().equals(targets.getFirst().link()))) return false;
     // 이미 공개된 프로젝트는 추가 출처의 적재가 없어도 기존 공개 리비전을 반환한다.
     Long published =
-        change.attachment() ? Long.valueOf(1L) : recheck == null ? null : recheck.revision();
+        change.publishedAttachment()
+            ? Long.valueOf(1L)
+            : recheck == null ? null : recheck.revision();
     var revision = result.path("dataset_revision");
     if (appends.isEmpty() && published == null) {
       if (!revision.isNull()) return false;
@@ -272,13 +280,19 @@ public class InitialEndResults {
           .update();
     }
     boolean visible =
-        change.attachment() || committed > 0 || (recheck != null && recheck.revision() != null);
+        change.publishedAttachment()
+            || committed > 0
+            || (recheck != null && recheck.revision() != null);
     db.sql("UPDATE project SET status=?,current_job_id=NULL WHERE project_id=?")
         .params(visible ? "ACTIVE" : "NEEDS_REVIEW", change.project())
         .update();
     db.sql("UPDATE approved_change SET end_confirmed_at=clock_timestamp() WHERE change_job_id=?")
         .param(change.parent())
         .update();
+    if (change.attachment()
+        && !change.publishedAttachment()
+        && !removals.committed(change.parent()).isEmpty())
+      resume.begin(change.project(), change.parent());
     rechecks.resume(change.project());
   }
 }

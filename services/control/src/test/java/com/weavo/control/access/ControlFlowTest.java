@@ -516,6 +516,35 @@ class ControlFlowTest {
   }
 
   @Test
+  void aPreparedOnlySourceChangeKeepsVersionOnePrivateUntilItCollectsAgain() {
+    var fixture =
+        new com.weavo.control.collection.SourceChangeProbe(
+            db,
+            json,
+            mvc,
+            transactions,
+            recheckOwner(),
+            collectionInputs,
+            objects,
+            leases,
+            editResults,
+            initialChanges,
+            collectionResults,
+            appends,
+            ends,
+            bucket);
+    for (boolean retain : List.of(true, false)) {
+      var result =
+          fixture.observe(
+              json.createObjectNode()
+                  .put("message", "dataset-update-sources-result")
+                  .put("unpublished", true)
+                  .put("retain", retain));
+      assertThat(result).isEqualTo(Map.of("datasetRevision", 0L, "activeSources", 0));
+    }
+  }
+
+  @Test
   void holdsProjectDeletionUntilArtifactRetirementCompletes() {
     new com.weavo.control.project.DeletionProbe(
             db, mvc, json, transactions, deletions, recheckOwner())
