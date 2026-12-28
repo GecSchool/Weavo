@@ -485,7 +485,8 @@ public record SourceChangeProbe(
       UUID job,
       int revision,
       JsonNode config,
-      String newUrl) {
+      String newUrl)
+      throws Exception {
     var command = command(job);
     var event = Messages.example("analysis.completed");
     var payload = (ObjectNode) event.get("payload");
@@ -537,6 +538,13 @@ public record SourceChangeProbe(
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> edits.receive(changed))
         .isInstanceOf(IllegalArgumentException.class);
     assertThat(edits.receive(event)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
+    var view = request(get("/control/v1/projects/" + project + "/analyses/" + analysis), 200);
+    assertThat(view.path("validation_status").asString()).isEqualTo("PASSED");
+    assertThat(view.at("/rule_changes/entries").valueStream())
+        .anySatisfy(change -> {
+          assertThat(change.path("project_source_id").asString()).isEqualTo(target.toString());
+          assertThat(change.path("kind").asString()).isEqualTo("ADDED");
+        });
   }
 
   private UUID open(UUID project, String candidate, int revision, boolean unpublic)
