@@ -17,5 +17,8 @@ public interface ProjectRepository extends Repository<Project, UUID> {
 
   Optional<AccessInfo> findAccessByProjectId(UUID projectId);
 
+  @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+  Optional<Project> findForUpdateByProjectIdAndOwnerId(UUID projectId, UUID ownerId);
+
   Optional<Project> findByProjectIdAndOwnerId(UUID projectId, UUID ownerId);
 }

@@ -25,6 +25,11 @@ public class Project {
     return !"DELETING".equals(status) && !"DELETE_FAILED".equals(status);
   }
 
+  public void updateSettings(String name, Boolean emailEnabled) {
+    if (name != null) this.name = name;
+    if (emailEnabled != null) this.emailEnabled = emailEnabled;
+  }
+
   public UUID id() {
     return projectId;
   }

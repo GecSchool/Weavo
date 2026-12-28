@@ -25,6 +25,18 @@ public class ProjectService {
     return projects.findAllByOwnerIdOrderByProjectId(ownerId);
   }
 
+  @Transactional
+  public Optional<ProjectDetails> update(
+      UUID projectId, UUID userId, String name, Boolean enabled) {
+    return projects
+        .findForUpdateByProjectIdAndOwnerId(projectId, userId)
+        .filter(project -> project.isAccessibleBy(userId))
+        .map(project -> {
+          project.updateSettings(name, enabled);
+          return new ProjectDetails(project, sources.forProject(project.id()));
+        });
+  }
+
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<ProjectDetails> find(UUID projectId, UUID userId) {
     return projects
