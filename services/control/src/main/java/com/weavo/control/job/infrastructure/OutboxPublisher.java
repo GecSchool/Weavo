@@ -85,22 +85,29 @@ public class OutboxPublisher {
     var row =
         db.sql(
                 """
-                SELECT j.status, j.lease_expires_at, j.start_deadline, o.payload=CAST(? AS jsonb)
+                SELECT j.status, j.lease_expires_at, j.start_deadline, o.payload=CAST(? AS jsonb),
+                       o.worker_queue='ingestion'
                 FROM job j JOIN outbox o USING(job_id)
                 WHERE j.job_id=? AND o.worker_queue IS NOT NULL FOR UPDATE OF j,o
                 """)
             .params(raw, job)
             .query((r, n) ->
                 new DeadLetter(
-                    r.getString(1), r.getTimestamp(2), r.getTimestamp(3), r.getBoolean(4)))
+                    r.getString(1),
+                    r.getTimestamp(2),
+                    r.getTimestamp(3),
+                    r.getBoolean(4),
+                    r.getBoolean(5)))
             .optional();
     if (row.isEmpty() || !row.get().matches()) return false;
     var current = row.get();
     if (!java.util.Set.of("QUEUED", "RUNNING").contains(current.status())) return true;
     var now = db.sql("SELECT clock_timestamp()").query(java.sql.Timestamp.class).single();
     if (current.lease() != null && current.lease().after(now)) return true;
-    if (current.deadline() == null) return false;
-    if (!current.deadline().after(now)) expire(job);
+    // Ingestion checks the stored receipt before the command deadline. Even an expired original
+    // must be deliverable again when its first response may have been lost.
+    if (!current.ingestion() && current.deadline() == null) return false;
+    if (!current.ingestion() && !current.deadline().after(now)) expire(job);
     else
       db.sql(
               "UPDATE outbox SET next_attempt_at=clock_timestamp() WHERE job_id=? AND worker_queue IS NOT NULL")
@@ -110,7 +117,11 @@ public class OutboxPublisher {
   }
 
   private record DeadLetter(
-      String status, java.sql.Timestamp lease, java.sql.Timestamp deadline, boolean matches) {}
+      String status,
+      java.sql.Timestamp lease,
+      java.sql.Timestamp deadline,
+      boolean matches,
+      boolean ingestion) {}
 
   private boolean stillPending(Pending command) {
     var before =

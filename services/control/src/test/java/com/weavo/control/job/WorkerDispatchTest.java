@@ -140,6 +140,37 @@ class WorkerDispatchTest {
     }
   }
 
+  @Test
+  void ingestionDeadLetterResendsTheSameExpiredCommandToReadItsReceipt() {
+    var job = UUID.randomUUID();
+    var body =
+        com.weavo.testing.Messages.example(
+                "ingestion.execute", java.time.Instant.now().minusSeconds(601))
+            .put("job_id", job.toString())
+            .put("expires_at", java.time.Instant.now().minusSeconds(1).toString());
+    try {
+      db.sql("INSERT INTO job(job_id,job_type,status) VALUES(?,'INGESTION','QUEUED')")
+          .param(job)
+          .update();
+      db.sql(
+              """
+              INSERT INTO outbox(event_id,job_id,message_type,payload,worker_queue,next_attempt_at)
+              VALUES(?,?,'ingestion.execute',CAST(? AS jsonb),'ingestion',clock_timestamp()+interval '1 hour')
+              """)
+          .params(UUID.randomUUID(), job, body.toString())
+          .update();
+      assertThat(publisher.publishNext()).isFalse();
+      assertThat(publisher.inspectDeadLetter(job, body.toString())).isTrue();
+      assertThat(publisher.publishNext()).isTrue();
+      var sent = ArgumentCaptor.forClass(String.class);
+      verify(sender).send(eq("ingestion"), sent.capture());
+      assertThat(json.readTree(sent.getValue())).isEqualTo(body);
+      assertThat(publisher.publishNext()).isFalse();
+    } finally {
+      cleanup(job);
+    }
+  }
+
   private void cleanup(UUID job) {
     transactions.executeWithoutResult(tx -> {
       for (String table : java.util.List.of("worker_attempt", "outbox", "job"))
