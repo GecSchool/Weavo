@@ -22,9 +22,10 @@ public final class AnalysisDeliveryProbe {
     var transport = mock(AwsJobTransport.class);
     var control = mock(ControlAttemptClient.class);
     var now = Instant.now();
+    boolean lost = in.path("leaseLost").asBoolean();
     var timing =
         new WorkerTiming(
-            Duration.ofSeconds(2),
+            lost ? Duration.ofMillis(15) : Duration.ofSeconds(2),
             Duration.ofSeconds(30),
             Duration.ofSeconds(15),
             Duration.ofSeconds(1),
@@ -87,6 +88,36 @@ public final class AnalysisDeliveryProbe {
         .publish(any());
     var processor = FinalAnalysisTest.recommendation(2, storage);
     processor.read(body);
+    if (lost) {
+      when(control.heartbeat(any(), any()))
+          .thenThrow(new ControlAttemptClient.ControlFailure("lost response", true));
+      var guarded =
+          new JobProcessor<
+              com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute>() {
+            public Job<com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute>
+                read(String body) {
+              return processor.read(body);
+            }
+
+            public Result execute(
+                Job<com.weavo.analysis.job.infrastructure.messaging.Messages.AnalysisExecute> job,
+                AttemptContext attempt)
+                throws InterruptedException {
+              long until = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+              while (!attempt.isCancellationRequested() && System.nanoTime() < until)
+                Thread.sleep(2);
+              assertThat(attempt.isCancellationRequested()).isTrue();
+              return processor.execute(job, attempt);
+            }
+          };
+      try (var worker = new JobWorker<>(guarded, transport, control, timing, Clock.systemUTC())) {
+        worker.handle(delivery);
+      }
+      verify(control, times(2)).heartbeat(any(), any());
+      verify(transport, never()).store(any(), any());
+      verify(transport, never()).delete(delivery);
+      return Map.of("acceptedWithoutLease", !events.isEmpty());
+    }
     try (var worker = new JobWorker<>(processor, transport, control, timing, Clock.systemUTC())) {
       worker.handle(delivery);
     }
