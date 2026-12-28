@@ -133,6 +133,19 @@ public class CollectionInputs {
     return Map.copyOf(inputs);
   }
 
+  public long deletionCount(UUID project, UUID link) {
+    var row =
+        query(
+            "/internal/source-data/deletion-preview",
+            Map.of("project_id", project, "project_source_id", link));
+    if (!project.equals(id(row, "project_id")) || !link.equals(id(row, "project_source_id")))
+      invalid("$.project_source_id");
+    var count = row.path("record_count");
+    if (!count.isIntegralNumber() || !count.canConvertToLong() || count.longValue() < 0)
+      invalid("$.record_count");
+    return count.longValue();
+  }
+
   public JsonNode publishedSchema(UUID project) {
     return published(List.of(project)).get(project);
   }

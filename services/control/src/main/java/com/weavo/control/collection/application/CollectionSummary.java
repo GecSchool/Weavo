@@ -1,10 +1,7 @@
 package com.weavo.control.collection.application;
 
-import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
-import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -18,19 +15,22 @@ public class CollectionSummary {
   private final ObjectMapper json;
   private final ManualExecution manual;
   private final SourceIssues issues;
-  private final int window;
+  private final DatasetCommands commands;
+  private final SourceRemovalResults removals;
 
   public CollectionSummary(
       JdbcClient db,
       ObjectMapper json,
       ManualExecution manual,
       SourceIssues issues,
-      @Value("${weavo.approval.start-window-seconds:600}") int window) {
+      DatasetCommands commands,
+      SourceRemovalResults removals) {
     this.db = db;
     this.json = json;
     this.manual = manual;
     this.issues = issues;
-    this.window = window;
+    this.commands = commands;
+    this.removals = removals;
   }
 
   private record Run(UUID change, UUID project, UUID analysis) {}
@@ -324,45 +324,8 @@ public class CollectionSummary {
             .list();
     if (statuses.isEmpty()
         || statuses.stream().anyMatch(s -> !"SUCCEEDED".equals(s) && !"FAILED".equals(s))) return;
-    if (db.sql(
-            """
-            SELECT EXISTS(SELECT 1 FROM job j JOIN outbox o ON o.job_id=j.job_id
-              WHERE j.parent_job_id=? AND o.message_type='dataset.apply'
-                AND o.payload->'payload'->>'operation'='END_CHANGE')
-            """)
-        .param(run.change())
-        .query(Boolean.class)
-        .single()) return;
-    var id = UUID.randomUUID();
-    var now = db.sql("SELECT clock_timestamp()").query(Timestamp.class).single().toInstant();
-    var payload =
-        json.createObjectNode()
-            .put("project_id", run.project().toString())
-            .put("change_job_id", run.change().toString())
-            .put("operation", "END_CHANGE")
-            .put("disposition", statuses.contains("FAILED") ? "ABANDONED" : "COMPLETED");
-    var command =
-        new CommandEnvelope<>(
-            1,
-            "dataset.apply",
-            id.toString(),
-            run.change().toString(),
-            now.toString(),
-            now.plusSeconds(window).toString(),
-            payload);
-    db.sql(
-            """
-            INSERT INTO job(job_id,parent_job_id,project_id,analysis_id,job_type,status)
-            VALUES(?,?,?,?,'DATASET_APPLY','QUEUED')
-            """)
-        .params(id, run.change(), run.project(), run.analysis())
-        .update();
-    db.sql(
-            """
-            INSERT INTO outbox(event_id,job_id,message_type,payload,worker_queue)
-            VALUES(?,?,'dataset.apply',CAST(? AS jsonb),'ingestion')
-            """)
-        .params(UUID.randomUUID(), id, json.writeValueAsString(command))
-        .update();
+    boolean success = !statuses.contains("FAILED");
+    if (success && removals.enqueue(run.project(), run.analysis(), run.change())) return;
+    commands.end(run.project(), run.analysis(), run.change(), success);
   }
 }

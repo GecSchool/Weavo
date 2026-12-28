@@ -12,11 +12,14 @@ public class AnalysisCandidateQuery {
   private final JdbcClient db;
   private final ObjectMapper json;
   private final AnalysisSamples samples;
+  private final SourceRemovalPreview removals;
 
-  public AnalysisCandidateQuery(JdbcClient db, ObjectMapper json, AnalysisSamples samples) {
+  public AnalysisCandidateQuery(
+      JdbcClient db, ObjectMapper json, AnalysisSamples samples, SourceRemovalPreview removals) {
     this.db = db;
     this.json = json;
     this.samples = samples;
+    this.removals = removals;
   }
 
   private record Snapshot(
@@ -67,7 +70,9 @@ public class AnalysisCandidateQuery {
     if (s.previousChangePending)
       view.putObject("approval_block").put("code", "PREVIOUS_CHANGE_PENDING");
     else view.putNull("approval_block");
-    view.putNull("source_removal_preview");
+    view.set(
+        "source_removal_preview",
+        removals.view(project, analysis, s.revision, s.sources.isEmpty()));
     var fieldIds = new HashSet<String>();
     if (s.candidate.isNull()) view.putNull("candidate");
     else {
@@ -123,7 +128,7 @@ public class AnalysisCandidateQuery {
     }
     var rows = view.putArray("sources");
     boolean pending = false;
-    boolean passed = !s.sources.isEmpty();
+    boolean passed = !s.sources.isEmpty() || !view.path("source_removal_preview").isNull();
     for (var r : s.sources) {
       String source = r.get("project_source_id").stringValue(),
           validation = r.get("validation_status").stringValue();

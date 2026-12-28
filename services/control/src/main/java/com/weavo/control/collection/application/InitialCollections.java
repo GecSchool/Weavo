@@ -55,10 +55,13 @@ public class InitialCollections {
       JsonNode begin) {
     // Only the connections included in BEGIN_CHANGE may participate in this first collection.
     var ids = new HashSet<UUID>();
-    for (var id : begin.path("target_project_source_ids"))
-      ids.add(UUID.fromString(id.stringValue()));
+    var collectionTargets =
+        begin.path("change_type").asText("").equals("SOURCE_CHANGE")
+            ? begin.path("add_project_source_ids")
+            : begin.path("target_project_source_ids");
+    for (var id : collectionTargets) ids.add(UUID.fromString(id.stringValue()));
     if (ids.isEmpty()
-        || ids.size() != begin.path("target_project_source_ids").size()
+        || ids.size() != collectionTargets.size()
         || ids.size() != begin.path("target_connector_revisions").size())
       throw new IllegalStateException("Invalid initial collection targets");
 

@@ -734,7 +734,17 @@ class ControlFlowTest {
       bindings.put(id, input -> mappings.observe(id, input));
     bindings.put("settings", this::settings);
     for (var key :
-        List.of("control-schema", "control-add", "control-add-collect", "control-add-failed"))
+        List.of(
+            "control-schema",
+            "control-add",
+            "control-add-collect",
+            "control-add-failed",
+            "control-zero-delete",
+            "control-delete-preview",
+            "control-delete-unavailable",
+            "control-delete-open",
+            "control-source-result",
+            "control-mixed"))
       bindings.put(
           key,
           in ->

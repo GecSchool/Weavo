@@ -57,7 +57,7 @@ public class ProjectSourceQuery {
                       AND child.project_id=j.project_id AND child.job_type='MANUAL' AND child.completed_at IS NULL))
                 ORDER BY j.created_at DESC, j.job_id DESC LIMIT 1
             ) pending ON true
-            WHERE s.project_id=:projectId
+            WHERE s.project_id=:projectId AND s.status NOT IN ('DELETED','CANCELLED')
             ORDER BY s.project_source_id
             """)
         .param("projectId", projectId)
