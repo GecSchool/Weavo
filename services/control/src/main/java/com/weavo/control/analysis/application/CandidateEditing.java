@@ -57,9 +57,9 @@ public class CandidateEditing {
     return db.sql(
             """
             SELECT p.collection_purpose,a.current_revision,a.candidate_settings::text,a.status,
-              p.current_analysis_id=a.analysis_id AND ((a.mode='INITIAL' AND p.status IN ('AWAITING_APPROVAL','ANALYZING','NEEDS_REVIEW')) OR (a.mode='SCHEMA_REVISION' AND p.status='ACTIVE')), a.mode
+              p.current_analysis_id=a.analysis_id AND ((a.mode='INITIAL' AND p.status IN ('AWAITING_APPROVAL','ANALYZING','NEEDS_REVIEW')) OR (a.mode IN ('SCHEMA_REVISION','SOURCE_ATTACHMENT') AND p.status='ACTIVE')), a.mode
             FROM project p JOIN analysis a USING(project_id)
-            WHERE p.project_id=:project AND a.analysis_id=:analysis AND (a.mode IN ('INITIAL','SCHEMA_REVISION') OR (a.mode='REPAIR_CONNECTOR' AND EXISTS(SELECT 1 FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id WHERE j.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED')))
+            WHERE p.project_id=:project AND a.analysis_id=:analysis AND (a.mode IN ('INITIAL','SCHEMA_REVISION','SOURCE_ATTACHMENT') OR (a.mode='REPAIR_CONNECTOR' AND EXISTS(SELECT 1 FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id WHERE j.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED')))
               AND p.status NOT IN ('DELETING','DELETE_FAILED')
             AND (CAST(:owner AS uuid) IS NULL OR p.owner_id=:owner) FOR UPDATE OF p,a
             """)
@@ -118,7 +118,12 @@ public class CandidateEditing {
     var st = lock(project, analysis, owner);
     active(st);
     var rows = sources(st);
-    if (!st.mode.equals("INITIAL")) throw new Conflict(st.revision);
+    String purpose =
+        switch (st.mode) {
+          case "INITIAL" -> "RETRY_SOURCE";
+          case "SOURCE_ATTACHMENT" -> "ADD_SOURCE";
+          default -> throw new Conflict(st.revision);
+        };
     var row = rows.get(source.toString());
     if (row == null) throw new Unavailable();
     if (!Set.of("UNVERIFIABLE", "FAILED").contains(row.validation)
@@ -129,13 +134,70 @@ public class CandidateEditing {
         db.sql(
                 """
                 SELECT j.job_id FROM job j JOIN outbox o USING(job_id) WHERE j.analysis_id=? AND j.status IN ('RUNNING','QUEUED')
-                  AND o.payload->'payload'->>'purpose'='RETRY_SOURCE' AND o.payload->'payload'->>'revision'=? AND o.payload->'payload'->'sources'->0->>'project_source_id'=?
+                  AND o.payload->'payload'->>'purpose'=? AND o.payload->'payload'->>'revision'=? AND o.payload->'payload'->'sources'->0->>'project_source_id'=?
                 """)
-            .params(analysis, "" + st.revision, source.toString())
+            .params(analysis, purpose, "" + st.revision, source.toString())
             .query(UUID.class)
             .optional();
-    return existing.orElseGet(() ->
-        enqueue(st, st.revision, st.candidate, "RETRY_SOURCE", Set.of(source.toString()), rows));
+    return existing.orElseGet(
+        () -> enqueue(st, st.revision, st.candidate, purpose, Set.of(source.toString()), rows));
+  }
+
+  public record Removed(UUID analysisId, int candidateRevision) {}
+
+  @Transactional
+  public Removed markRemoval(UUID owner, UUID project, UUID analysis, int expected, UUID link) {
+    var state = lock(project, analysis, owner);
+    revision(state, expected);
+    if (!state.mode.equals("SOURCE_ATTACHMENT")
+        || !state.status.equals("READY")
+        || sources(state).values().stream().anyMatch(row -> row.validation.equals("PENDING")))
+      throw new Conflict(state.revision);
+    if (!db.sql(
+            "SELECT EXISTS(SELECT 1 FROM project_source WHERE project_id=? AND project_source_id=? AND status IN ('ACTIVE','NEEDS_REVIEW'))")
+        .params(project, link)
+        .query(Boolean.class)
+        .single()) throw new Unavailable();
+    if (db.sql(
+                "INSERT INTO source_removal_candidate(analysis_id,project_source_id) VALUES(?,?) ON CONFLICT DO NOTHING")
+            .params(analysis, link)
+            .update()
+        == 0) return new Removed(analysis, expected);
+    advance(state, state.candidate, Set.of());
+    return new Removed(analysis, expected + 1);
+  }
+
+  public record Added(UUID projectSourceId, UUID analysisId, int candidateRevision, UUID jobId) {}
+
+  @Transactional
+  public Added add(UUID owner, UUID project, UUID analysis, int expected, String url) {
+    var state = lock(project, analysis, owner);
+    revision(state, expected);
+    if (!state.mode.equals("SOURCE_ATTACHMENT")
+        || state.candidate == null
+        || !state.status.equals("READY")) throw new Conflict(state.revision);
+    if (sources(state).values().stream().anyMatch(row -> row.validation.equals("PENDING")))
+      throw new Conflict(state.revision);
+    var id = UUID.randomUUID();
+    db.sql(
+            "INSERT INTO project_source(project_source_id,project_id,submitted_list_url,status) VALUES(?,?,?,'PENDING')")
+        .params(id, project, url)
+        .update();
+    advance(state, state.candidate, Set.of());
+    int next = expected + 1;
+    db.sql(
+            "INSERT INTO source_validation(analysis_id,candidate_revision,project_source_id,validation_status,result_status) VALUES(?,?,?,'PENDING','PENDING')")
+        .params(analysis, next, id)
+        .update();
+    var job =
+        enqueue(
+            state,
+            next,
+            state.candidate,
+            "ADD_SOURCE",
+            Set.of(id.toString()),
+            sources(lock(project, analysis, owner)));
+    return new Added(id, analysis, next, job);
   }
 
   @Transactional
@@ -150,6 +212,12 @@ public class CandidateEditing {
         && body.has("excluded_project_source_ids")
         && !body.path("excluded_project_source_ids").isEmpty())
       throw new IllegalArgumentException("excluded_project_source_ids");
+    if (st.mode.equals("SOURCE_ATTACHMENT")) {
+      for (var config : st.candidate.path("source_configs")) {
+        var id = config.path("project_source_id").stringValue();
+        urls.putIfAbsent(id, config.at("/navigation/list_url").stringValue());
+      }
+    }
     var change = CandidatePatch.apply(json, st.candidate, body, urls);
     if (st.mode.equals("SCHEMA_REVISION") && body.has("source_rules")) {
       var original = CandidatePatch.index(st.candidate.get("source_configs"), "project_source_id");
@@ -161,6 +229,8 @@ public class CandidateEditing {
           throw new IllegalArgumentException("source_rules.navigation");
     }
     var affected = change.affected();
+    if (st.mode.equals("SOURCE_ATTACHMENT") && !rows.keySet().containsAll(affected))
+      throw new IllegalArgumentException("source_rules");
     var excluded =
         CandidatePatch.ids(change.candidate().get("excluded_project_source_ids"), "excluded");
     rows.forEach((id, r) -> {
@@ -281,7 +351,12 @@ public class CandidateEditing {
             "UPDATE job SET status='CANCELLED',completed_at=clock_timestamp() WHERE analysis_id=? AND status IN ('RUNNING','QUEUED')")
         .param(analysis)
         .update();
-    if (st.mode.equals("SCHEMA_REVISION")) {
+    if (st.mode.equals("SCHEMA_REVISION") || st.mode.equals("SOURCE_ATTACHMENT")) {
+      if (st.mode.equals("SOURCE_ATTACHMENT"))
+        db.sql(
+                "UPDATE project_source SET status='CANCELLED' WHERE project_id=? AND status='PENDING' AND project_source_id IN (SELECT project_source_id FROM source_validation WHERE analysis_id=?)")
+            .params(project, analysis)
+            .update();
       db.sql(
               "UPDATE source_repair d SET status='NEEDS_REVIEW' FROM job j WHERE d.analysis_job_id=j.job_id AND j.analysis_id=? AND d.status='APPROVAL_REQUIRED'")
           .param(analysis)

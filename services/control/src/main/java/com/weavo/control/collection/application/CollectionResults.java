@@ -100,7 +100,7 @@ public class CollectionResults {
     }
     if (mode == null) return Outcome.STALE;
     var targets = targets(result, request, change);
-    if (targets.isEmpty()) return Outcome.STALE;
+    if (targets == null) return Outcome.STALE;
     if (!accept(result)) return Outcome.STALE;
     for (var entry : targets.entrySet()) {
       UUID link = entry.getKey();
@@ -115,14 +115,23 @@ public class CollectionResults {
         error = event.path("payload").path("error");
       recordTarget(result, link, row, child, error);
     }
-    if (retries.enqueue(result, request, event.get("payload").get("error")))
+    if (change == null && targets.size() != result.results().size())
+      db.sql(
+              """
+              UPDATE job_project_result SET status='CANCELLED',completed_at=clock_timestamp(),can_ingest=false
+              WHERE job_id=? AND status='QUEUED'
+              """)
+          .param(result.job())
+          .update();
+    if (targets.size() == result.results().size()
+        && retries.enqueue(result, request, event.get("payload").get("error")))
       return Outcome.ACCEPTED;
     if (revision) revisions.afterResult(change);
     else summary.afterResult(result.job());
     return Outcome.ACCEPTED;
   }
 
-  private record Approval(boolean recheck, boolean prepared) {}
+  private record Approval(boolean recheck, boolean prepared, boolean attachment) {}
 
   // 수집 결과와 적재 결과에서 같은 부모 변경, 승인 연결과 적재 모드를 확인한다.
   static String appendMode(JdbcClient db, UUID change, UUID collection, Set<UUID> links) {
@@ -138,7 +147,7 @@ public class CollectionResults {
                         AND j.ingestion_result->>'schema_version'='1'
                         AND o.message_type='schema.prepare'
                         AND o.payload->'payload'->>'change_job_id'=a.change_job_id::text
-                        AND o.payload->'payload'->>'schema_version'='1')
+                        AND o.payload->'payload'->>'schema_version'='1'),x.mode='SOURCE_ATTACHMENT'
                 FROM approved_change a
                 JOIN project p ON p.project_id=a.project_id AND p.current_job_id=a.change_job_id
                 JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id
@@ -151,10 +160,28 @@ public class CollectionResults {
                 FOR UPDATE OF p,a,parent
                 """)
             .params(change, collection)
-            .query((r, n) -> new Approval(r.getBoolean(1), r.getBoolean(2)))
+            .query((r, n) -> new Approval(r.getBoolean(1), r.getBoolean(2), r.getBoolean(3)))
             .optional()
             .orElse(null);
     if (approval == null) return null;
+    if (approval.attachment()) {
+      var valid =
+          db.sql(
+                  """
+                  SELECT EXISTS(SELECT 1 FROM job b JOIN outbox o USING(job_id)
+                  JOIN job c ON c.parent_job_id=b.parent_job_id JOIN outbox command ON command.job_id=c.job_id
+                  WHERE b.parent_job_id=? AND c.job_id=? AND b.status='SUCCEEDED' AND b.accepted_event_id IS NOT NULL
+                  AND b.ingestion_result->>'change_state'='OPEN' AND o.payload->'payload'->>'operation'='BEGIN_CHANGE'
+                  AND o.payload->'payload'->>'change_type'='SOURCE_CHANGE'
+                  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(command.payload->'payload'->'projects') target
+                     WHERE NOT (o.payload->'payload'->'add_project_source_ids' @> jsonb_build_array(target->>'project_source_id'))
+                     OR target->'schema_version' <> o.payload->'payload'->'target_schema_version'))
+                  """)
+              .params(change, collection)
+              .query(Boolean.class)
+              .single();
+      return valid ? "APPROVED_SOURCE_APPEND" : null;
+    }
     if (approval.recheck()) {
       var open = RecheckChange.open(db, change).orElse(null);
       if (open == null || !links.equals(Set.of(open.link()))) return null;
@@ -174,9 +201,25 @@ public class CollectionResults {
           || row == null
           || !t.get("project_id").equals(row.get("project_id"))
           || !t.get("schema_version").equals(row.get("schema_version"))
-          || !t.get("connector_revision").equals(row.get("connector_revision"))) return Map.of();
+          || !t.get("connector_revision").equals(row.get("connector_revision"))) return null;
     }
-    if (!targets.keySet().equals(result.results().keySet())) return Map.of();
+    if (!targets.keySet().equals(result.results().keySet())) return null;
+    if (change == null)
+      targets
+          .entrySet()
+          .removeIf(entry ->
+              db.sql(
+                      """
+                      SELECT EXISTS(SELECT 1 FROM project_deletion WHERE project_id=?)
+                      OR EXISTS(SELECT 1 FROM project_source WHERE project_source_id=? AND project_id=? AND status='DELETED')
+                      """)
+                  .params(
+                      UUID.fromString(entry.getValue().path("project_id").stringValue()),
+                      entry.getKey(),
+                      UUID.fromString(entry.getValue().path("project_id").stringValue()))
+                  .query(Boolean.class)
+                  .single());
+    if (targets.isEmpty()) return targets;
     var mappings =
         db.sql(
                 """
@@ -184,12 +227,16 @@ public class CollectionResults {
                 FROM job_project_result r JOIN project_source s USING(project_source_id)
                 JOIN shared_source src USING(source_id)
                 JOIN project p ON p.project_id=s.project_id
-                LEFT JOIN pending_connector pc ON pc.project_source_id=s.project_source_id AND pc.change_job_id=CAST(? AS uuid)
-                WHERE r.job_id=? AND src.source_id=? AND src.status='ACTIVE'
-                  AND coalesce(pc.navigation_revision,src.navigation_revision)=? AND r.ingestion_job_id IS NULL
+                LEFT JOIN pending_connector pc ON pc.project_source_id=s.project_source_id AND pc.change_job_id=CAST(:change AS uuid)
+                WHERE r.job_id=:job AND s.project_source_id IN (:targets) AND src.source_id=:source AND src.status='ACTIVE'
+                  AND coalesce(pc.navigation_revision,src.navigation_revision)=:revision AND r.ingestion_job_id IS NULL
                 ORDER BY s.project_source_id FOR UPDATE OF src,s,p,r
                 """)
-            .params(change, result.job(), result.source(), result.navigation())
+            .param("change", change)
+            .param("job", result.job())
+            .param("source", result.source())
+            .param("revision", result.navigation())
+            .param("targets", targets.keySet())
             .query((r, n) ->
                 new Mapping(
                     r.getObject(1, UUID.class),
@@ -198,24 +245,24 @@ public class CollectionResults {
                     r.getString(4),
                     r.getObject(5, UUID.class)))
             .list();
-    if (mappings.size() != targets.size()) return Map.of();
+    if (mappings.size() != targets.size()) return null;
     for (var m : mappings) {
       var t = targets.get(m.link());
       if ("REVISION".equals(command.path("execution_reason").asString(""))) {
         if (t == null
             || !"ACTIVE".equals(m.state())
             || !change.equals(m.current())
-            || !m.project().toString().equals(t.path("project_id").asString(""))) return Map.of();
+            || !m.project().toString().equals(t.path("project_id").asString(""))) return null;
         continue;
       }
       if (t == null
           || !m.project().toString().equals(t.path("project_id").asString(""))
-          || m.revision() != t.path("connector_revision").asInt(-1)) return Map.of();
+          || m.revision() != t.path("connector_revision").asInt(-1)) return null;
       if (change == null) {
-        if (!"ACTIVE".equals(m.state())) return Map.of();
+        if (!"ACTIVE".equals(m.state())) return null;
       } else if (!"APPLYING".equals(m.state())
           || !change.equals(m.current())
-          || t.path("schema_version").asInt(-1) != 1) return Map.of();
+          || t.path("schema_version").asInt(-1) < 1) return null;
     }
     return targets;
   }

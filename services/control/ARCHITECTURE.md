@@ -47,17 +47,17 @@ classDiagram
 | `POST /control/v1/projects` | `ProjectCreationController.create` | 연결 | 키·이름·목적·URL 목록·이메일 설정 → 201 project_id |
 | `GET /control/v1/projects/{p}` | `ProjectController.find` | 연결 | 소유자·프로젝트 → 설정과 출처별 상태 |
 | `PATCH /control/v1/projects/{p}` | `ProjectController.update` | 연결 | 이름·알림만 변경 |
-| `DELETE /control/v1/projects/{p}` | `ProjectDeletionService.start` | 예정 | confirm=true → 202 정리 job_id |
+| `DELETE /control/v1/projects/{p}` | `ProjectDeletionController.delete` | 연결 | confirm=true → 202 정리 job_id |
 | `GET /control/v1/projects/{p}/sources` | `ProjectController.sources` | 연결 | 프로젝트 → 연결별 ID·URL·진행 상태 |
-| `POST /control/v1/projects/{p}/sources` | `CandidateService.addSource` | 예정 | 분석 ID·예상 revision·URL → 201 새 연결·revision·작업 |
-| `DELETE /control/v1/projects/{p}/sources/{s}` | `CandidateService.markRemoval` | 예정 | 분석 ID·예상 revision → 삭제 후보와 새 revision |
-| `POST /control/v1/projects/{p}/analyses` | `AnalysisController.start` | 연결 | initial·연결 목록 → 202 분석과 작업 ID (schema_revision·source_attachment 예정) |
+| `POST /control/v1/projects/{p}/sources` | `SourceChangeController.addSource` | 연결 | 분석 ID·예상 revision·URL → 201 새 연결·revision·작업 |
+| `DELETE /control/v1/projects/{p}/sources/{s}` | `SourceChangeController.removeSource` | 연결 | 분석 ID·예상 revision → 삭제 후보와 새 revision |
+| `POST /control/v1/projects/{p}/analyses` | `AnalysisController.start` | 연결 | initial·연결 목록 → 202 분석과 작업 ID (initial·schema_revision·source_attachment) |
 | `GET /control/v1/projects/{p}/analyses/{a}` | `AnalysisCandidateController.find` | 연결 | 분석 ID → 진행률·후보·검증·샘플·삭제 영향 |
 | `POST /control/v1/projects/{p}/analyses/{a}/sources/{s}/retry` | `CandidateEditing.retry` | 연결 | 분석·연결 → 202 해당 출처 작업 ID |
 | `PATCH /control/v1/projects/{p}/analyses/{a}/candidate` | `CandidateEditing.patch` | 연결 | 예상 revision·부분 수정 → 승계 200 또는 재검증 202 |
 | `POST /control/v1/projects/{p}/analyses/{a}/approve` | `CandidateApproval.approve` | 연결 | candidate_revision → 202 적용 작업 |
 | `POST /control/v1/projects/{p}/sources/{s}/recheck` | `RecoveryService.recheck` | 예정 | 열린 0건 문제 → 202 분석·작업 ID |
-| `GET /control/v1/projects/{p}/schema` | `SchemaQuery.find` | 예정 | 프로젝트 → 활성 스키마·API 버전 |
+| `GET /control/v1/projects/{p}/schema` | `SourceChangeController.schema` | 연결 | 프로젝트 → 활성 스키마·API 버전 |
 | `POST /control/v1/projects/{p}/analyses/{a}/cancel` | `CandidateEditing.cancel` | 연결 | 예상 revision → 승인 전 취소 204 |
 | `POST /control/v1/projects/{p}/collect` | `ManualCollectionController.collect` | 연결 | 프로젝트 전체 → 대표 작업 또는 409 |
 | `POST /control/v1/projects/{p}/sources/{s}/collect` | `ManualCollectionController.collect` | 연결 | 연결 하나 → 수동 요청 작업 |
@@ -67,8 +67,11 @@ classDiagram
 | `POST /internal/v1/project-sources:resolve` | `SourceMappingController.resolve` | 연결 | Data의 연결 목록 → 출처 ID 대응 |
 | `POST /internal/v1/jobs/{job_id}/attempts:claim` | `WorkerAttemptController.claim` | 연결 | Analysis·Crawler → 실행 가능한 시도 선점 판정 |
 | `POST /internal/v1/jobs/{job_id}/attempts/{attempt_id}:heartbeat` | `WorkerAttemptController.heartbeat` | 연결 | 활성 시도만 임대 갱신 |
-| `POST /internal/v1/account-deletions` | `AccountDeletionService.accept` | 예정 | Auth의 소유자 → 중복 접수에도 같은 정리 작업 |
+| `POST /internal/v1/account-deletions` | `ProjectDeletionController.withdraw` | 연결 | Auth의 소유자 → 중복 접수에도 같은 정리 작업 |
 | `GET /internal/v1/projects/{project_id}/source-mappings` | `SourceMappingController.mappings` | 연결 | Data의 프로젝트 → 공개 대상 연결 매핑과 revision |
+
+- 프로젝트 삭제와 회원 탈퇴는 데이터 삭제 결과를 받은 뒤 소유 프로젝트 설정을 정리한다. Auth 완료 통지는 HTTP 204를 확인할 때까지 같은 정리 ID로 재전송한다.
+- S3 정리 작업은 `WEAVO_S3_REDRIVE_RETENTION_SECONDS`에 설정한 큐·DLQ 재처리 기간이 지난 뒤 처리한다. 값이 0이면 정리 작업을 보관한다. 공유 스냅샷은 남은 참가자의 참조를 불변 정리본에 유지한다.
 
 ## 구현 단위와 완료 조건
 

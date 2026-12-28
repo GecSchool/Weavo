@@ -45,8 +45,9 @@ public class CandidateEditResults {
   public Outcome receive(JsonNode event) {
     var p = event.path("payload");
     String purpose = p.path("purpose").asString("");
+    boolean add = purpose.equals("ADD_SOURCE");
     if (!event.path("event_type").asString("").equals("analysis.completed")
-        || !Set.of("RETRY_SOURCE", "REVALIDATE").contains(purpose)) return UNHANDLED;
+        || !Set.of("RETRY_SOURCE", "REVALIDATE", "ADD_SOURCE").contains(purpose)) return UNHANDLED;
     MessageValidation.eventType(event);
     AnalysisResultValidation.analysisCompleted(p, "payload");
     var job = id(event, "job_id");
@@ -94,10 +95,27 @@ public class CandidateEditResults {
             .count();
     String overall = passed == 0 ? "FAILED" : passed == rows.size() ? "SUCCEEDED" : "PARTIAL";
     require(overall.equals(p.get("status").stringValue()) && (!retry || targets.size() == 1));
-    if (retry && passed > 0) {
+    if ((retry || add) && passed > 0) {
       var proposal = p.get("candidate");
       require(proposal.isObject());
-      if (candidate.path("schema").isNull()) {
+      if (add) {
+        require(candidate.path("schema").equals(proposal.path("schema")));
+        var target = targets.keySet().iterator().next();
+        var config =
+            CandidatePatch.index(proposal.path("source_configs"), "project_source_id").get(target);
+        require(
+            config != null
+                && config.path("connector_revision").asInt() == 1
+                && Navigation.normalizedListUrl(config.at("/navigation/list_url").stringValue())
+                    .equals(
+                        Navigation.normalizedListUrl(
+                            targets.get(target).path("url").stringValue())));
+        require(
+            CandidatePatch.index(config.path("field_connectors"), "field_id")
+                .keySet()
+                .equals(CandidatePatch.index(candidate.at("/schema/fields"), "field_id").keySet()));
+        ((ObjectNode) candidate).withArray("source_configs").add(config);
+      } else if (candidate.path("schema").isNull()) {
         candidate = proposal.deepCopy();
         require(
             CandidatePatch.index(candidate.get("source_configs"), "project_source_id")
@@ -115,8 +133,8 @@ public class CandidateEditResults {
           var list = ((ObjectNode) candidate).putArray(key);
           for (var old : cmd.get().get("current_candidate").get(key))
             if (!old.path("project_source_id").asString("").equals(target)) list.add(old);
-          for (var add : proposal.get(key))
-            if (add.path("project_source_id").asString("").equals(target)) list.add(add);
+          for (var item : proposal.get(key))
+            if (item.path("project_source_id").asString("").equals(target)) list.add(item);
         }
       }
     }
@@ -156,7 +174,7 @@ public class CandidateEditResults {
                     && fieldIds.contains(m.path("field_id").asString(""))
                     && keys.contains(m.path("candidate_key").asString("")));
       }
-      if (!retry && success) {
+      if (!retry && !add && success) {
         var sent =
             CandidatePatch.index(candidate.get("source_configs"), "project_source_id").get(source);
         var validated =

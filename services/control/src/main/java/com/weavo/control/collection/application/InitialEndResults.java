@@ -5,6 +5,8 @@ import com.weavo.worker.infrastructure.messaging.MessageValidation;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -16,10 +18,18 @@ import tools.jackson.databind.JsonNode;
 public class InitialEndResults {
   private final JdbcClient db;
   private final RecheckRequests rechecks;
+  private final SourceRemovalResults removals;
+  private final SchemaMetadataResults metadata;
 
-  public InitialEndResults(JdbcClient db, RecheckRequests rechecks) {
+  public InitialEndResults(
+      JdbcClient db,
+      RecheckRequests rechecks,
+      SourceRemovalResults removals,
+      SchemaMetadataResults metadata) {
     this.db = db;
     this.rechecks = rechecks;
+    this.removals = removals;
+    this.metadata = metadata;
   }
 
   private record Change(
@@ -29,7 +39,8 @@ public class InitialEndResults {
       boolean current,
       boolean accepted,
       boolean recheck,
-      boolean prepared) {}
+      boolean prepared,
+      boolean attachment) {}
 
   private record Target(
       UUID link, UUID ingestion, boolean committed, boolean settled, long revision) {}
@@ -37,8 +48,11 @@ public class InitialEndResults {
   @Transactional
   public Outcome receive(JsonNode event) {
     var result = event.path("payload");
+    if ("UPDATE_SCHEMA_METADATA".equals(result.path("operation").asText("")))
+      return metadata.receive(event);
     if (!"dataset.applied".equals(event.path("event_type").asString(""))
-        || !"END_CHANGE".equals(result.path("operation").asString(""))) return Outcome.UNHANDLED;
+        || !"END_CHANGE".equals(result.path("operation").asString("")))
+      return removals.receive(event);
     MessageValidation.eventType(event);
     var job = UUID.fromString(event.get("job_id").stringValue());
     var eventId = UUID.fromString(event.get("event_id").stringValue());
@@ -59,7 +73,8 @@ public class InitialEndResults {
     if ("SUCCEEDED".equals(status)) {
       targets = targets(change, recheck);
       // 대조가 끝나지 않으면 END 작업은 QUEUED로 남아 같은 명령으로 결과를 다시 요청한다.
-      if (!matches(change, recheck, targets, result)) return Outcome.STALE;
+      if (!matches(change, recheck, targets, result, removals.committed(change.parent())))
+        return Outcome.STALE;
     } else if ("FAILED".equals(status)) {
       MessageValidation.messageError(result.path("error"), "$.payload.error", false);
     } else {
@@ -100,7 +115,7 @@ public class InitialEndResults {
                        AND j.ingestion_result->'schema_version'='1'::jsonb
                        AND prepared.message_type='schema.prepare' AND prepared.worker_queue='ingestion'
                        AND prepared.payload->'payload'->>'change_job_id'=a.change_job_id::text
-                       AND prepared.payload->'payload'->'schema_version'='1'::jsonb)
+                       AND prepared.payload->'payload'->'schema_version'='1'::jsonb), x.mode='SOURCE_ATTACHMENT'
             FROM job child JOIN job parent ON parent.job_id=child.parent_job_id
             JOIN approved_change a ON a.change_job_id=parent.job_id
             JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id
@@ -109,7 +124,7 @@ public class InitialEndResults {
             WHERE child.job_id=? AND child.job_type='DATASET_APPLY' AND parent.job_type='CHANGE'
               AND child.project_id=a.project_id AND parent.project_id=a.project_id
               AND child.analysis_id=a.analysis_id AND parent.analysis_id=a.analysis_id
-              AND x.mode IN ('INITIAL','RECHECK_SOURCE')
+              AND x.mode IN ('INITIAL','RECHECK_SOURCE','SOURCE_ATTACHMENT')
               AND o.worker_queue='ingestion' AND o.message_type='dataset.apply'
               AND o.payload->'payload'->>'operation'='END_CHANGE'
               AND o.payload->'payload'->>'project_id'=a.project_id::text
@@ -126,15 +141,18 @@ public class InitialEndResults {
                 r.getBoolean(4),
                 r.getBoolean(5),
                 r.getBoolean(6),
-                r.getBoolean(7)))
+                r.getBoolean(7),
+                r.getBoolean(8)))
         .optional()
-        .filter(c -> c.prepared() || c.recheck())
+        .filter(c -> c.prepared() || c.recheck() || c.attachment())
         .orElse(null);
   }
 
   private List<Target> targets(Change change, RecheckChange recheck) {
     String mode =
-        recheck != null && recheck.revision() != null ? "APPROVED_SOURCE_APPEND" : "APPEND";
+        change.attachment() || (recheck != null && recheck.revision() != null)
+            ? "APPROVED_SOURCE_APPEND"
+            : "APPEND";
     return db.sql(
             """
             SELECT l.project_source_id,r.ingestion_job_id,i.status='SUCCEEDED',
@@ -173,21 +191,26 @@ public class InitialEndResults {
   }
 
   private static boolean matches(
-      Change change, RecheckChange recheck, List<Target> targets, JsonNode result) {
+      Change change,
+      RecheckChange recheck,
+      List<Target> targets,
+      JsonNode result,
+      Map<UUID, UUID> deleted) {
     var appends = result.path("committed_appends");
-    if (targets.isEmpty()
+    if ((targets.isEmpty() && !change.attachment())
         || !result.path("error").isNull()
         || !"CLOSED".equals(result.path("change_state").asString(""))
         || !change.disposition().equals(result.path("disposition").asString(""))
         || !appends.isArray()
         || !result.path("committed_deletions").isArray()
-        || !result.path("committed_deletions").isEmpty()
+        || !matchesDeletions(result.path("committed_deletions"), deleted)
         || !result.path("replace_committed").isBoolean()
         || result.get("replace_committed").booleanValue()) return false;
     if (recheck != null
         && (targets.size() != 1 || !recheck.link().equals(targets.getFirst().link()))) return false;
     // 이미 공개된 프로젝트는 추가 출처의 적재가 없어도 기존 공개 리비전을 반환한다.
-    Long published = recheck == null ? null : recheck.revision();
+    Long published =
+        change.attachment() ? Long.valueOf(1L) : recheck == null ? null : recheck.revision();
     var revision = result.path("dataset_revision");
     if (appends.isEmpty() && published == null) {
       if (!revision.isNull()) return false;
@@ -211,6 +234,18 @@ public class InitialEndResults {
     return expected.isEmpty();
   }
 
+  private static boolean matchesDeletions(JsonNode results, Map<UUID, UUID> expected) {
+    if (results.size() != expected.size()) return false;
+    var unique = new HashSet<UUID>();
+    for (var row : results) {
+      var id = UUID.fromString(row.path("project_source_id").asText(""));
+      if (!unique.add(id)
+          || !Objects.equals(expected.get(id), UUID.fromString(row.path("job_id").asText(""))))
+        return false;
+    }
+    return true;
+  }
+
   private void finish(Change change, RecheckChange recheck, List<Target> targets) {
     // ABANDONED여도 이미 커밋된 연결은 공개 상태를 유지한다.
     int committed = 0;
@@ -221,7 +256,9 @@ public class InitialEndResults {
           .update();
     }
     String status =
-        committed == 0 ? "FAILED" : committed == targets.size() ? "SUCCEEDED" : "PARTIAL";
+        "COMPLETED".equals(change.disposition()) && committed == targets.size()
+            ? "SUCCEEDED"
+            : committed == 0 ? "FAILED" : "PARTIAL";
     db.sql("UPDATE job SET status=?,completed_at=clock_timestamp() WHERE job_id=?")
         .params(status, change.parent())
         .update();
@@ -234,7 +271,8 @@ public class InitialEndResults {
           .params(recheck.issue(), change.project(), recheck.link())
           .update();
     }
-    boolean visible = committed > 0 || (recheck != null && recheck.revision() != null);
+    boolean visible =
+        change.attachment() || committed > 0 || (recheck != null && recheck.revision() != null);
     db.sql("UPDATE project SET status=?,current_job_id=NULL WHERE project_id=?")
         .params(visible ? "ACTIVE" : "NEEDS_REVIEW", change.project())
         .update();

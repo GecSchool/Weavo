@@ -46,7 +46,7 @@ public class RevisionCandidates {
     this.tx = tx;
   }
 
-  private JsonNode published(UUID project) {
+  public JsonNode published(UUID project) {
     try {
       return inputs.publishedSchema(project);
     } catch (IllegalStateException | IllegalArgumentException unavailable) {
@@ -60,7 +60,7 @@ public class RevisionCandidates {
                 """
                 SELECT EXISTS(SELECT 1 FROM analysis a
                   JOIN project p USING(project_id) WHERE p.owner_id=? AND p.project_id=? AND a.analysis_id=?
-                  AND p.status NOT IN ('DELETING','DELETE_FAILED')
+                  AND p.status NOT IN ('DELETING','DELETE_FAILED') AND a.status<>'APPROVED'
                   AND (EXISTS(SELECT 1 FROM revision_candidate_baseline b WHERE b.analysis_id=a.analysis_id)
                     OR EXISTS(SELECT 1 FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id WHERE j.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED'))
                   AND NOT EXISTS(SELECT 1 FROM approved_change c WHERE c.analysis_id=a.analysis_id))
@@ -75,6 +75,15 @@ public class RevisionCandidates {
 
   public InitialAnalysisService.Result start(
       UUID owner, UUID project, Set<UUID> requested, UUID reviewJob) {
+    return start(owner, project, requested, reviewJob, false);
+  }
+
+  public InitialAnalysisService.Result attach(UUID owner, UUID project, Set<UUID> requested) {
+    return start(owner, project, requested, null, true);
+  }
+
+  private InitialAnalysisService.Result start(
+      UUID owner, UUID project, Set<UUID> requested, UUID reviewJob, boolean attachment) {
     if (!db.sql(
             "SELECT EXISTS(SELECT 1 FROM project WHERE project_id=? AND owner_id=? AND status NOT IN ('DELETING','DELETE_FAILED'))")
         .params(project, owner)
@@ -107,7 +116,7 @@ public class RevisionCandidates {
         return InitialAnalysisService.Rejection.INVALID_STATE;
       int version = published.get("schema_version").intValue();
       var sources = active(project, version);
-      if (sources.isEmpty()
+      if ((!attachment && sources.isEmpty())
           || !Set.copyOf(sources.propertyNames())
               .equals(
                   requested.stream()
@@ -124,8 +133,8 @@ public class RevisionCandidates {
       if (state.previous != null) {
         var existing =
             db.sql(
-                    "SELECT b.start_job_id FROM revision_candidate_baseline b JOIN analysis a USING(analysis_id) WHERE a.analysis_id=? AND a.status='READY'")
-                .param(state.previous)
+                    "SELECT b.start_job_id FROM revision_candidate_baseline b JOIN analysis a USING(analysis_id) WHERE a.analysis_id=? AND a.status='READY' AND a.mode=?")
+                .params(state.previous, attachment ? "SOURCE_ATTACHMENT" : "SCHEMA_REVISION")
                 .query(UUID.class)
                 .optional();
         if (existing.isPresent() && reviewJob != null)
@@ -148,7 +157,7 @@ public class RevisionCandidates {
                 .put("project_source_id", id)
                 .put(
                     "connector_revision",
-                    Math.incrementExact(link.get("connector_revision").intValue()));
+                    Math.addExact(link.get("connector_revision").intValue(), attachment ? 0 : 1));
         config.set("navigation", link.get("navigation"));
         config.set("field_connectors", link.get("field_connectors"));
         if (!CandidatePatch.index(config.get("field_connectors"), "field_id")
@@ -157,26 +166,33 @@ public class RevisionCandidates {
       }
       var analysis = UUID.randomUUID();
       db.sql(
-              "INSERT INTO analysis(analysis_id,project_id,mode,current_revision,candidate_settings,status) VALUES(?,?,'SCHEMA_REVISION',1,CAST(? AS jsonb),'READY')")
-          .params(analysis, project, candidate.toString())
+              "INSERT INTO analysis(analysis_id,project_id,mode,current_revision,candidate_settings,status) VALUES(?,?,?,1,CAST(? AS jsonb),'READY')")
+          .params(
+              analysis,
+              project,
+              attachment ? "SOURCE_ATTACHMENT" : "SCHEMA_REVISION",
+              candidate.toString())
           .update();
       db.sql("UPDATE project SET current_analysis_id=? WHERE project_id=?")
           .params(analysis, project)
           .update();
-      for (var id : requested)
-        db.sql(
-                "INSERT INTO source_validation(analysis_id,candidate_revision,project_source_id,validation_status,result_status) VALUES(?,1,?,'PENDING','PENDING')")
-            .params(analysis, id)
-            .update();
+      if (!attachment)
+        for (var id : requested)
+          db.sql(
+                  "INSERT INTO source_validation(analysis_id,candidate_revision,project_source_id,validation_status,result_status) VALUES(?,1,?,'PENDING','PENDING')")
+              .params(analysis, id)
+              .update();
       var locked = edits.lock(project, analysis, owner);
       var job =
-          edits.enqueue(
-              locked,
-              1,
-              candidate,
-              "REVALIDATE",
-              Set.copyOf(sources.propertyNames()),
-              edits.sources(locked));
+          attachment
+              ? snapshotJob(project, analysis)
+              : edits.enqueue(
+                  locked,
+                  1,
+                  candidate,
+                  "REVALIDATE",
+                  Set.copyOf(sources.propertyNames()),
+                  edits.sources(locked));
       db.sql(
               "INSERT INTO revision_candidate_baseline VALUES(?,?,?, ?,CAST(? AS jsonb),CAST(? AS jsonb))")
           .param(analysis)
@@ -189,6 +205,15 @@ public class RevisionCandidates {
       if (reviewJob != null) reviews.link(project, reviewJob, analysis);
       return new InitialAnalysisService.Accepted(analysis, job);
     });
+  }
+
+  private UUID snapshotJob(UUID project, UUID analysis) {
+    var job = UUID.randomUUID();
+    db.sql(
+            "INSERT INTO job(job_id,project_id,analysis_id,job_type,status,started_at,completed_at) VALUES(?,?,?,'ANALYSIS','SUCCEEDED',clock_timestamp(),clock_timestamp())")
+        .params(job, project, analysis)
+        .update();
+    return job;
   }
 
   ObjectNode active(UUID project, int version) {
@@ -217,7 +242,9 @@ public class RevisionCandidates {
     return sources;
   }
 
-  int checkApproval(CandidateEditing.State state, JsonNode published) {
+  record ApprovalVersion(int version, boolean metadataOnly) {}
+
+  ApprovalVersion checkApproval(CandidateEditing.State state, JsonNode published) {
     record Base(int version, JsonNode schema, JsonNode sources) {}
     var base =
         db.sql(
@@ -238,6 +265,20 @@ public class RevisionCandidates {
       throw new CandidateEditing.Conflict(state.revision());
     var configs =
         CandidatePatch.index(state.candidate().get("source_configs"), "project_source_id");
+    if (state.mode().equals("SOURCE_ATTACHMENT")) {
+      if (!structure(base.schema).equals(structure(state.candidate().get("schema")))
+          || !configs.keySet().containsAll(base.sources.propertyNames()))
+        throw new CandidateApproval.ValidationIncomplete();
+      for (var id : base.sources.propertyNames()) {
+        var old = base.sources.get(id);
+        var config = configs.get(id);
+        if (!config.get("navigation").equals(old.get("navigation"))
+            || !config.get("field_connectors").equals(old.get("field_connectors"))
+            || !config.get("connector_revision").equals(old.get("connector_revision")))
+          throw new CandidateApproval.ValidationIncomplete();
+      }
+      return new ApprovalVersion(base.version, false);
+    }
     if (!configs.keySet().equals(Set.copyOf(base.sources.propertyNames()))
         || !state.candidate().path("excluded_project_source_ids").isEmpty())
       throw new CandidateApproval.ValidationIncomplete();
@@ -250,9 +291,22 @@ public class RevisionCandidates {
               != 1L + original.path("connector_revision").asLong())
         throw new CandidateApproval.ValidationIncomplete();
     }
-    if (structure(base.schema).equals(structure(state.candidate().get("schema"))))
-      throw new CandidateApproval.ValidationIncomplete();
-    return base.version;
+    var proposed = state.candidate().get("schema");
+    boolean metadataOnly = structure(base.schema).equals(structure(proposed));
+    if (metadataOnly) {
+      if (base.schema.equals(proposed) || reviewJob.isPresent())
+        throw new CandidateApproval.ValidationIncomplete();
+      for (var id : configs.keySet()) {
+        var current = base.sources.get(id);
+        var config = configs.get(id);
+        if (!json.treeToValue(current.get("navigation"), Navigation.class)
+                .equals(json.treeToValue(config.get("navigation"), Navigation.class))
+            || !CandidatePatch.index(current.get("field_connectors"), "field_id")
+                .equals(CandidatePatch.index(config.get("field_connectors"), "field_id")))
+          throw new CandidateApproval.ValidationIncomplete();
+      }
+    }
+    return new ApprovalVersion(base.version, metadataOnly);
   }
 
   private static Map<String, JsonNode> structure(JsonNode schema) {

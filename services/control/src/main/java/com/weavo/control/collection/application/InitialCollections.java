@@ -37,6 +37,7 @@ public class InitialCollections {
   }
 
   private record Target(
+      int version,
       UUID link,
       UUID source,
       int revision,
@@ -54,10 +55,13 @@ public class InitialCollections {
       JsonNode begin) {
     // Only the connections included in BEGIN_CHANGE may participate in this first collection.
     var ids = new HashSet<UUID>();
-    for (var id : begin.path("target_project_source_ids"))
-      ids.add(UUID.fromString(id.stringValue()));
+    var collectionTargets =
+        begin.path("change_type").asText("").equals("SOURCE_CHANGE")
+            ? begin.path("add_project_source_ids")
+            : begin.path("target_project_source_ids");
+    for (var id : collectionTargets) ids.add(UUID.fromString(id.stringValue()));
     if (ids.isEmpty()
-        || ids.size() != begin.path("target_project_source_ids").size()
+        || ids.size() != collectionTargets.size()
         || ids.size() != begin.path("target_connector_revisions").size())
       throw new IllegalStateException("Invalid initial collection targets");
 
@@ -100,15 +104,17 @@ public class InitialCollections {
             JOIN jsonb_array_elements(CAST(? AS jsonb)) c(config)
               ON c.config->>'project_source_id'=p.project_source_id::text
               AND (c.config->>'connector_revision')::int=p.connector_revision
-            WHERE p.project_id=? AND p.status='APPLYING' AND s.status='ACTIVE' AND r.schema_version=1
+            WHERE p.project_id=? AND p.status='APPLYING' AND s.status='ACTIVE' AND r.schema_version=?
             ORDER BY s.source_id,p.project_source_id FOR UPDATE OF s,p
             """)
         .params(
             begin.get("target_connector_revisions").toString(),
             candidate.get("source_configs").toString(),
-            project)
+            project,
+            begin.path("target_schema_version").intValue())
         .query((row, n) ->
             new Target(
+                begin.path("target_schema_version").intValue(),
                 row.getObject(1, UUID.class),
                 row.getObject(2, UUID.class),
                 row.getInt(3),
@@ -135,7 +141,7 @@ public class InitialCollections {
               .addObject()
               .put("project_id", project.toString())
               .put("project_source_id", target.link().toString())
-              .put("schema_version", 1)
+              .put("schema_version", target.version())
               .put("connector_revision", target.revision())
               .put("collection_mode", "FULL");
       item.set("schema", schema);

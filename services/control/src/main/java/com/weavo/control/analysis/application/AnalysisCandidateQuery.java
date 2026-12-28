@@ -12,11 +12,14 @@ public class AnalysisCandidateQuery {
   private final JdbcClient db;
   private final ObjectMapper json;
   private final AnalysisSamples samples;
+  private final SourceRemovalPreview removals;
 
-  public AnalysisCandidateQuery(JdbcClient db, ObjectMapper json, AnalysisSamples samples) {
+  public AnalysisCandidateQuery(
+      JdbcClient db, ObjectMapper json, AnalysisSamples samples, SourceRemovalPreview removals) {
     this.db = db;
     this.json = json;
     this.samples = samples;
+    this.removals = removals;
   }
 
   private record Snapshot(
@@ -39,7 +42,7 @@ public class AnalysisCandidateQuery {
                     WHERE v.analysis_id=a.analysis_id AND v.candidate_revision=a.current_revision),'[]')::text,
                   EXISTS (SELECT 1 FROM approved_change ac WHERE ac.project_id=a.project_id AND ac.analysis_id<>a.analysis_id AND ac.end_confirmed_at IS NULL),CASE WHEN a.mode='REPAIR_CONNECTOR' THEN 'SCHEMA_REVISION' ELSE a.mode END,b.active_sources::text
                 FROM analysis a JOIN project p USING(project_id) LEFT JOIN revision_candidate_baseline b USING(analysis_id) LEFT JOIN job j ON j.job_id=p.current_job_id AND j.analysis_id=a.analysis_id
-                WHERE a.analysis_id=? AND a.project_id=? AND p.owner_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND (a.mode IN ('INITIAL','SCHEMA_REVISION') OR (a.mode='REPAIR_CONNECTOR' AND EXISTS(SELECT 1 FROM job r JOIN source_repair d ON d.analysis_job_id=r.job_id WHERE r.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED')))
+                WHERE a.analysis_id=? AND a.project_id=? AND p.owner_id=? AND p.status NOT IN ('DELETING','DELETE_FAILED') AND (a.mode IN ('INITIAL','SCHEMA_REVISION','SOURCE_ATTACHMENT') OR (a.mode='REPAIR_CONNECTOR' AND EXISTS(SELECT 1 FROM job r JOIN source_repair d ON d.analysis_job_id=r.job_id WHERE r.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED')))
                 """)
             .params(analysis, project, owner)
             .query((rs, n) ->
@@ -67,7 +70,9 @@ public class AnalysisCandidateQuery {
     if (s.previousChangePending)
       view.putObject("approval_block").put("code", "PREVIOUS_CHANGE_PENDING");
     else view.putNull("approval_block");
-    view.putNull("source_removal_preview");
+    view.set(
+        "source_removal_preview",
+        removals.view(project, analysis, s.revision, s.sources.isEmpty()));
     var fieldIds = new HashSet<String>();
     if (s.candidate.isNull()) view.putNull("candidate");
     else {
@@ -123,7 +128,7 @@ public class AnalysisCandidateQuery {
     }
     var rows = view.putArray("sources");
     boolean pending = false;
-    boolean passed = !s.sources.isEmpty();
+    boolean passed = !s.sources.isEmpty() || !view.path("source_removal_preview").isNull();
     for (var r : s.sources) {
       String source = r.get("project_source_id").stringValue(),
           validation = r.get("validation_status").stringValue();

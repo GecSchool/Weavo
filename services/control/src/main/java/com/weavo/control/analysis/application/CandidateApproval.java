@@ -15,6 +15,10 @@ public class CandidateApproval {
 
   public static class ValidationIncomplete extends RuntimeException {}
 
+  public static class RemovalPreviewUnavailable extends RuntimeException {}
+
+  private final SourceRemovalPreview removals;
+  private final com.weavo.control.collection.application.DatasetCommands datasetCommands;
   private final JdbcClient db;
   private final CandidateEditing candidates;
   private final ObjectMapper json;
@@ -32,9 +36,13 @@ public class CandidateApproval {
       RevisionCandidates revisions,
       StoredRepairCandidates repairs,
       TransactionTemplate transactions,
+      SourceRemovalPreview removals,
+      com.weavo.control.collection.application.DatasetCommands datasetCommands,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     if (window < 1) throw new IllegalArgumentException("Approval start window must be positive");
     this.revisions = revisions;
+    this.removals = removals;
+    this.datasetCommands = datasetCommands;
     this.repairs = repairs;
     this.transactions = transactions;
     this.mappings = mappings;
@@ -46,8 +54,11 @@ public class CandidateApproval {
 
   public UUID approve(UUID owner, UUID project, UUID analysis, int revision) {
     var published = revisions.beforeApproval(owner, project, analysis);
+    var deleted = published == null ? List.<UUID>of() : removals.targets(analysis);
+    if (!removals.available(project, deleted)) throw new RemovalPreviewUnavailable();
     var change =
-        transactions.execute(t -> approveLocked(owner, project, analysis, revision, published));
+        transactions.execute(
+            t -> approveLocked(owner, project, analysis, revision, published, deleted));
     if (change == null) throw new CandidateEditing.Conflict(revision + 1);
     return change;
   }
@@ -57,7 +68,8 @@ public class CandidateApproval {
       UUID project,
       UUID analysis,
       int revision,
-      tools.jackson.databind.JsonNode published) {
+      tools.jackson.databind.JsonNode published,
+      List<UUID> deleted) {
     var state = candidates.lock(project, analysis, owner);
     if (state.revision() != revision) throw new CandidateEditing.Conflict(state.revision());
     var existing =
@@ -67,6 +79,16 @@ public class CandidateApproval {
             .query(UUID.class)
             .optional();
     if (existing.isPresent()) return existing.get();
+    var metadata =
+        db.sql(
+                """
+                SELECT j.job_id FROM job j JOIN outbox o USING(job_id) WHERE j.analysis_id=?
+                  AND o.message_type='dataset.apply' AND o.payload->'payload'->>'operation'='UPDATE_SCHEMA_METADATA'
+                """)
+            .param(analysis)
+            .query(UUID.class)
+            .optional();
+    if (metadata.isPresent()) return metadata.get();
     if (db.sql(
             "SELECT EXISTS(SELECT 1 FROM approved_change WHERE project_id=? AND end_confirmed_at IS NULL)")
         .param(project)
@@ -86,7 +108,11 @@ public class CandidateApproval {
     var excluded = CandidatePatch.ids(candidate.get("excluded_project_source_ids"), "excluded");
     var targets = new TreeSet<>(configs.keySet());
     targets.removeAll(excluded);
-    if (targets.isEmpty()) throw new ValidationIncomplete();
+    boolean attachment = state.mode().equals("SOURCE_ATTACHMENT");
+    if (attachment) targets.retainAll(candidates.sources(state).keySet());
+    if (!deleted.equals(removals.targets(analysis)))
+      throw new CandidateEditing.Conflict(state.revision());
+    if (targets.isEmpty() && deleted.isEmpty()) throw new ValidationIncomplete();
     // A failed source can lack a config. Only an explicit exclusion may remove it from approval.
     var analyzed =
         db.sql("SELECT DISTINCT project_source_id FROM source_validation WHERE analysis_id=?")
@@ -98,30 +124,35 @@ public class CandidateApproval {
     if (!covered.equals(Set.copyOf(analyzed))) throw new ValidationIncomplete();
 
     var samples =
-        db.sql(
-                """
-                SELECT jsonb_agg(jsonb_build_object('project_source_id',v.project_source_id,'sample_ref',v.sample_ref,
-                    'sample_revision',v.sample_revision,'job_id',v.result_job_id,'attempt_id',v.result_attempt_id)
-                    ORDER BY v.project_source_id)::text
-                FROM source_validation v JOIN project_source s USING(project_source_id)
-                WHERE v.analysis_id=:analysis AND v.candidate_revision=:revision AND s.project_id=:project
-                  AND v.project_source_id IN (:targets) AND v.validation_status='PASSED' AND v.result_status='SUCCEEDED'
-                  AND v.sample_ref IS NOT NULL AND v.result_job_id IS NOT NULL AND v.result_attempt_id IS NOT NULL
-                  AND (v.sample_revision=:revision OR (v.sample_revision BETWEEN 1 AND :revision AND v.inheritance_reason IS NOT NULL))
-                """)
-            .param("analysis", analysis)
-            .param("revision", revision)
-            .param("project", project)
-            .param("targets", targets.stream().map(UUID::fromString).toList())
-            .query(String.class)
-            .optional()
-            .map(json::readTree)
-            .orElse(null);
+        targets.isEmpty()
+            ? json.createArrayNode()
+            : db.sql(
+                    """
+                    SELECT jsonb_agg(jsonb_build_object('project_source_id',v.project_source_id,'sample_ref',v.sample_ref,
+                        'sample_revision',v.sample_revision,'job_id',v.result_job_id,'attempt_id',v.result_attempt_id)
+                        ORDER BY v.project_source_id)::text
+                    FROM source_validation v JOIN project_source s USING(project_source_id)
+                    WHERE v.analysis_id=:analysis AND v.candidate_revision=:revision AND s.project_id=:project
+                      AND v.project_source_id IN (:targets) AND v.validation_status='PASSED' AND v.result_status='SUCCEEDED'
+                      AND v.sample_ref IS NOT NULL AND v.result_job_id IS NOT NULL AND v.result_attempt_id IS NOT NULL
+                      AND (v.sample_revision=:revision OR (v.sample_revision BETWEEN 1 AND :revision AND v.inheritance_reason IS NOT NULL))
+                    """)
+                .param("analysis", analysis)
+                .param("revision", revision)
+                .param("project", project)
+                .param("targets", targets.stream().map(UUID::fromString).toList())
+                .query(String.class)
+                .optional()
+                .map(json::readTree)
+                .orElse(null);
     if (samples == null || samples.size() != targets.size()) throw new ValidationIncomplete();
 
     boolean isRevision = state.mode().equals("SCHEMA_REVISION");
-    int previous = isRevision ? revisions.checkApproval(state, published) : 0;
-    int target = Math.incrementExact(previous);
+    var version = isRevision || attachment ? revisions.checkApproval(state, published) : null;
+    int previous = version == null ? 0 : version.version();
+    if (version != null && version.metadataOnly())
+      return publishMetadata(state, published, previous);
+    int target = attachment ? previous : Math.incrementExact(previous);
     var parent = UUID.randomUUID();
     var child = UUID.randomUUID();
     db.sql(
@@ -137,10 +168,12 @@ public class CandidateApproval {
             .put("project_id", project.toString())
             .put("change_job_id", parent.toString())
             .put("operation", "BEGIN_CHANGE")
-            .put("change_type", isRevision ? "SCHEMA_REVISION" : "INITIAL")
+            .put(
+                "change_type",
+                isRevision ? "SCHEMA_REVISION" : attachment ? "SOURCE_CHANGE" : "INITIAL")
             .putNull("expected_schema_version")
             .put("target_schema_version", target);
-    if (isRevision) payload.put("expected_schema_version", previous);
+    if (isRevision || attachment) payload.put("expected_schema_version", previous);
     var ids = payload.putArray("target_project_source_ids");
     var revisions = payload.putArray("target_connector_revisions");
     for (String id : targets) {
@@ -156,8 +189,13 @@ public class CandidateApproval {
           .put("schema_version", target)
           .put("connector_revision", connector.intValue());
     }
-    payload.putArray("add_project_source_ids");
-    payload.putArray("delete_project_source_ids");
+    var additions = payload.putArray("add_project_source_ids");
+    if (attachment) targets.forEach(additions::add);
+    var deletions = payload.putArray("delete_project_source_ids");
+    for (var id : deleted) {
+      deletions.add(id.toString());
+      ids.add(id.toString());
+    }
     var now = db.sql("SELECT clock_timestamp()").query(Timestamp.class).single().toInstant();
     var command =
         new CommandEnvelope<>(
@@ -184,10 +222,39 @@ public class CandidateApproval {
           .update();
       return parent;
     }
-    mappings.connect(project, targets, configs);
+    mappings.connect(project, targets, configs, target);
+    if (attachment)
+      db.sql("UPDATE analysis SET status='APPROVED' WHERE analysis_id=?").param(analysis).update();
     db.sql("UPDATE project SET current_job_id=?,status='APPLYING' WHERE project_id=?")
         .params(parent, project)
         .update();
     return parent;
+  }
+
+  private UUID publishMetadata(
+      CandidateEditing.State state, tools.jackson.databind.JsonNode published, int version) {
+    var metadata = published.path("schema_metadata_revision");
+    if (!metadata.isIntegralNumber() || !metadata.canConvertToLong() || metadata.longValue() < 0)
+      throw new ValidationIncomplete();
+    var request =
+        json.createObjectNode()
+            .put("project_id", state.project().toString())
+            .put("operation", "UPDATE_SCHEMA_METADATA")
+            .putNull("change_job_id")
+            .put("expected_schema_version", version)
+            .put("expected_metadata_revision", metadata.longValue());
+    var fields = request.putArray("fields");
+    for (var f : state.candidate().at("/schema/fields")) {
+      var field = (tools.jackson.databind.node.ObjectNode) f.deepCopy();
+      fields.add(field.retain("field_id", "display_name", "description", "display_order"));
+    }
+    var job = datasetCommands.enqueue(state.project(), state.analysis(), null, request);
+    db.sql("UPDATE analysis SET status='APPROVED' WHERE analysis_id=?")
+        .param(state.analysis())
+        .update();
+    db.sql("UPDATE project SET current_job_id=?,status='APPLYING' WHERE project_id=?")
+        .params(job, state.project())
+        .update();
+    return job;
   }
 }

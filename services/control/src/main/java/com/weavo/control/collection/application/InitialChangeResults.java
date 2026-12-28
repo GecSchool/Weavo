@@ -21,6 +21,7 @@ public class InitialChangeResults {
   private final JdbcClient db;
   private final ObjectMapper json;
   private final InitialCollections collections;
+  private final SourceRemovalResults removals;
   private final RecheckRequests rechecks;
   private final int window;
 
@@ -29,11 +30,13 @@ public class InitialChangeResults {
       ObjectMapper json,
       InitialCollections collections,
       RecheckRequests rechecks,
+      SourceRemovalResults removals,
       @Value("${weavo.approval.start-window-seconds:600}") int window) {
     this.db = db;
     this.json = json;
     this.collections = collections;
     this.rechecks = rechecks;
+    this.removals = removals;
     this.window = window;
   }
 
@@ -105,7 +108,8 @@ public class InitialChangeResults {
         return Outcome.STALE;
     } else if ("FAILED".equals(status)) {
       MessageValidation.messageError(payload.path("error"), "$.payload.error", false);
-      if (begin && change.recheck() && !rejected(payload)) return Outcome.STALE;
+      if (begin && (change.recheck() || change.addition()) && !rejected(payload))
+        return Outcome.STALE;
     } else {
       return Outcome.STALE;
     }
@@ -120,11 +124,17 @@ public class InitialChangeResults {
             """)
         .params(status, eventId, json.writeValueAsString(payload), job)
         .update();
-    if (!success && begin && change.recheck()) {
+    if (!success && begin && (change.recheck() || change.addition())) {
       reject(change);
       rechecks.resume(change.project());
     } else if (success && begin && !change.addition()) {
       prepare(change);
+    } else if (success
+        && begin
+        && change.addition()
+        && change.begin().path("add_project_source_ids").isEmpty()) {
+      if (!removals.enqueue(change.project(), change.analysis(), change.parent()))
+        throw new IllegalStateException("No approved source removal");
     } else if (success) {
       collections.enqueue(
           change.project(),
@@ -173,12 +183,16 @@ public class InitialChangeResults {
   }
 
   private void reject(Change change) {
-    var link =
-        UUID.fromString(change.begin().get("target_project_source_ids").get(0).stringValue());
-    db.sql(
-            "UPDATE project_source SET status='NEEDS_REVIEW' WHERE project_id=? AND project_source_id=?")
-        .params(change.project(), link)
-        .update();
+    var links =
+        change.recheck()
+            ? change.begin().get("target_project_source_ids")
+            : change.begin().get("add_project_source_ids");
+    for (var link : links) {
+      db.sql(
+              "UPDATE project_source SET status='NEEDS_REVIEW' WHERE project_id=? AND project_source_id=?")
+          .params(change.project(), UUID.fromString(link.stringValue()))
+          .update();
+    }
     db.sql("UPDATE job SET status='FAILED',completed_at=clock_timestamp() WHERE job_id=?")
         .param(change.parent())
         .update();
@@ -239,10 +253,13 @@ public class InitialChangeResults {
               AND original.payload->'payload'->>'change_job_id'=c.change_job_id::text
               AND ((original.payload->'payload'->>'change_type'='INITIAL'
                     AND original.payload->'payload'->'expected_schema_version'='null'::jsonb)
+                OR (x.mode='SOURCE_ATTACHMENT' AND child.job_id=b.job_id
+                    AND original.payload->'payload'->>'change_type'='SOURCE_CHANGE'
+                    AND original.payload->'payload'->'expected_schema_version'=original.payload->'payload'->'target_schema_version')
                 OR (x.mode='RECHECK_SOURCE' AND child.job_id=b.job_id
                     AND original.payload->'payload'->>'change_type'='SOURCE_CHANGE'
                     AND original.payload->'payload'->'expected_schema_version'='1'::jsonb))
-              AND original.payload->'payload'->'target_schema_version'='1'::jsonb
+              AND (x.mode='SOURCE_ATTACHMENT' OR original.payload->'payload'->'target_schema_version'='1'::jsonb)
             FOR UPDATE OF p,c,parent,child
             """)
         .params(

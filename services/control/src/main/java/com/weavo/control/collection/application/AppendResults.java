@@ -126,7 +126,7 @@ public class AppendResults {
     if (initial) {
       if (work.parent() == null
           || !work.parent().toString().equals(change.asString(""))
-          || work.request().path("schema_version").asInt(-1) != 1) return false;
+          || work.request().path("schema_version").asInt(-1) < 1) return false;
       if (!mode.equals(
           CollectionResults.appendMode(db, work.parent(), work.collection(), Set.of(work.link()))))
         return false;
