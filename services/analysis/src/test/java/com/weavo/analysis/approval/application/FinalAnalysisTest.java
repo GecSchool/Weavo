@@ -53,7 +53,7 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import tools.jackson.databind.json.JsonMapper;
 
-class FinalAnalysisTest {
+public class FinalAnalysisTest {
   private static final String URL = "https://source.example/list";
   private static final Instant CAPTURED = Instant.parse("2026-11-23T12:00:00Z");
 
@@ -304,19 +304,68 @@ class FinalAnalysisTest {
     }
   }
 
-  private static FinalAnalysis initialAnalysis(
-      AnalysisArtifacts artifacts, int recommendationRecords, int verificationRecords) {
-    var discovery =
+  public static AnalysisJobProcessor recommendation(int count, Map<String, byte[]> storage) {
+    var finalizer = initialAnalysis(artifacts(storage), count, 2);
+    return new AnalysisJobProcessor(
+        new ContractJson(), new AnalysisJobHandlers(Map.of(Purpose.INITIAL, finalizer::execute)));
+  }
+
+  public static Object missingRequired() throws Exception {
+    var field = new SchemaField(id(), "title", "Title", null, 0, "string", false, null);
+    var schema = new Schema(List.of(field));
+    var base = new Candidate(schema, List.of(), List.of(), List.of());
+    var target = new AnalysisSource(id(), null, URL);
+    var request =
+        new AnalysisExecute(
+            id(), id(), "ADD_SOURCE", 2L, "News", 30, List.of(target), base, null, null, null);
+    var discovered =
         new SourceCandidate(
-            nav(Navigation.AccessMethod.BROWSER),
+            nav(Navigation.AccessMethod.HTTP),
             List.of(
                 new SourceCandidate.Field(
-                    "Title", Type.STRING, true, "Title", connector("local-key", false))));
+                    "Title", Type.STRING, true, "Missing", connector("local-key", true)),
+                new SourceCandidate.Field(
+                    "Other", Type.STRING, true, "Other", connector("other", false))));
+    var add =
+        new AddSourceAnalysis(
+            (url, purpose, attempt) -> new SourceValidation.Result(discovered, List.of(), null),
+            (input, budget) ->
+                List.of(
+                    new JointRecommender.Field(
+                        field.fieldId(),
+                        "title",
+                        "Title",
+                        Type.STRING,
+                        "Title",
+                        List.of(
+                            new JointRecommender.Mapping(
+                                target.projectSourceId(), "local-key", null)))),
+            new FinalAnalysis(null, null, artifacts(new LinkedHashMap<>())));
+    var result = add.execute(id(), request, attempt());
+    var source = result.sourceResults().getFirst();
+    assertThat(source.error().details()).containsEntry("reason", "INVALID_ABSENT_FIELD");
+    return Map.of(
+        "valid",
+        source.validationStatus().equals("PASSED"),
+        "schemaChanged",
+        result.candidate() != null && !schema.equals(result.candidate().schema()));
+  }
+
+  private static FinalAnalysis initialAnalysis(
+      AnalysisArtifacts artifacts, int recommendationRecords, int verificationRecords) {
     var joint =
         new JointAnalysis(
             (url, purpose, attempt) ->
                 new SourceValidation.Result(
-                    discovery,
+                    new SourceCandidate(
+                        nav(url, Navigation.AccessMethod.BROWSER),
+                        List.of(
+                            new SourceCandidate.Field(
+                                "Title",
+                                Type.STRING,
+                                true,
+                                "Title",
+                                connector("local-key", false)))),
                     java.util.stream.IntStream.range(0, recommendationRecords)
                         .mapToObj(i -> Map.<String, Object>of("local-key", "item " + i))
                         .toList(),
@@ -330,17 +379,17 @@ class FinalAnalysisTest {
                         "Title",
                         Type.STRING,
                         "Recommendation",
-                        List.of(
-                            new JointRecommender.Mapping(
-                                input.sources().getFirst().projectSourceId(),
-                                "local-key",
-                                null)))));
+                        input.sources().stream()
+                            .map(s ->
+                                new JointRecommender.Mapping(
+                                    s.projectSourceId(), "local-key", null))
+                            .toList())));
     var analysis =
         new FinalAnalysis(
             joint,
             (candidate, attempt) ->
                 new SourceValidation.Verification(
-                    nav(Navigation.AccessMethod.HTTP),
+                    nav(candidate.navigation().listUrl(), Navigation.AccessMethod.HTTP),
                     java.util.stream.IntStream.range(0, verificationRecords)
                         .mapToObj(i ->
                             new SourceValidation.Sample(
@@ -420,8 +469,12 @@ class FinalAnalysisTest {
   }
 
   private static Navigation nav(Navigation.AccessMethod method) {
+    return nav(URL, method);
+  }
+
+  private static Navigation nav(String url, Navigation.AccessMethod method) {
     return new Navigation(
-        URL,
+        url,
         List.of(),
         new Navigation.ListAccess(method, null),
         "article",

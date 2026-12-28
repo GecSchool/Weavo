@@ -15,6 +15,12 @@ class AnalysisFlowTest {
     return FlowSuite.tests(
         "analysis",
         Map.of(
+            "analysis-recommend",
+            com.weavo.worker.application.AnalysisDeliveryProbe::observe,
+            "analysis-storage-fail",
+            com.weavo.worker.application.AnalysisDeliveryProbe::observe,
+            "analysis-add-required",
+            in -> com.weavo.analysis.approval.application.FinalAnalysisTest.missingRequired(),
             "analysisInput",
             input -> {
               var codec = new ContractJson();
