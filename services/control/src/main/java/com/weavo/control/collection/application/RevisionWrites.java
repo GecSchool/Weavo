@@ -13,11 +13,14 @@ import tools.jackson.databind.ObjectMapper;
 /** PREPARE 결과를 변경 작업에 귀속한다. 준비 성공 시에도 기존 공개 연결은 유지한다. */
 @Service
 public class RevisionWrites {
+  private final FieldFailureEvidence evidence;
   private final JdbcClient db;
   private final ObjectMapper json;
   private final RevisionFinish finish;
 
-  public RevisionWrites(JdbcClient db, ObjectMapper json, RevisionFinish finish) {
+  public RevisionWrites(
+      FieldFailureEvidence evidence, JdbcClient db, ObjectMapper json, RevisionFinish finish) {
+    this.evidence = evidence;
     this.db = db;
     this.json = json;
     this.finish = finish;
@@ -61,6 +64,7 @@ public class RevisionWrites {
         .update();
     var count = result.get("normal_extracted_record_count");
     var error = result.get("error");
+    evidence.register(job, write.link(), error);
     db.sql(
             """
             UPDATE job_project_result r SET status=j.status,completed_at=j.completed_at,

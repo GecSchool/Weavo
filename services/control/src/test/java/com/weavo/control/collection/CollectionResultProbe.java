@@ -10,6 +10,7 @@ import com.weavo.testing.Messages;
 import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -495,5 +496,114 @@ public record CollectionResultProbe(
 
   private static UUID id(JsonNode node, String field) {
     return UUID.fromString(node.get(field).stringValue());
+  }
+
+  public void checkFieldFailure(
+      com.weavo.control.collection.application.FieldFailureEvidence failures,
+      com.weavo.control.collection.application.AppendResults appends) {
+    transactions.executeWithoutResult(tx -> {
+      tx.setRollbackOnly();
+      var parent = collect(null, 1);
+      var command =
+          json.readTree(
+              db.sql(
+                      "SELECT o.payload::text FROM outbox o JOIN job j USING(job_id) WHERE j.parent_job_id=? AND j.job_type='INGESTION'")
+                  .param(parent)
+                  .query(String.class)
+                  .single());
+      var request = command.get("payload");
+      var job = id(command, "job_id");
+      var link = id(request, "project_source_id");
+      var field = request.at("/schema/fields/0/field_id").asString();
+      var attempt = UUID.randomUUID();
+      var key = "failures/INGESTION/" + job + "/" + attempt + "/" + link + "/" + field + "/0.json";
+      var observed =
+          java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).plusNanos(789);
+      var event = Messages.resultFor((ObjectNode) command, "ingestion-failed");
+      var data = (ObjectNode) event.get("payload");
+      for (var k :
+          List.of(
+              "project_id",
+              "project_source_id",
+              "source_id",
+              "mode",
+              "schema_version",
+              "connector_revision",
+              "change_job_id")) data.set(k, request.get(k));
+      var error = (ObjectNode) data.get("error");
+      error.put("code", "PARSER_FAILED");
+      var item =
+          error
+              .putArray("failure_evidence")
+              .addObject()
+              .put("project_source_id", link.toString())
+              .put("field_id", field)
+              .put("expires_at", observed.plus(java.time.Duration.ofDays(7)).toString());
+      item.putObject("ref").put("key", key).put("bucket", bucket);
+      var wrong = error.deepCopy();
+      ((ObjectNode) wrong.at("/failure_evidence/0/ref"))
+          .put("key", key.replace(job.toString(), UUID.randomUUID().toString()));
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> failures.register(job, link, wrong))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThat(appends.receive(event)).isEqualTo(Outcome.ACCEPTED);
+      assertThat(appends.receive(event)).isEqualTo(Outcome.DUPLICATE);
+      var obj =
+          json.createObjectNode()
+              .put("format_version", 1)
+              .put("reporting_service", "INGESTION")
+              .put("project_id", request.get("project_id").asString())
+              .put("job_id", job.toString())
+              .put("attempt_id", attempt.toString())
+              .put("project_source_id", link.toString())
+              .put("field_id", field)
+              .put("failure_index", 0)
+              .put("observed_at", observed.toString());
+      obj.putArray("raw_values").add("bad value");
+      var client = org.mockito.Mockito.mock(software.amazon.awssdk.services.s3.S3Client.class);
+      var beans =
+          new org.springframework.beans.factory.support.StaticListableBeanFactory(
+              Map.of("s3", client));
+      var storage =
+          new com.weavo.control.collection.application.FieldFailureEvidence(
+              db,
+              json,
+              beans.getBeanProvider(software.amazon.awssdk.services.s3.S3Client.class),
+              bucket);
+      org.mockito.Mockito.when(
+              client.getObjectAsBytes(
+                  org.mockito.ArgumentMatchers
+                      .<java.util.function.Consumer<
+                              software.amazon.awssdk.services.s3.model.GetObjectRequest.Builder>>
+                          any()))
+          .thenReturn(
+              software.amazon.awssdk.core.ResponseBytes.fromByteArray(
+                  software.amazon.awssdk.services.s3.model.GetObjectResponse.builder().build(),
+                  json.writeValueAsBytes(obj)));
+      assertThat(storage.loadNext()).isTrue();
+      assertThat(storage.loadNext()).isFalse();
+      assertThat(
+              db.sql("SELECT raw_values->>0 FROM field_failure_evidence WHERE object_key=?")
+                  .param(key)
+                  .query(String.class)
+                  .single())
+          .isEqualTo("bad value");
+      db.sql(
+              "UPDATE field_failure_evidence SET expires_at=clock_timestamp()-interval '1 second', next_attempt_at=clock_timestamp() WHERE object_key=?")
+          .param(key)
+          .update();
+      storage.expire();
+      assertThat(
+              db.sql("SELECT count(*) FROM field_failure_evidence WHERE object_key=?")
+                  .param(key)
+                  .query(Integer.class)
+                  .single())
+          .isZero();
+      org.mockito.Mockito.verify(client)
+          .deleteObject(
+              org.mockito.ArgumentMatchers
+                  .<java.util.function.Consumer<
+                          software.amazon.awssdk.services.s3.model.DeleteObjectRequest.Builder>>
+                      any());
+    });
   }
 }

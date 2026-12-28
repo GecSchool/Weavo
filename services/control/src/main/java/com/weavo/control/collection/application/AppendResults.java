@@ -14,11 +14,14 @@ import tools.jackson.databind.ObjectMapper;
 /** 적재 응답은 수집 시도와 별개로 적재 자식 작업당 한 번만 채택한다. */
 @Service
 public class AppendResults {
+  private final FieldFailureEvidence evidence;
   private final JdbcClient db;
   private final ObjectMapper json;
   private final CollectionSummary summary;
 
-  public AppendResults(JdbcClient db, ObjectMapper json, CollectionSummary summary) {
+  public AppendResults(
+      FieldFailureEvidence evidence, JdbcClient db, ObjectMapper json, CollectionSummary summary) {
+    this.evidence = evidence;
     this.db = db;
     this.json = json;
     this.summary = summary;
@@ -76,6 +79,7 @@ public class AppendResults {
             job,
             work.link())
         .update();
+    evidence.register(job, work.link(), error);
     if ("SUCCEEDED".equals(status) && count.intValue() > 0)
       db.sql(
               "UPDATE project_source SET last_success_at=clock_timestamp() WHERE project_source_id=?")

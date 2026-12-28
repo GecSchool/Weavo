@@ -17,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class CollectionResults {
+  private final FieldFailureEvidence evidence;
   private final JdbcClient db;
   private final ObjectMapper json;
   private final IngestionCommands ingestion;
@@ -26,6 +27,7 @@ public class CollectionResults {
   private final String bucket;
 
   public CollectionResults(
+      FieldFailureEvidence evidence,
       JdbcClient db,
       ObjectMapper json,
       IngestionCommands ingestion,
@@ -33,6 +35,7 @@ public class CollectionResults {
       CollectionRetries retries,
       RevisionFinish revisions,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket) {
+    this.evidence = evidence;
     this.db = db;
     this.json = json;
     this.ingestion = ingestion;
@@ -113,6 +116,7 @@ public class CollectionResults {
       var error = row.path("error");
       if (error.isNull() && "FAILED".equals(row.path("status").asString("")))
         error = event.path("payload").path("error");
+      evidence.register(result.job(), link, error);
       recordTarget(result, link, row, child, error);
     }
     if (change == null && targets.size() != result.results().size())
