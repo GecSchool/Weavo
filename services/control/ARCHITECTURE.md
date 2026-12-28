@@ -64,11 +64,11 @@ classDiagram
 | `GET /control/v1/projects/{p}/jobs` | `JobController.list` | 연결 | 소유 프로젝트의 최근 작업 또는 선택 출처의 실제 수집 회차 최대 5건 |
 | `GET /control/v1/jobs/{j}` | `JobController.find` | 연결 | 작업 ID·필수 project_id → 해당 프로젝트의 참여 결과 |
 | `GET /internal/v1/projects/{p}/access` | `ProjectAccessController.check` | 연결 | Data의 주체·범위 → 접근 결정 |
-| `POST /internal/v1/project-sources:resolve` | `SourceQuery.resolve` | 예정 | Data의 연결 목록 → 출처 ID 대응 |
+| `POST /internal/v1/project-sources:resolve` | `SourceMappingController.resolve` | 연결 | Data의 연결 목록 → 출처 ID 대응 |
 | `POST /internal/v1/jobs/{job_id}/attempts:claim` | `WorkerAttemptController.claim` | 연결 | Analysis·Crawler → 실행 가능한 시도 선점 판정 |
 | `POST /internal/v1/jobs/{job_id}/attempts/{attempt_id}:heartbeat` | `WorkerAttemptController.heartbeat` | 연결 | 활성 시도만 임대 갱신 |
 | `POST /internal/v1/account-deletions` | `AccountDeletionService.accept` | 예정 | Auth의 소유자 → 중복 접수에도 같은 정리 작업 |
-| `GET /internal/v1/projects/{project_id}/source-mappings` | `SourceQuery.mappings` | 예정 | Data의 프로젝트 → 공개 대상 연결 매핑과 revision |
+| `GET /internal/v1/projects/{project_id}/source-mappings` | `SourceMappingController.mappings` | 연결 | Data의 프로젝트 → 공개 대상 연결 매핑과 revision |
 
 ## 구현 단위와 완료 조건
 

@@ -74,7 +74,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-@SpringBootTest(properties = "WEAVO_ANALYSIS_SERVICE_TOKEN=analysis-test")
+@SpringBootTest(
+    properties = {"WEAVO_ANALYSIS_SERVICE_TOKEN=analysis-test", "weavo.data.token=data-test"})
 @AutoConfigureMockMvc
 class ControlFlowTest {
   @Autowired com.weavo.control.analysis.application.InitialAnalysisResults results;
@@ -725,6 +726,11 @@ class ControlFlowTest {
             "control-schedule-update",
             "control-last-schedule",
             "control-schedule-failure")) bindings.put(id, registrations::observe);
+    var mappings = new SourceMappingProbe(db, mvc, json, transactions);
+    for (String id :
+        List.of(
+            "control-resolve", "control-resolve-approved", "control-access", "control-bad-token"))
+      bindings.put(id, input -> mappings.observe(id, input));
     return FlowSuite.tests("control", bindings);
   }
 
