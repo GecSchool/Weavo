@@ -15,11 +15,17 @@ class SourceRemovalResults {
   private final JdbcClient db;
   private final ObjectMapper json;
   private final DatasetCommands commands;
+  private final com.weavo.control.project.application.ArtifactRetirements artifacts;
 
-  SourceRemovalResults(JdbcClient db, ObjectMapper json, DatasetCommands commands) {
+  SourceRemovalResults(
+      JdbcClient db,
+      ObjectMapper json,
+      DatasetCommands commands,
+      com.weavo.control.project.application.ArtifactRetirements artifacts) {
     this.db = db;
     this.json = json;
     this.commands = commands;
+    this.artifacts = artifacts;
   }
 
   boolean enqueue(UUID project, UUID analysis, UUID change) {
@@ -152,6 +158,7 @@ class SourceRemovalResults {
             .params(id, write.project())
             .update();
       }
+    if (success) artifacts.sources(List.copyOf(ids(request.get("delete_project_source_ids"))), job);
     commands.end(write.project(), write.analysis(), write.change(), success);
     return ACCEPTED;
   }
