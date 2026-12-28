@@ -60,7 +60,7 @@ public class RevisionCandidates {
                 """
                 SELECT EXISTS(SELECT 1 FROM analysis a
                   JOIN project p USING(project_id) WHERE p.owner_id=? AND p.project_id=? AND a.analysis_id=?
-                  AND p.status NOT IN ('DELETING','DELETE_FAILED')
+                  AND p.status NOT IN ('DELETING','DELETE_FAILED') AND a.status<>'APPROVED'
                   AND (EXISTS(SELECT 1 FROM revision_candidate_baseline b WHERE b.analysis_id=a.analysis_id)
                     OR EXISTS(SELECT 1 FROM job j JOIN source_repair d ON d.analysis_job_id=j.job_id WHERE j.analysis_id=a.analysis_id AND d.status='APPROVAL_REQUIRED'))
                   AND NOT EXISTS(SELECT 1 FROM approved_change c WHERE c.analysis_id=a.analysis_id))
@@ -242,7 +242,9 @@ public class RevisionCandidates {
     return sources;
   }
 
-  int checkApproval(CandidateEditing.State state, JsonNode published) {
+  record ApprovalVersion(int version, boolean metadataOnly) {}
+
+  ApprovalVersion checkApproval(CandidateEditing.State state, JsonNode published) {
     record Base(int version, JsonNode schema, JsonNode sources) {}
     var base =
         db.sql(
@@ -275,7 +277,7 @@ public class RevisionCandidates {
             || !config.get("connector_revision").equals(old.get("connector_revision")))
           throw new CandidateApproval.ValidationIncomplete();
       }
-      return base.version;
+      return new ApprovalVersion(base.version, false);
     }
     if (!configs.keySet().equals(Set.copyOf(base.sources.propertyNames()))
         || !state.candidate().path("excluded_project_source_ids").isEmpty())
@@ -289,9 +291,22 @@ public class RevisionCandidates {
               != 1L + original.path("connector_revision").asLong())
         throw new CandidateApproval.ValidationIncomplete();
     }
-    if (structure(base.schema).equals(structure(state.candidate().get("schema"))))
-      throw new CandidateApproval.ValidationIncomplete();
-    return base.version;
+    var proposed = state.candidate().get("schema");
+    boolean metadataOnly = structure(base.schema).equals(structure(proposed));
+    if (metadataOnly) {
+      if (base.schema.equals(proposed) || reviewJob.isPresent())
+        throw new CandidateApproval.ValidationIncomplete();
+      for (var id : configs.keySet()) {
+        var current = base.sources.get(id);
+        var config = configs.get(id);
+        if (!json.treeToValue(current.get("navigation"), Navigation.class)
+                .equals(json.treeToValue(config.get("navigation"), Navigation.class))
+            || !CandidatePatch.index(current.get("field_connectors"), "field_id")
+                .equals(CandidatePatch.index(config.get("field_connectors"), "field_id")))
+          throw new CandidateApproval.ValidationIncomplete();
+      }
+    }
+    return new ApprovalVersion(base.version, metadataOnly);
   }
 
   private static Map<String, JsonNode> structure(JsonNode schema) {

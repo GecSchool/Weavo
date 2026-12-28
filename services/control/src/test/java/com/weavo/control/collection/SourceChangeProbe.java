@@ -101,7 +101,7 @@ public record SourceChangeProbe(
             connector.at("/parser/code").stringValue())
         .update();
     var links = new ArrayList<>(List.of(link));
-    if (in.has("message")) {
+    if (in.path("message").asText("").equals("dataset-update-sources-result")) {
       var retained = UUID.randomUUID();
       db.sql(
               "INSERT INTO project_source(project_source_id,project_id,source_id,submitted_list_url,status,connector_revision) VALUES(?,?,?,?,'ACTIVE',2)")
@@ -117,15 +117,21 @@ public record SourceChangeProbe(
       links.add(retained);
     }
     String path = "/control/v1/projects/" + project;
+    boolean metadata = in.path("message").asText("").equals("dataset-update-metadata-result");
     var start =
         request(
             post(path + "/analyses")
                 .content(
                     json.writeValueAsString(
-                        Map.of("mode", "source_attachment", "project_source_ids", links))),
+                        Map.of(
+                            "mode",
+                            metadata ? "schema_revision" : "source_attachment",
+                            "project_source_ids",
+                            links))),
             202);
     var analysis = UUID.fromString(start.path("analysis_id").stringValue());
     var candidate = path + "/analyses/" + analysis;
+    if (metadata) return metadata(in, project, link, analysis, candidate, version, start, field);
     if (in.has("active")) {
       var current = request(get(path + "/schema"), 200);
       assertThat(current.get("fields")).isEqualTo(schema.get("fields"));
@@ -354,6 +360,94 @@ public record SourceChangeProbe(
         .param(analysis)
         .query(String.class)
         .list();
+  }
+
+  private Object metadata(
+      JsonNode in,
+      UUID project,
+      UUID link,
+      UUID analysis,
+      String candidate,
+      int version,
+      JsonNode start,
+      JsonNode field)
+      throws Exception {
+    var job = UUID.fromString(start.get("job_id").stringValue());
+    var event = Messages.example("analysis.completed");
+    event.put("job_id", job.toString());
+    var payload = (ObjectNode) event.get("payload");
+    payload
+        .put("project_id", project.toString())
+        .put("analysis_id", analysis.toString())
+        .put("revision", 1)
+        .put("purpose", "REVALIDATE")
+        .putNull("recommendation_sample_count");
+    payload.set("candidate", command(job).at("/payload/current_candidate"));
+    var row = (ObjectNode) payload.at("/source_results/0");
+    row.put("project_source_id", link.toString()).putNull("intermediate_ref");
+    var attempt = UUID.fromString(payload.get("attempt_id").stringValue());
+    var key =
+        "analysis/"
+            + analysis
+            + "/revisions/1/"
+            + link
+            + "/"
+            + job
+            + "/"
+            + attempt
+            + "/sample.json";
+    ((ObjectNode) row.get("sample_ref")).put("key", key);
+    var sample =
+        StorageExamples.samples()
+            .getFirst()
+            .put("project_id", project.toString())
+            .put("project_source_id", link.toString())
+            .put("analysis_id", analysis.toString())
+            .put("revision", 1);
+    when(objects.read(any(), eq(key))).thenReturn(sample);
+    leases.claim("ANALYSIS", job, attempt);
+    assertThat(edits.receive(event)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
+    var patch = json.createObjectNode().put("expected_revision", 1);
+    patch
+        .putArray("fields")
+        .addObject()
+        .put("field_id", field.get("field_id").stringValue())
+        .put("display_name", "공지 제목");
+    var edited = request(patch(candidate + "/candidate").content(patch.toString()), 200);
+    var approval =
+        json.createObjectNode()
+            .put("candidate_revision", edited.get("candidate_revision").intValue());
+    var approved = request(post(candidate + "/approve").content(approval.toString()), 202);
+    var write = command(UUID.fromString(approved.get("job_id").stringValue()));
+    assertThat(write.at("/payload/operation").stringValue()).isEqualTo("UPDATE_SCHEMA_METADATA");
+    assertThat(request(post(candidate + "/approve").content(approval.toString()), 202))
+        .isEqualTo(approved);
+    var result = Messages.resultFor(write, in.get("message").stringValue());
+    var data = (ObjectNode) result.get("payload");
+    data.put("project_id", project.toString())
+        .put("schema_version", version)
+        .put("metadata_revision", 1);
+    data.putArray("active_project_source_ids").add(link.toString());
+    assertThat(ends.receive(result)).isEqualTo(InitialAnalysisResults.Outcome.STALE);
+    data.put("metadata_revision", 2);
+    assertThat(ends.receive(result)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
+    assertThat(ends.receive(result)).isEqualTo(InitialAnalysisResults.Outcome.DUPLICATE);
+    var prepared =
+        db.sql(
+                "SELECT count(*) FROM outbox JOIN job USING(job_id) WHERE analysis_id=? AND message_type='schema.prepare'")
+            .param(analysis)
+            .query(Integer.class)
+            .single();
+    assertThat(prepared).isZero();
+    return Map.of(
+        "schemaVersionChanged",
+        version != write.at("/payload/expected_schema_version").intValue(),
+        "collections",
+        db.sql(
+                "SELECT count(*) FROM outbox JOIN job USING(job_id) WHERE analysis_id=? AND message_type='collection.execute'")
+            .param(analysis)
+            .query(Integer.class)
+            .single());
   }
 
   private void validateAddition(

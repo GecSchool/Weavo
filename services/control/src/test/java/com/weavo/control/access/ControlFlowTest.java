@@ -744,7 +744,8 @@ class ControlFlowTest {
             "control-delete-unavailable",
             "control-delete-open",
             "control-source-result",
-            "control-mixed"))
+            "control-mixed",
+            "control-metadata-result"))
       bindings.put(
           key,
           in ->
