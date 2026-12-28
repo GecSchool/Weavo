@@ -29,6 +29,151 @@ public record CollectionResultProbe(
     CollectionResults results,
     String bucket) {
 
+  public Object race(
+      JsonNode in,
+      com.weavo.control.job.infrastructure.OutboxPublisher outbox,
+      java.util.function.BiFunction<
+              software.amazon.awssdk.services.sqs.SqsClient,
+              CollectionResults,
+              com.weavo.control.analysis.infrastructure.AnalysisResultListener>
+          listener) {
+    return transactions.execute(tx -> {
+      tx.setRollbackOnly();
+      var input = json.createObjectNode();
+      input.putArray("canIngest").add(true);
+      var command = enqueue(input, null);
+      var job = id(command, "job_id");
+      var event = completed(command, input);
+      var attempt = id(event.path("payload"), "attempt_id");
+      assertThat(leases.claim("COLLECTION", job, attempt).status()).isEqualTo("ACQUIRED");
+      if (in.has("dlq")) {
+        assertThat(outbox.inspectDeadLetter(job, command.toString())).isTrue();
+        var active =
+            db.sql("SELECT status='RUNNING' AND active_attempt_id=? FROM job WHERE job_id=?")
+                .params(attempt, job)
+                .query(Boolean.class)
+                .single();
+        return Map.of("finished", !active, "requeues", attempts(job));
+      }
+      if (in.has("lateResult") || in.has("arrivals")) {
+        db.sql("UPDATE job SET lease_expires_at=clock_timestamp(), status='RUNNING' WHERE job_id=?")
+            .param(job)
+            .update();
+        if (in.has("lateResult")) {
+          var late = results.receive(event);
+          var sent = new java.util.ArrayList<String>();
+          var sender =
+              org.mockito.Mockito.mock(
+                  com.weavo.control.job.infrastructure.WorkerCommandSender.class);
+          org.mockito.Mockito.doAnswer(
+                  call -> {
+                    sent.add(call.getArgument(1));
+                    return null;
+                  })
+              .when(sender)
+              .send(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+          var publisher =
+              new com.weavo.control.job.infrastructure.OutboxPublisher(
+                  db, transactions, sender, null, null, 60);
+          assertThat(publisher.publishNext()).isTrue();
+          return Map.of(
+              "sameJobRequeued",
+              sent.size() == 1 && json.readTree(sent.getFirst()).equals(command),
+              "lateAccepted",
+              late == Outcome.ACCEPTED);
+        }
+        var next = completed(command, input);
+        assertThat(leases.claim("COLLECTION", job, id(next.path("payload"), "attempt_id")).status())
+            .isEqualTo("ACQUIRED");
+        var received = new java.util.ArrayList<String>();
+        if (results.receive(event) == Outcome.ACCEPTED) received.add("A");
+        if (results.receive(next) == Outcome.ACCEPTED) received.add("B");
+        return Map.of("accepted", received, "outboxCount", childCount(job));
+      }
+      if (in.has("crashBeforeCommit")) {
+        var sqs =
+            org.mockito.Mockito.mock(
+                software.amazon.awssdk.services.sqs.SqsClient.class,
+                org.mockito.Answers.CALLS_REAL_METHODS);
+        org.mockito.Mockito.doReturn(
+                software.amazon.awssdk.services.sqs.model.GetQueueUrlResponse.builder()
+                    .queueUrl("queue")
+                    .build())
+            .when(sqs)
+            .getQueueUrl(
+                org.mockito.ArgumentMatchers.any(
+                    software.amazon.awssdk.services.sqs.model.GetQueueUrlRequest.class));
+        org.mockito.Mockito.doReturn(
+                software.amazon.awssdk.services.sqs.model.ReceiveMessageResponse.builder()
+                    .messages(
+                        software.amazon.awssdk.services.sqs.model.Message.builder()
+                            .body(event.toString())
+                            .receiptHandle("receipt")
+                            .build())
+                    .build())
+            .when(sqs)
+            .receiveMessage(
+                org.mockito.ArgumentMatchers.any(
+                    software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest.class));
+        var acks = new java.util.concurrent.atomic.AtomicInteger();
+        org.mockito.Mockito.doAnswer(
+                call -> {
+                  acks.incrementAndGet();
+                  return null;
+                })
+            .when(sqs)
+            .deleteMessage(
+                org.mockito.ArgumentMatchers.any(
+                    software.amazon.awssdk.services.sqs.model.DeleteMessageRequest.class));
+        var broken = org.mockito.Mockito.mock(CollectionResults.class);
+        org.mockito.Mockito.when(broken.receive(org.mockito.ArgumentMatchers.any()))
+            .thenAnswer(call -> {
+              db.sql("SAVEPOINT before_result").update();
+              assertThat(results.receive(call.getArgument(0))).isEqualTo(Outcome.ACCEPTED);
+              db.sql("ROLLBACK TO SAVEPOINT before_result").update();
+              throw new IllegalStateException("commit failed");
+            });
+        listener.apply(sqs, broken).poll();
+        boolean ackBeforeCommit = acks.get() > 0;
+        assertThat(childCount(job)).isZero();
+        assertThat(receipts(job)).isZero();
+        assertThat(
+                db.sql("SELECT status FROM job WHERE job_id=?")
+                    .param(job)
+                    .query(String.class)
+                    .single())
+            .isEqualTo("RUNNING");
+        listener.apply(sqs, results).poll();
+        assertThat(acks.get()).isOne();
+        return Map.of(
+            "receipts",
+            receipts(job),
+            "outboxCount",
+            childCount(job),
+            "ackBeforeCommit",
+            ackBeforeCommit);
+      }
+      assertThat(results.receive(event)).isEqualTo(Outcome.ACCEPTED);
+      assertThat(results.receive(event)).isEqualTo(Outcome.DUPLICATE);
+      return Map.of(
+          "receipts", receipts(job), "outboxCount", childCount(job), "requeues", attempts(job));
+    });
+  }
+
+  private int attempts(UUID job) {
+    return db.sql("SELECT attempts FROM outbox WHERE job_id=?")
+        .param(job)
+        .query(Integer.class)
+        .single();
+  }
+
+  private int receipts(UUID job) {
+    return db.sql("SELECT count(*) FROM received_event WHERE job_id=?")
+        .param(job)
+        .query(Integer.class)
+        .single();
+  }
+
   public Object observe(JsonNode input) {
     return transactions.execute(tx -> {
       tx.setRollbackOnly();

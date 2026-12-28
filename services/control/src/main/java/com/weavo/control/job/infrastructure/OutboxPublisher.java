@@ -80,6 +80,38 @@ public class OutboxPublisher {
     return true;
   }
 
+  @Transactional
+  public boolean inspectDeadLetter(UUID job, String raw) {
+    var row =
+        db.sql(
+                """
+                SELECT j.status, j.lease_expires_at, j.start_deadline, o.payload=CAST(? AS jsonb)
+                FROM job j JOIN outbox o USING(job_id)
+                WHERE j.job_id=? AND o.worker_queue IS NOT NULL FOR UPDATE OF j,o
+                """)
+            .params(raw, job)
+            .query((r, n) ->
+                new DeadLetter(
+                    r.getString(1), r.getTimestamp(2), r.getTimestamp(3), r.getBoolean(4)))
+            .optional();
+    if (row.isEmpty() || !row.get().matches()) return false;
+    var current = row.get();
+    if (!java.util.Set.of("QUEUED", "RUNNING").contains(current.status())) return true;
+    var now = db.sql("SELECT clock_timestamp()").query(java.sql.Timestamp.class).single();
+    if (current.lease() != null && current.lease().after(now)) return true;
+    if (current.deadline() == null) return false;
+    if (!current.deadline().after(now)) expire(job);
+    else
+      db.sql(
+              "UPDATE outbox SET next_attempt_at=clock_timestamp() WHERE job_id=? AND worker_queue IS NOT NULL")
+          .param(job)
+          .update();
+    return true;
+  }
+
+  private record DeadLetter(
+      String status, java.sql.Timestamp lease, java.sql.Timestamp deadline, boolean matches) {}
+
   private boolean stillPending(Pending command) {
     var before =
         changes.pendingPreparation(
@@ -125,18 +157,7 @@ public class OutboxPublisher {
             .orElse(null);
     if (command == null) return null;
     if (command.expired()) {
-      db.sql(
-              "UPDATE job SET status='FAILED',completed_at=clock_timestamp(),active_attempt_id=NULL,lease_expires_at=NULL WHERE job_id=?")
-          .param(command.job())
-          .update();
-      db.sql(
-              """
-              UPDATE source_validation SET validation_status='UNVERIFIABLE',result_status='FAILED',
-                result_error='{"code":"TECHNICAL_FAILURE","message":"검증 작업이 만료되었습니다.","details":{}}'::jsonb
-              WHERE result_job_id=? AND validation_status='PENDING'
-              """)
-          .param(command.job())
-          .update();
+      expire(command.job());
     } else {
       // Longer than the sender's combined SDK timeouts. Recover even if the process exits mid-send.
       db.sql(
@@ -145,5 +166,20 @@ public class OutboxPublisher {
           .update();
     }
     return command;
+  }
+
+  private void expire(UUID job) {
+    db.sql(
+            "UPDATE job SET status='FAILED',completed_at=clock_timestamp(),active_attempt_id=NULL,lease_expires_at=NULL WHERE job_id=?")
+        .param(job)
+        .update();
+    db.sql(
+            """
+            UPDATE source_validation SET validation_status='UNVERIFIABLE',result_status='FAILED',
+              result_error='{"code":"TECHNICAL_FAILURE","message":"검증 작업이 만료되었습니다.","details":{}}'::jsonb
+            WHERE result_job_id=? AND validation_status='PENDING'
+            """)
+        .param(job)
+        .update();
   }
 }
