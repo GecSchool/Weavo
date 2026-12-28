@@ -7,6 +7,7 @@ import com.weavo.worker.infrastructure.messaging.CommandEnvelope;
 import com.weavo.worker.infrastructure.messaging.MessageValidation;
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -199,6 +200,21 @@ public class ProjectDeletions {
   }
 
   @Transactional
+  public void finishReadyArtifactDeletions() {
+    db.sql(
+            """
+            SELECT p.project_id,d.job_id FROM project_deletion d JOIN project p USING(project_id)
+            JOIN job j ON j.job_id=d.job_id
+            WHERE p.status='DELETING' AND j.ingestion_result->>'status'='SUCCEEDED'
+              AND NOT EXISTS(SELECT 1 FROM project_artifact_cleanup c WHERE c.cleanup_job_id=d.job_id AND c.completed_at IS NULL)
+            ORDER BY p.project_id LIMIT 8 FOR UPDATE OF p SKIP LOCKED
+            """)
+        .query((r, n) -> Map.entry(r.getObject(1, UUID.class), r.getObject(2, UUID.class)))
+        .list()
+        .forEach(entry -> finish(entry.getKey(), entry.getValue()));
+  }
+
+  @Transactional
   public void finishArtifactDeletion(UUID job) {
     var project =
         db.sql(
@@ -212,7 +228,10 @@ public class ProjectDeletions {
             .query(UUID.class)
             .optional()
             .orElse(null);
-    if (project == null) return;
+    if (project != null) finish(project, job);
+  }
+
+  private void finish(UUID project, UUID job) {
     purgeProject(project);
     db.sql("UPDATE project_deletion SET finished_at=clock_timestamp() WHERE project_id=?")
         .param(project)
@@ -272,6 +291,7 @@ public class ProjectDeletions {
             "DELETE FROM revision_candidate_baseline WHERE analysis_id IN (SELECT analysis_id FROM analysis WHERE project_id=?)",
             "DELETE FROM source_removal_candidate WHERE analysis_id IN (SELECT analysis_id FROM analysis WHERE project_id=?)",
             "DELETE FROM source_validation WHERE analysis_id IN (SELECT analysis_id FROM analysis WHERE project_id=?)",
+            "DELETE FROM source_validation WHERE project_source_id IN (SELECT project_source_id FROM project_source WHERE project_id=?)",
             "DELETE FROM analysis WHERE project_id=?",
             "DELETE FROM field_connector WHERE project_source_id IN (SELECT project_source_id FROM project_source WHERE project_id=?)",
             "DELETE FROM project_source WHERE project_id=?",

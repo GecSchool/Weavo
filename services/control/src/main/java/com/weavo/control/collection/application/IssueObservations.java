@@ -17,6 +17,7 @@ import tools.jackson.databind.node.ObjectNode;
 /** 중간 관찰은 해당 회차의 문제만 기록한다. 작업 종료와 후속 발행은 완료 이벤트가 맡는다. */
 @Service
 public class IssueObservations {
+  private final FieldFailureEvidence evidence;
   private static final String PATH = "$.payload";
   private final JdbcClient db;
   private final SourceIssues issues;
@@ -24,7 +25,12 @@ public class IssueObservations {
   private final ObjectMapper json;
 
   public IssueObservations(
-      JdbcClient db, SourceIssues issues, RevisionFinish revisions, ObjectMapper json) {
+      FieldFailureEvidence evidence,
+      JdbcClient db,
+      SourceIssues issues,
+      RevisionFinish revisions,
+      ObjectMapper json) {
+    this.evidence = evidence;
     this.db = db;
     this.issues = issues;
     this.revisions = revisions;
@@ -78,6 +84,7 @@ public class IssueObservations {
             .update()
         == 0) return Outcome.DUPLICATE;
     for (var participant : participants) {
+      evidence.register(job, participant.link(), payload.get("error"));
       issues.open(collection, participant.project(), participant.link(), code);
       issues.recordFailure(collection, job, participant.link(), payload.get("error"), payload);
     }

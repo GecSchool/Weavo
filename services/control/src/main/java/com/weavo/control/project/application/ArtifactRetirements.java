@@ -47,5 +47,20 @@ public class ArtifactRetirements {
         .param("links", json.writeValueAsString(links))
         .param("ids", links)
         .update();
+    db.sql(
+            """
+            INSERT INTO project_artifact_cleanup(cleanup_job_id,scope_id,kind,removed_links)
+            SELECT :cleanup,a.analysis_id,'ANALYSIS',CAST(:links AS jsonb)
+            FROM analysis a WHERE a.project_id IS NULL AND (
+              EXISTS (SELECT 1 FROM source_validation v
+                WHERE v.analysis_id=a.analysis_id AND v.project_source_id IN (:ids))
+              OR EXISTS (SELECT 1 FROM job j JOIN job_project_result r USING(job_id)
+                WHERE j.analysis_id=a.analysis_id AND r.project_source_id IN (:ids)))
+            ON CONFLICT DO NOTHING
+            """)
+        .param("cleanup", cleanup)
+        .param("links", json.writeValueAsString(links))
+        .param("ids", links)
+        .update();
   }
 }

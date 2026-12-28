@@ -17,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class CollectionResults {
+  private final FieldFailureEvidence evidence;
   private final JdbcClient db;
   private final ObjectMapper json;
   private final IngestionCommands ingestion;
@@ -26,6 +27,7 @@ public class CollectionResults {
   private final String bucket;
 
   public CollectionResults(
+      FieldFailureEvidence evidence,
       JdbcClient db,
       ObjectMapper json,
       IngestionCommands ingestion,
@@ -33,6 +35,7 @@ public class CollectionResults {
       CollectionRetries retries,
       RevisionFinish revisions,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket) {
+    this.evidence = evidence;
     this.db = db;
     this.json = json;
     this.ingestion = ingestion;
@@ -113,6 +116,7 @@ public class CollectionResults {
       var error = row.path("error");
       if (error.isNull() && "FAILED".equals(row.path("status").asString("")))
         error = event.path("payload").path("error");
+      evidence.register(result.job(), link, error);
       recordTarget(result, link, row, child, error);
     }
     if (change == null && targets.size() != result.results().size())
@@ -301,6 +305,18 @@ public class CollectionResults {
     if (!result.snapshot().isNull()
         && result.results().values().stream()
             .anyMatch(row -> row.path("can_ingest").booleanValue())) {
+      // The source is locked with the target rows. Keep the old job until its consumers finish.
+      db.sql(
+              """
+              INSERT INTO project_artifact_cleanup(cleanup_job_id,scope_id,kind,removed_links)
+              SELECT ?, split_part(latest_snapshot_ref->>'key','/',2)::uuid,'RETIRE','[]'::jsonb
+              FROM shared_source WHERE source_id=? AND latest_snapshot_ref->>'bucket'=?
+                AND latest_snapshot_ref->>'key' ~ '^collections/[0-9a-f-]{36}/attempts/[0-9a-f-]{36}/(rewrites/[0-9a-f-]{36}/)?manifest[.]json$'
+                AND split_part(latest_snapshot_ref->>'key','/',2)<>?
+              ON CONFLICT DO NOTHING
+              """)
+          .params(result.job(), result.source(), bucket, result.job().toString())
+          .update();
       db.sql("UPDATE shared_source SET latest_snapshot_ref=CAST(? AS jsonb) WHERE source_id=?")
           .params(result.snapshot().toString(), result.source())
           .update();

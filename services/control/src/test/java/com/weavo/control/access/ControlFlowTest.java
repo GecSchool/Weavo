@@ -102,6 +102,7 @@ class ControlFlowTest {
   @Autowired RepairResults repairResults;
   @Autowired RevisionStart revisionStart;
   @Autowired RevisionWrites revisionWrites;
+  @Autowired com.weavo.control.collection.application.FieldFailureEvidence fieldFailures;
   @Autowired RevisionSwitch revisionSwitch;
   @Autowired RevisionResults revisionResults;
   @Autowired RepairActivation repairActivation;
@@ -130,6 +131,18 @@ class ControlFlowTest {
   @Autowired TransactionTemplate transactions;
   @MockitoBean JwtDecoder decoder;
   @MockitoBean AccountAccess accounts;
+
+  @Test
+  void retainsDisplacedSnapshotUntilItsLastConsumerFinishes() {
+    new CollectionResultProbe(db, json, transactions, ledger, leases, collectionResults, bucket)
+        .checkRetirement();
+  }
+
+  @Test
+  void adoptsFailureEvidenceAndExpiresTheStoredRawValue() {
+    new CollectionResultProbe(db, json, transactions, ledger, leases, collectionResults, bucket)
+        .checkFieldFailure(fieldFailures, appends);
+  }
 
   @Test
   @org.springframework.transaction.annotation.Transactional
