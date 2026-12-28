@@ -29,7 +29,8 @@ public class InitialEndResults {
       boolean current,
       boolean accepted,
       boolean recheck,
-      boolean prepared) {}
+      boolean prepared,
+      boolean attachment) {}
 
   private record Target(
       UUID link, UUID ingestion, boolean committed, boolean settled, long revision) {}
@@ -100,7 +101,7 @@ public class InitialEndResults {
                        AND j.ingestion_result->'schema_version'='1'::jsonb
                        AND prepared.message_type='schema.prepare' AND prepared.worker_queue='ingestion'
                        AND prepared.payload->'payload'->>'change_job_id'=a.change_job_id::text
-                       AND prepared.payload->'payload'->'schema_version'='1'::jsonb)
+                       AND prepared.payload->'payload'->'schema_version'='1'::jsonb), x.mode='SOURCE_ATTACHMENT'
             FROM job child JOIN job parent ON parent.job_id=child.parent_job_id
             JOIN approved_change a ON a.change_job_id=parent.job_id
             JOIN analysis x ON x.analysis_id=a.analysis_id AND x.project_id=a.project_id
@@ -109,7 +110,7 @@ public class InitialEndResults {
             WHERE child.job_id=? AND child.job_type='DATASET_APPLY' AND parent.job_type='CHANGE'
               AND child.project_id=a.project_id AND parent.project_id=a.project_id
               AND child.analysis_id=a.analysis_id AND parent.analysis_id=a.analysis_id
-              AND x.mode IN ('INITIAL','RECHECK_SOURCE')
+              AND x.mode IN ('INITIAL','RECHECK_SOURCE','SOURCE_ATTACHMENT')
               AND o.worker_queue='ingestion' AND o.message_type='dataset.apply'
               AND o.payload->'payload'->>'operation'='END_CHANGE'
               AND o.payload->'payload'->>'project_id'=a.project_id::text
@@ -126,15 +127,18 @@ public class InitialEndResults {
                 r.getBoolean(4),
                 r.getBoolean(5),
                 r.getBoolean(6),
-                r.getBoolean(7)))
+                r.getBoolean(7),
+                r.getBoolean(8)))
         .optional()
-        .filter(c -> c.prepared() || c.recheck())
+        .filter(c -> c.prepared() || c.recheck() || c.attachment())
         .orElse(null);
   }
 
   private List<Target> targets(Change change, RecheckChange recheck) {
     String mode =
-        recheck != null && recheck.revision() != null ? "APPROVED_SOURCE_APPEND" : "APPEND";
+        change.attachment() || (recheck != null && recheck.revision() != null)
+            ? "APPROVED_SOURCE_APPEND"
+            : "APPEND";
     return db.sql(
             """
             SELECT l.project_source_id,r.ingestion_job_id,i.status='SUCCEEDED',
@@ -187,7 +191,8 @@ public class InitialEndResults {
     if (recheck != null
         && (targets.size() != 1 || !recheck.link().equals(targets.getFirst().link()))) return false;
     // 이미 공개된 프로젝트는 추가 출처의 적재가 없어도 기존 공개 리비전을 반환한다.
-    Long published = recheck == null ? null : recheck.revision();
+    Long published =
+        change.attachment() ? Long.valueOf(1L) : recheck == null ? null : recheck.revision();
     var revision = result.path("dataset_revision");
     if (appends.isEmpty() && published == null) {
       if (!revision.isNull()) return false;
@@ -234,7 +239,8 @@ public class InitialEndResults {
           .params(recheck.issue(), change.project(), recheck.link())
           .update();
     }
-    boolean visible = committed > 0 || (recheck != null && recheck.revision() != null);
+    boolean visible =
+        change.attachment() || committed > 0 || (recheck != null && recheck.revision() != null);
     db.sql("UPDATE project SET status=?,current_job_id=NULL WHERE project_id=?")
         .params(visible ? "ACTIVE" : "NEEDS_REVIEW", change.project())
         .update();

@@ -86,6 +86,8 @@ public class CandidateApproval {
     var excluded = CandidatePatch.ids(candidate.get("excluded_project_source_ids"), "excluded");
     var targets = new TreeSet<>(configs.keySet());
     targets.removeAll(excluded);
+    boolean attachment = state.mode().equals("SOURCE_ATTACHMENT");
+    if (attachment) targets.retainAll(candidates.sources(state).keySet());
     if (targets.isEmpty()) throw new ValidationIncomplete();
     // A failed source can lack a config. Only an explicit exclusion may remove it from approval.
     var analyzed =
@@ -120,8 +122,8 @@ public class CandidateApproval {
     if (samples == null || samples.size() != targets.size()) throw new ValidationIncomplete();
 
     boolean isRevision = state.mode().equals("SCHEMA_REVISION");
-    int previous = isRevision ? revisions.checkApproval(state, published) : 0;
-    int target = Math.incrementExact(previous);
+    int previous = isRevision || attachment ? revisions.checkApproval(state, published) : 0;
+    int target = attachment ? previous : Math.incrementExact(previous);
     var parent = UUID.randomUUID();
     var child = UUID.randomUUID();
     db.sql(
@@ -137,10 +139,12 @@ public class CandidateApproval {
             .put("project_id", project.toString())
             .put("change_job_id", parent.toString())
             .put("operation", "BEGIN_CHANGE")
-            .put("change_type", isRevision ? "SCHEMA_REVISION" : "INITIAL")
+            .put(
+                "change_type",
+                isRevision ? "SCHEMA_REVISION" : attachment ? "SOURCE_CHANGE" : "INITIAL")
             .putNull("expected_schema_version")
             .put("target_schema_version", target);
-    if (isRevision) payload.put("expected_schema_version", previous);
+    if (isRevision || attachment) payload.put("expected_schema_version", previous);
     var ids = payload.putArray("target_project_source_ids");
     var revisions = payload.putArray("target_connector_revisions");
     for (String id : targets) {
@@ -156,7 +160,8 @@ public class CandidateApproval {
           .put("schema_version", target)
           .put("connector_revision", connector.intValue());
     }
-    payload.putArray("add_project_source_ids");
+    var additions = payload.putArray("add_project_source_ids");
+    if (attachment) targets.forEach(additions::add);
     payload.putArray("delete_project_source_ids");
     var now = db.sql("SELECT clock_timestamp()").query(Timestamp.class).single().toInstant();
     var command =
@@ -184,7 +189,9 @@ public class CandidateApproval {
           .update();
       return parent;
     }
-    mappings.connect(project, targets, configs);
+    mappings.connect(project, targets, configs, target);
+    if (attachment)
+      db.sql("UPDATE analysis SET status='APPROVED' WHERE analysis_id=?").param(analysis).update();
     db.sql("UPDATE project SET current_job_id=?,status='APPLYING' WHERE project_id=?")
         .params(parent, project)
         .update();

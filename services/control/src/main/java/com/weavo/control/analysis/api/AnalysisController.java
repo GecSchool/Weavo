@@ -42,10 +42,7 @@ public class AnalysisController {
     if (request.reviewJobId() != null && !request.mode().equals("schema_revision"))
       return ResponseEntity.badRequest()
           .body(ApiError.of("INVALID_REQUEST", "검토 작업은 리비전 분석에서만 지정할 수 있습니다.", false));
-    if (request.mode().equals("source_attachment"))
-      return ResponseEntity.status(501)
-          .body(ApiError.of("MODE_NOT_IMPLEMENTED", "이 분석 모드는 아직 지원하지 않습니다.", false));
-    if (request.projectSourceIds().isEmpty())
+    if (request.projectSourceIds().isEmpty() && !request.mode().equals("source_attachment"))
       return ResponseEntity.badRequest()
           .body(ApiError.of("INVALID_REQUEST", "분석할 출처를 선택해 주세요.", false));
     var ids = request.projectSourceIds().stream().map(UUID::fromString).collect(Collectors.toSet());
@@ -53,11 +50,13 @@ public class AnalysisController {
     var id = UUID.fromString(project);
     return switch (request.mode().equals("initial")
         ? analyses.start(owner, id, ids)
-        : revisions.start(
-            owner,
-            id,
-            ids,
-            request.reviewJobId() == null ? null : UUID.fromString(request.reviewJobId()))) {
+        : request.mode().equals("source_attachment")
+            ? revisions.attach(owner, id, ids)
+            : revisions.start(
+                owner,
+                id,
+                ids,
+                request.reviewJobId() == null ? null : UUID.fromString(request.reviewJobId()))) {
       case InitialAnalysisService.Accepted accepted -> ResponseEntity.accepted().body(accepted);
       case InitialAnalysisService.InProgress current ->
           ResponseEntity.status(409)

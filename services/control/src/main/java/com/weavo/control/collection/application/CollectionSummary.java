@@ -243,7 +243,7 @@ public class CollectionSummary {
                 && db.sql(
                         """
                         SELECT EXISTS(SELECT 1 FROM job c JOIN analysis a USING(analysis_id)
-                          WHERE c.job_id=? AND a.mode='RECHECK_SOURCE')
+                          WHERE c.job_id=? AND a.mode IN ('RECHECK_SOURCE','SOURCE_ATTACHMENT'))
                         """)
                     .param(collection)
                     .query(Boolean.class)
