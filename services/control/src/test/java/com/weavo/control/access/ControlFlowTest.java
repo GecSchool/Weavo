@@ -593,7 +593,8 @@ class ControlFlowTest {
               .observe(input);
         };
     for (String binding :
-        List.of("retrySource", "retryResult", "editCandidate", "cancel", "approve"))
+        List.of(
+            "excludeSource", "retrySource", "retryResult", "editCandidate", "cancel", "approve"))
       bindings.put(binding, edit);
     var collection =
         new InitialCollectionProbe(db, json, transactions, approval, initialChanges, bucket);
