@@ -140,7 +140,7 @@ final class SnapshotReader {
     return false;
   }
 
-  private static Map<UUID, Page> details(JsonNode item, String folder, String source) {
+  private Map<UUID, Page> details(JsonNode item, String folder, String source) {
     var details = new HashMap<UUID, Page>();
     for (var detail : array(item.get("details"), "details")) {
       for (var consumer : array(detail.get("consumers"), "consumers")) {
@@ -159,11 +159,12 @@ final class SnapshotReader {
     return text(member(parent, name, "manifest", false), name);
   }
 
-  private static Page page(JsonNode page, String directory) {
+  private Page page(JsonNode page, String directory) {
     var ref = page.get("object_ref");
     objectReference(ref, "object_ref", false);
     String key = ref.get("key").stringValue();
-    if (!key.startsWith(directory)
+    if (!store.bucket().equals(ref.get("bucket").stringValue())
+        || !key.startsWith(directory)
         || !key.substring(directory.length()).matches("[A-Za-z0-9_-]+[.]html")) {
       invalid("object_ref");
     }

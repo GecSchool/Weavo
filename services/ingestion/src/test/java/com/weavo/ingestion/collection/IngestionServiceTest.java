@@ -240,6 +240,18 @@ class IngestionServiceTest {
   }
 
   @Test
+  void rejectsListObjectsFromADifferentBucket() {
+    fixture.published();
+    var execute = fixture.recurring("공지");
+    var manifest = fixture.manifest(execute);
+    ((ObjectNode) manifest.at("/list_snapshots/0/object_ref")).put("bucket", "another-bucket");
+    fixture.store.objects.put(IngestFixture.manifestKey(execute), manifest.toString());
+
+    assertThat(error(fixture.handle(execute))).isEqualTo("SNAPSHOT_READ_FAILED");
+    assertThat(fixture.changes.records()).isZero();
+  }
+
+  @Test
   void rejectsAnOutdatedConnectorOrDefinition() {
     fixture.published();
     var stale = fixture.recurring("공지");
