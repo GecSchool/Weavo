@@ -74,7 +74,128 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @EnabledIfSystemProperty(named = "weavo.browser.smoke", matches = "true")
-class FixedCollectionBrowserTest {
+public class FixedCollectionBrowserTest {
+  public static Object initial(JsonNode in) throws Exception {
+    var pages = new HashMap<String, String>();
+    for (int i = 1; i <= in.path("pages").intValue(); i++) {
+      var next =
+          i < in.path("pages").intValue()
+              ? "<a class=next href='?page=" + (i + 1) + "'>다음</a>"
+              : "";
+      pages.put(
+          i == 1 ? "/list" : "/list?page=" + i,
+          "<main class=list><article><h2>제목"
+              + i
+              + "</h2><a href='/detail/"
+              + i
+              + "'>상세</a></article></main>"
+              + next);
+    }
+    try (var site = new TestSite("", pages)) {
+      var base = job(site.url("/list"), AccessMethod.HTTP, OpenType.LINK);
+      var request = base.payload();
+      var nav =
+          new Navigation(
+              site.url("/list"),
+              List.of(),
+              request.navigation().listAccess(),
+              "article",
+              new Pagination(
+                  PaginationType.NEXT_LINK, ".next", "href", null, null, null, null, null));
+      var task =
+          new Job<>(
+              base.id(),
+              base.expiresAt(),
+              base.workBudget(),
+              new CollectionExecute(
+                  request.sourceId(),
+                  in.path("reason").stringValue(),
+                  20,
+                  4L,
+                  nav,
+                  request.projects()));
+      var stored = new HashMap<String, byte[]>();
+      var codec = new ContractJson();
+      var result =
+          new CollectionJobProcessor(
+                  codec,
+                  CollectionJobHandlers.using(
+                      collection(site.access(), (key, type, bytes) -> stored.put(key, bytes))))
+              .execute(task, attempt(Duration.ofSeconds(20)));
+      var event = codec.readEvent(result.body());
+      var completed = codec.eventPayload(event, CollectionCompleted.class);
+      assertThat(completed.status()).isEqualTo("SUCCEEDED");
+      if (in.path("detail").booleanValue())
+        assertThat(site.detailRequests.get()).isEqualTo(pages.size());
+      var lists = read(stored.get(completed.snapshotRef().key())).path("list_snapshots");
+      assertThat(lists.size()).isEqualTo(pages.size());
+      assertThat(request.projects()).allMatch(project -> project.collectionMode().equals("FULL"));
+      return Map.of(
+          "visitedPages",
+          lists.size(),
+          "latestComparisons",
+          request.projects().stream().mapToInt(project -> project.latestRecords().size()).sum(),
+          "manifestCount",
+          stored.keySet().stream().filter(k -> k.endsWith("/manifest.json")).count(),
+          "events",
+          List.of(event.eventType()));
+    }
+  }
+
+  public static Object scroll(JsonNode in) throws Exception {
+    var counts = in.path("cumulative");
+    var html =
+        """
+        <main class=ready><section id=scroller style="height:120px;overflow:auto">
+          <div style="height:1200px"></div></section>
+          <output class=done data-count="0"></output></main>
+        <script>
+          const counts = %s;
+          let run = 0;
+          let n = 0;
+          const content = document.querySelector('#scroller');
+          function addRows() {
+            while (n < counts[run]) {
+              content.insertAdjacentHTML('beforeend','<article><h2>Notice '+ (++n) +'</h2></article>');
+            }
+          }
+          addRows();
+          content.addEventListener('scroll', () => {
+            ++run;
+            addRows();
+            content.insertAdjacentHTML('beforeend','<div style="height:600px"></div>');
+            document.querySelector('.done').dataset.count = String(run);
+          });
+        </script>
+        """
+            .formatted(counts);
+    try (var site = new TestSite(html)) {
+      var rule =
+          new Pagination(PaginationType.SCROLL, null, null, ".done", null, null, null, "#scroller");
+      var stored = new HashMap<String, byte[]>();
+      var result =
+          collection(site.access(), (key, type, bytes) -> stored.put(key, bytes))
+              .execute(
+                  listOnlyJob(browserList(site.url("/list"), rule)),
+                  attempt(Duration.ofSeconds(20)));
+      assertThat(result.stopReason()).isEqualTo("END_OF_LIST");
+      var lists = read(stored.get(result.snapshotRef().key())).path("list_snapshots");
+      var indices = new ArrayList<Integer>();
+      var sizes = new ArrayList<Integer>();
+      for (var page : lists) {
+        var items = page.path("items");
+        sizes.add(items.size());
+        items.forEach(item -> indices.add(item.path("item_index").intValue()));
+      }
+      assertThat(result.listItemCount()).isEqualTo((long) indices.size());
+      return Map.of(
+          "segmentSizes",
+          sizes,
+          "duplicates",
+          indices.size() - new java.util.HashSet<>(indices).size());
+    }
+  }
+
   private static final String TITLE = "ba4f9e1e-ae8e-4a3c-9261-dca457848148";
   private static final String BODY = "f1109132-a764-4415-a221-e0757bf0b112";
   private static final String AUTHOR = "c47d2286-10a3-4071-a721-78bd567d6805";

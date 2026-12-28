@@ -50,7 +50,107 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
-class HttpListNavigationTest {
+public class HttpListNavigationTest {
+  public static Object nullSkip(tools.jackson.databind.JsonNode in) throws Exception {
+    try (var site = new TestSite(Map.of("/list", page("미기재", "") + page("금액42", "")))) {
+      var url = site.url("/list");
+      var stored = new HashMap<String, byte[]>();
+      var reason = in.path("reason").stringValue();
+      var first = jobWithNullableAmount(url, reason, false, 42);
+      var optional = jobWithNullableAmount(url, reason, true, 42);
+      var task =
+          withProjects(
+              first,
+              reason,
+              first.payload().projects().getFirst(),
+              optional.payload().projects().getFirst());
+      var result = collector(site, stored).execute(task, attempt());
+      var projects = result.projectResults();
+      var skipped = projects.getFirst();
+      assertThat(skipped.canIngest()).isFalse();
+      assertThat(result.stopReason()).isEqualTo("NO_CHANGE");
+      var items =
+          JsonMapper.shared()
+              .readTree(stored.get(result.snapshotRef().key()))
+              .at("/list_snapshots/0/items");
+      assertThat(items.get(0).at("/failed_project_source_ids/0").stringValue())
+          .isEqualTo(skipped.projectSourceId());
+      return Map.of(
+          "normal",
+          projects.stream().map(p -> p.normalExtractedRecordCount()).toList(),
+          "skipped",
+          projects.stream()
+              .map(p -> p.nullSkippedRecordCount() == null ? 0L : p.nullSkippedRecordCount())
+              .toList(),
+          "invalidCompared",
+          skipped.canIngest());
+    }
+  }
+
+  public static Object mixed(tools.jackson.databind.JsonNode in) throws Exception {
+    var pages = new HashMap<String, String>();
+    for (int i = 1; i <= in.path("pages").intValue(); i++) {
+      pages.put(
+          i == 1 ? "/list" : "/list?page=" + i,
+          page(
+              "Title " + i,
+              i < in.path("pages").intValue()
+                  ? "<a class=next href='?page=" + (i + 1) + "'>다음</a>"
+                  : ""));
+    }
+    try (var site = new TestSite(pages)) {
+      var base = job(site.url("/list"), nextLink());
+      var other = job(site.url("/list"), nextLink()).payload().projects().getFirst();
+      var task =
+          withProjects(base, incremental(other, "Title 1"), base.payload().projects().getFirst());
+      var result = collector(site, new HashMap<>()).execute(task, attempt());
+      assertThat(site.requests).hasSize(pages.size());
+      return Map.of(
+          "participation",
+          result.projectResults().stream().map(p -> p.normalExtractedRecordCount()).toList());
+    }
+  }
+
+  public static Object timeout(tools.jackson.databind.JsonNode in) throws Exception {
+    try (var site = new TestSite(Map.of("/list", page("A", "") + page("B", NEXT)))) {
+      var base = job(site.url("/list"), nextLink());
+      var stored = new HashMap<String, byte[]>();
+      var full = job(site.url("/list"), nextLink()).payload().projects().getFirst();
+      var access =
+          site.access((uri, budget) -> {
+            if (uri.getQuery() != null)
+              throw new SiteAccessException(SiteAccessException.Kind.WORK_LIMIT, "expired");
+            return () -> {};
+          });
+      var result =
+          collector(access, stored)
+              .execute(
+                  withProjects(
+                      base, incremental(base.payload().projects().getFirst(), "A", "B", "C"), full),
+                  attempt());
+      assertThat(result.projectResults().getFirst().normalExtractedRecordCount())
+          .isEqualTo(in.path("normal").longValue());
+      return Map.of(
+          "stopReason",
+          result.stopReason(),
+          "manifestCount",
+          stored.keySet().stream().filter(k -> k.endsWith("/manifest.json")).count());
+    }
+  }
+
+  public static Object noMore(tools.jackson.databind.JsonNode in) throws Exception {
+    try (var site = new TestSite(Map.of("/list", page("A", "") + page("B", "")))) {
+      var base = job(site.url("/list"), nextLink());
+      var result =
+          collector(site, new HashMap<>())
+              .execute(
+                  withProjects(
+                      base, incremental(base.payload().projects().getFirst(), "A", "B", "C")),
+                  attempt());
+      return Map.of("stopReason", result.stopReason());
+    }
+  }
+
   private static final String NEXT = "<a class=next href='?page=2'>다음</a>";
   private static final String FIELD_ID = "95f7d7de-ec00-4fbe-b430-fa3a79763c18";
 

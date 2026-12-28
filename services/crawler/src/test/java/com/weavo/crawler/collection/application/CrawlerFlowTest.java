@@ -17,6 +17,18 @@ class CrawlerFlowTest {
     return FlowSuite.tests(
         "crawler",
         Map.of(
+            "crawler-full",
+            com.weavo.siteaccess.FixedCollectionBrowserTest::initial,
+            "crawler-scroll",
+            com.weavo.siteaccess.FixedCollectionBrowserTest::scroll,
+            "crawler-null-skip",
+            com.weavo.siteaccess.HttpListNavigationTest::nullSkip,
+            "crawler-mixed",
+            com.weavo.siteaccess.HttpListNavigationTest::mixed,
+            "crawler-timeout",
+            com.weavo.siteaccess.HttpListNavigationTest::timeout,
+            "crawler-no-more",
+            com.weavo.siteaccess.HttpListNavigationTest::noMore,
             "progress",
             input -> {
               var command = Messages.example("collection.execute");

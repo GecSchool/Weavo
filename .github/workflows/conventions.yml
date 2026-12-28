@@ -88,7 +88,7 @@ jobs:
       - run: ./services/analysis/gradlew -p services/shared/field-extraction --no-daemon spotlessCheck test
 
   workers:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.service == 'crawler' && 'macos-15' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +103,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - if: matrix.service == 'crawler'
+        run: ./gradlew --no-daemon installChromium
       - run: ./gradlew --no-daemon spotlessCheck test
       - if: matrix.service == 'analysis'
         run: ./gradlew --no-daemon :worker-runtime:spotlessCheck :worker-runtime:test
