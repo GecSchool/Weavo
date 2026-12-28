@@ -485,7 +485,8 @@ public record SourceChangeProbe(
       UUID job,
       int revision,
       JsonNode config,
-      String newUrl) {
+      String newUrl)
+      throws Exception {
     var command = command(job);
     var event = Messages.example("analysis.completed");
     var payload = (ObjectNode) event.get("payload");
@@ -498,6 +499,11 @@ public record SourceChangeProbe(
         .put("revision", revision)
         .putNull("recommendation_sample_count");
     var proposed = (ObjectNode) command.at("/payload/current_candidate").deepCopy();
+    // The ADD_SOURCE worker returns the same published fields through a Java record.
+    for (var field : proposed.at("/schema/fields")) {
+      if (!field.has("recommendation_reason"))
+        ((ObjectNode) field).putNull("recommendation_reason");
+    }
     var newConfig = (ObjectNode) config.deepCopy();
     newConfig.put("project_source_id", target.toString()).put("connector_revision", 1);
     ((ObjectNode) newConfig.get("navigation")).put("list_url", newUrl);
@@ -527,7 +533,18 @@ public record SourceChangeProbe(
             .put("revision", revision);
     when(objects.read(any(), eq(key))).thenReturn(sample);
     leases.claim("ANALYSIS", job, attempt);
+    var changed = event.deepCopy();
+    ((ObjectNode) changed.at("/payload/candidate/schema/fields/0")).put("type", "number");
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> edits.receive(changed))
+        .isInstanceOf(IllegalArgumentException.class);
     assertThat(edits.receive(event)).isEqualTo(InitialAnalysisResults.Outcome.ACCEPTED);
+    var view = request(get("/control/v1/projects/" + project + "/analyses/" + analysis), 200);
+    assertThat(view.path("validation_status").asString()).isEqualTo("PASSED");
+    assertThat(view.at("/rule_changes/entries").valueStream())
+        .anySatisfy(change -> {
+          assertThat(change.path("project_source_id").asString()).isEqualTo(target.toString());
+          assertThat(change.path("kind").asString()).isEqualTo("ADDED");
+        });
   }
 
   private UUID open(UUID project, String candidate, int revision, boolean unpublic)

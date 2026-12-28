@@ -105,7 +105,10 @@ public class AnalysisCandidateQuery {
                 .put("project_source_id", id)
                 .putNull("field_id")
                 .put("kind", "UPDATED");
-          var before = CandidatePatch.index(original.path("field_connectors"), "field_id");
+          Map<String, ObjectNode> before =
+              original.isMissingNode()
+                  ? Map.of()
+                  : CandidatePatch.index(original.path("field_connectors"), "field_id");
           var after = CandidatePatch.index(config.path("field_connectors"), "field_id");
           var ids = new TreeSet<>(before.keySet());
           ids.addAll(after.keySet());

@@ -42,6 +42,17 @@ public class CandidateEditResults {
     return UUID.fromString(node.get(name).stringValue());
   }
 
+  // Data can omit optional metadata that Analysis serializes as explicit nulls.
+  private static JsonNode comparableSchema(JsonNode schema) {
+    var copy = schema.deepCopy();
+    for (var node : copy.path("fields")) {
+      var field = (ObjectNode) node;
+      if (field.path("description").isNull()) field.remove("description");
+      if (field.path("recommendation_reason").isNull()) field.remove("recommendation_reason");
+    }
+    return copy;
+  }
+
   public Outcome receive(JsonNode event) {
     var p = event.path("payload");
     String purpose = p.path("purpose").asString("");
@@ -99,7 +110,9 @@ public class CandidateEditResults {
       var proposal = p.get("candidate");
       require(proposal.isObject());
       if (add) {
-        require(candidate.path("schema").equals(proposal.path("schema")));
+        require(
+            comparableSchema(candidate.path("schema"))
+                .equals(comparableSchema(proposal.path("schema"))));
         var target = targets.keySet().iterator().next();
         var config =
             CandidatePatch.index(proposal.path("source_configs"), "project_source_id").get(target);
