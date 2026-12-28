@@ -498,6 +498,88 @@ public record CollectionResultProbe(
     return UUID.fromString(node.get(field).stringValue());
   }
 
+  public void checkRetirement() {
+    transactions.executeWithoutResult(tx -> {
+      tx.setRollbackOnly();
+      var input = json.createObjectNode();
+      input.putArray("canIngest").add(true);
+      var command = enqueue(input, null);
+      var job = id(command, "job_id");
+      var source = id(command.get("payload"), "source_id");
+      var event = completed(command, input);
+      var previous = UUID.randomUUID();
+      var prefix = "collections/" + previous + "/attempts/" + UUID.randomUUID() + "/";
+      var old = json.createObjectNode().put("bucket", bucket).put("key", prefix + "manifest.json");
+      db.sql(
+              "INSERT INTO job(job_id,job_type,status,source_id,accepted_result_ref) VALUES(?,'COLLECTION','SUCCEEDED',?,CAST(? AS jsonb))")
+          .params(previous, source, old.toString())
+          .update();
+      db.sql(
+              "INSERT INTO job(job_id,job_type,status,parent_job_id) VALUES(?,'INGESTION','RUNNING',?)")
+          .params(UUID.randomUUID(), previous)
+          .update();
+      db.sql("UPDATE shared_source SET latest_snapshot_ref=CAST(? AS jsonb) WHERE source_id=?")
+          .params(old.toString(), source)
+          .update();
+      assertThat(leases.claim("COLLECTION", job, id(event.get("payload"), "attempt_id")).status())
+          .isEqualTo("ACQUIRED");
+      assertThat(results.receive(event)).isEqualTo(Outcome.ACCEPTED);
+      assertThat(
+              db.sql("SELECT latest_snapshot_ref->>'key' FROM shared_source WHERE source_id=?")
+                  .param(source)
+                  .query(String.class)
+                  .single())
+          .isEqualTo(event.at("/payload/snapshot_ref/key").asString());
+      assertThat(
+              db.sql(
+                      "UPDATE project_artifact_cleanup SET queued_at=clock_timestamp()-interval '30 days' WHERE scope_id=? AND kind='RETIRE'")
+                  .param(previous)
+                  .update())
+          .isOne();
+      var client = org.mockito.Mockito.mock(software.amazon.awssdk.services.s3.S3Client.class);
+      var beans =
+          new org.springframework.beans.factory.support.StaticListableBeanFactory(
+              Map.of("s3", client));
+      var cleanup =
+          new com.weavo.control.project.infrastructure.ArtifactCleanup(
+              db,
+              transactions,
+              json,
+              beans.getBeanProvider(software.amazon.awssdk.services.s3.S3Client.class),
+              bucket,
+              60,
+              null);
+      var keys =
+          java.util.Set.of(
+              prefix + "manifest.json",
+              prefix + "list/0.html",
+              "collections/" + job + "/attempts/" + UUID.randomUUID() + "/result.json");
+      com.weavo.control.project.ArtifactCleanupProbe.listObjects(client, keys);
+      assertThat(cleanup.cleanOne()).isFalse();
+      db.sql("UPDATE job SET status='SUCCEEDED' WHERE parent_job_id=?").param(previous).update();
+      assertThat(cleanup.cleanOne()).isTrue();
+      assertThat(
+              db.sql(
+                      "SELECT completed_at IS NOT NULL FROM project_artifact_cleanup WHERE scope_id=?")
+                  .param(previous)
+                  .query(Boolean.class)
+                  .single())
+          .isTrue();
+      org.mockito.Mockito.verify(client, org.mockito.Mockito.times(2))
+          .deleteObject(
+              org.mockito.ArgumentMatchers
+                  .<java.util.function.Consumer<
+                          software.amazon.awssdk.services.s3.model.DeleteObjectRequest.Builder>>
+                      any());
+      assertThat(
+              db.sql("SELECT accepted_result_ref IS NULL FROM job WHERE job_id=?")
+                  .param(previous)
+                  .query(Boolean.class)
+                  .single())
+          .isTrue();
+    });
+  }
+
   public void checkFieldFailure(
       com.weavo.control.collection.application.FieldFailureEvidence failures,
       com.weavo.control.collection.application.AppendResults appends) {

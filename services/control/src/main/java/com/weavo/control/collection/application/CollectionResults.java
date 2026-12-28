@@ -305,6 +305,18 @@ public class CollectionResults {
     if (!result.snapshot().isNull()
         && result.results().values().stream()
             .anyMatch(row -> row.path("can_ingest").booleanValue())) {
+      // The source is locked with the target rows. Keep the old job until its consumers finish.
+      db.sql(
+              """
+              INSERT INTO project_artifact_cleanup(cleanup_job_id,scope_id,kind,removed_links)
+              SELECT ?, split_part(latest_snapshot_ref->>'key','/',2)::uuid,'RETIRE','[]'::jsonb
+              FROM shared_source WHERE source_id=? AND latest_snapshot_ref->>'bucket'=?
+                AND latest_snapshot_ref->>'key' ~ '^collections/[0-9a-f-]{36}/attempts/[0-9a-f-]{36}/(rewrites/[0-9a-f-]{36}/)?manifest[.]json$'
+                AND split_part(latest_snapshot_ref->>'key','/',2)<>?
+              ON CONFLICT DO NOTHING
+              """)
+          .params(result.job(), result.source(), bucket, result.job().toString())
+          .update();
       db.sql("UPDATE shared_source SET latest_snapshot_ref=CAST(? AS jsonb) WHERE source_id=?")
           .params(result.snapshot().toString(), result.source())
           .update();

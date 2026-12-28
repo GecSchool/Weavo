@@ -133,6 +133,12 @@ class ControlFlowTest {
   @MockitoBean AccountAccess accounts;
 
   @Test
+  void retainsDisplacedSnapshotUntilItsLastConsumerFinishes() {
+    new CollectionResultProbe(db, json, transactions, ledger, leases, collectionResults, bucket)
+        .checkRetirement();
+  }
+
+  @Test
   void adoptsFailureEvidenceAndExpiresTheStoredRawValue() {
     new CollectionResultProbe(db, json, transactions, ledger, leases, collectionResults, bucket)
         .checkFieldFailure(fieldFailures, appends);

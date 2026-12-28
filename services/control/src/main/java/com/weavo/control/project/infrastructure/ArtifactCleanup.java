@@ -1,6 +1,8 @@
 package com.weavo.control.project.infrastructure;
 
+import com.weavo.control.project.application.ProjectDeletions;
 import java.util.*;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,13 +19,14 @@ import tools.jackson.databind.node.ArrayNode;
 
 @Component
 public class ArtifactCleanup {
+  private static final Logger LOG = LoggerFactory.getLogger(ArtifactCleanup.class);
   private final JdbcClient db;
   private final TransactionTemplate transactions;
   private final ObjectMapper json;
   private final ObjectProvider<S3Client> clients;
   private final String bucket;
   private final long retention;
-  private final com.weavo.control.project.application.ProjectDeletions deletions;
+  private final ProjectDeletions deletions;
 
   public ArtifactCleanup(
       JdbcClient db,
@@ -31,9 +34,10 @@ public class ArtifactCleanup {
       ObjectMapper json,
       ObjectProvider<S3Client> clients,
       @Value("${weavo.aws.bucket:${WEAVO_S3_BUCKET:weavo-local-artifacts}}") String bucket,
-      @Value("${weavo.s3.redrive-retention-seconds:${WEAVO_S3_REDRIVE_RETENTION_SECONDS:0}}")
+      @Value("${weavo.s3.redrive-retention-seconds:${WEAVO_S3_REDRIVE_RETENTION_SECONDS}}")
           long retention,
-      com.weavo.control.project.application.ProjectDeletions deletions) {
+      ProjectDeletions deletions) {
+    if (retention <= 0) throw new IllegalArgumentException("S3 redrive retention must be positive");
     this.db = db;
     this.transactions = transactions;
     this.json = json;
@@ -50,9 +54,9 @@ public class ArtifactCleanup {
         /* small batches */
       }
     } catch (RuntimeException failure) {
-      LoggerFactory.getLogger(ArtifactCleanup.class)
-          .warn("Artifact cleanup postponed: {}", failure.getClass().getSimpleName());
+      LOG.warn("Artifact cleanup poll failed: {}", failure.getClass().getSimpleName());
     }
+    deletions.finishReadyArtifactDeletions();
   }
 
   private record Task(UUID job, UUID scope, String kind, JsonNode removed, JsonNode obsolete) {}
@@ -60,38 +64,117 @@ public class ArtifactCleanup {
   private record Collection(UUID source, JsonNode result) {}
 
   public boolean cleanOne() {
-    if (retention <= 0) return false;
-    return Boolean.TRUE.equals(
-        transactions.execute(tx -> {
-          var work =
-              db.sql(
-                      """
-                      SELECT c.cleanup_job_id,c.scope_id,c.kind,c.removed_links::text,c.obsolete_keys::text
-                      FROM project_artifact_cleanup c
-                      WHERE c.completed_at IS NULL AND c.queued_at <= clock_timestamp() - ? * interval '1 second'
-                        AND NOT EXISTS (SELECT 1 FROM job j WHERE (j.job_id=c.scope_id OR j.parent_job_id=c.scope_id OR j.analysis_id=c.scope_id)
-                              AND (j.status IN ('QUEUED','RUNNING') OR j.run_deadline>clock_timestamp()))
-                      ORDER BY c.queued_at,c.cleanup_job_id,c.scope_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED
-                      """)
-                  .param(retention)
-                  .query((r, n) ->
-                      new Task(
-                          r.getObject(1, UUID.class),
-                          r.getObject(2, UUID.class),
-                          r.getString(3),
-                          json.readTree(r.getString(4)),
-                          r.getString(5) == null ? null : json.readTree(r.getString(5))))
-                  .optional()
-                  .orElse(null);
-          if (work == null) return false;
-          if (work.kind().equals("ANALYSIS")) return cleanAnalysis(work);
-          if (work.obsolete() == null) rewrite(work);
-          else {
-            for (var key : work.obsolete()) delete(key.stringValue());
-            complete(work);
-          }
-          return true;
-        }));
+    try {
+      return Boolean.TRUE.equals(
+          transactions.execute(tx -> {
+            var work =
+                db.sql(
+                        """
+                        SELECT c.cleanup_job_id,c.scope_id,c.kind,c.removed_links::text,c.obsolete_keys::text
+                        FROM project_artifact_cleanup c
+                        WHERE c.completed_at IS NULL AND c.next_attempt_at<=clock_timestamp()
+                          AND c.queued_at <= clock_timestamp() - ? * interval '1 second'
+                          AND (c.kind<>'RETIRE' OR NOT EXISTS (
+                              SELECT 1 FROM project_artifact_cleanup other
+                              WHERE other.scope_id=c.scope_id AND other.kind='COLLECTION' AND other.completed_at IS NULL))
+                          AND NOT EXISTS (SELECT 1 FROM job j WHERE (j.job_id=c.scope_id OR j.parent_job_id=c.scope_id OR j.analysis_id=c.scope_id)
+                                AND (j.status IN ('QUEUED','RUNNING') OR j.run_deadline>clock_timestamp()))
+                        ORDER BY c.queued_at,c.cleanup_job_id,c.scope_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED
+                        """)
+                    .param(retention)
+                    .query((r, n) ->
+                        new Task(
+                            r.getObject(1, UUID.class),
+                            r.getObject(2, UUID.class),
+                            r.getString(3),
+                            json.readTree(r.getString(4)),
+                            r.getString(5) == null ? null : json.readTree(r.getString(5))))
+                    .optional()
+                    .orElse(null);
+            if (work == null) return false;
+            try {
+              clean(work);
+            } catch (RuntimeException failure) {
+              throw new CleanupFailed(work, failure);
+            }
+            return true;
+          }));
+    } catch (CleanupFailed failure) {
+      postpone(failure.task);
+      LOG.warn(
+          "Artifact cleanup postponed for job {} scope {}: {}",
+          failure.task.job(),
+          failure.task.scope(),
+          failure.getCause().getClass().getSimpleName());
+      return true;
+    }
+  }
+
+  private static final class CleanupFailed extends RuntimeException {
+    private final Task task;
+
+    CleanupFailed(Task task, RuntimeException cause) {
+      super(cause);
+      this.task = task;
+    }
+  }
+
+  private void postpone(Task task) {
+    db.sql(
+            """
+            UPDATE project_artifact_cleanup SET next_attempt_at=clock_timestamp()+interval '1 minute'
+            WHERE cleanup_job_id=? AND scope_id=? AND kind=? AND completed_at IS NULL
+            """)
+        .params(task.job(), task.scope(), task.kind())
+        .update();
+  }
+
+  private void clean(Task work) {
+    if (work.kind().equals("ANALYSIS")) {
+      if (!cleanAnalysis(work)) postpone(work);
+    } else if (work.kind().equals("RETIRE")) {
+      retire(work);
+    } else if (work.obsolete() == null) {
+      rewrite(work);
+    } else {
+      for (var key : work.obsolete()) delete(key.stringValue());
+      complete(work);
+    }
+  }
+
+  private void retire(Task work) {
+    var prefix = "collections/" + work.scope() + "/attempts/";
+    var source =
+        db.sql("SELECT source_id FROM job WHERE job_id=? AND job_type='COLLECTION' FOR UPDATE")
+            .param(work.scope())
+            .query(UUID.class)
+            .optional();
+    if (source.isEmpty()) {
+      postpone(work);
+      return;
+    }
+    var current =
+        db.sql("SELECT latest_snapshot_ref->>'key' FROM shared_source WHERE source_id=? FOR UPDATE")
+            .param(source.orElseThrow())
+            .query(String.class)
+            .optional();
+    if (current.filter(key -> key.startsWith(prefix)).isPresent()) {
+      postpone(work);
+      return;
+    }
+    // A retained job may still be needed for history, but its original result is no longer
+    // replayable.
+    clearResult(work);
+    db.sql("DELETE FROM collection_snapshot_cleanup WHERE collection_job_id=?")
+        .param(work.scope())
+        .update();
+    var s3 = clients.getObject();
+    for (var page : s3.listObjectsV2Paginator(r -> r.bucket(bucket).prefix(prefix))) {
+      for (var object : page.contents()) {
+        if (object.key().startsWith(prefix)) delete(object.key());
+      }
+    }
+    complete(work);
   }
 
   private boolean cleanAnalysis(Task work) {
@@ -104,12 +187,59 @@ public class ArtifactCleanup {
         .param("%" + prefix + "%")
         .query(Boolean.class)
         .single()) return false;
+    var removed = removedLinks(work);
+    var affectedJobs =
+        removed.isEmpty() ? Set.<String>of() : sharedAnalysisJobs(work.scope(), removed);
     var s3 = clients.getObject();
     for (var page : s3.listObjectsV2Paginator(r -> r.bucket(bucket).prefix(prefix))) {
-      for (var object : page.contents()) if (object.key().startsWith(prefix)) delete(object.key());
+      for (var object : page.contents()) {
+        var key = object.key();
+        if (key.startsWith(prefix)
+            && (removed.isEmpty()
+                || sharedAnalysisObject(key.substring(prefix.length()), removed, affectedJobs)))
+          delete(key);
+      }
     }
+    if (!affectedJobs.isEmpty())
+      db.sql(
+              "UPDATE job SET accepted_result_ref=NULL WHERE job_id IN (:jobs) AND analysis_id=:analysis")
+          .param("jobs", affectedJobs.stream().map(UUID::fromString).toList())
+          .param("analysis", work.scope())
+          .update();
     complete(work);
     return true;
+  }
+
+  private Set<String> sharedAnalysisJobs(UUID analysis, Set<String> removed) {
+    return new HashSet<>(
+        db.sql(
+                """
+                SELECT DISTINCT j.job_id::text FROM job j JOIN job_project_result r USING(job_id)
+                WHERE j.analysis_id=:analysis AND r.project_source_id IN (:links)
+                """)
+            .param("analysis", analysis)
+            .param("links", removed.stream().map(UUID::fromString).toList())
+            .query(String.class)
+            .list());
+  }
+
+  private static boolean sharedAnalysisObject(
+      String path, Set<String> removed, Set<String> affectedJobs) {
+    var parts = path.split("/", 4);
+    if (parts.length < 3) return false;
+    return switch (parts[0]) {
+      case "failures", "intermediate" -> removed.contains(parts[1]);
+      case "revisions" -> removed.contains(parts[2]);
+      // Other projects read their own samples, not this aggregate event.
+      case "jobs" -> affectedJobs.contains(parts[1]);
+      default -> false;
+    };
+  }
+
+  private static Set<String> removedLinks(Task work) {
+    var removed = new HashSet<String>();
+    work.removed().forEach(id -> removed.add(id.stringValue()));
+    return removed;
   }
 
   private void rewrite(Task work) {
@@ -144,11 +274,14 @@ public class ArtifactCleanup {
       var manifest = read(resultKey).at("/payload/snapshot_ref");
       oldKey = manifest.isNull() ? null : objectKey(manifest, attemptPrefix(resultKey));
     }
+    var unused = unadoptedObjects(work, oldKey == null ? null : attemptPrefix(oldKey));
     if (oldKey == null) {
       if (resultKey != null) {
+        unused.add(resultKey);
         clearResult(work);
-        obsolete(work, Set.of(resultKey));
-      } else complete(work);
+      }
+      if (unused.isEmpty()) complete(work);
+      else obsolete(work, unused);
       return;
     }
     String prefix = attemptPrefix(oldKey);
@@ -159,12 +292,11 @@ public class ArtifactCleanup {
         || collection.source() == null
         || !collection.source().toString().equals(original.path("source_id").asText("")))
       throw new IllegalStateException("Invalid manifest scope");
-    var selected = new HashSet<String>();
-    work.removed().forEach(id -> selected.add(id.stringValue()));
     var clean = original.deepCopy();
-    filter(clean, selected);
-    var unused = objects(original, prefix);
-    unused.removeAll(objects(clean, prefix));
+    filter(clean, removedLinks(work));
+    var retired = objects(original, prefix);
+    retired.removeAll(objects(clean, prefix));
+    unused.addAll(retired);
     String nextKey = null;
     if (!clean.path("list_snapshots").isEmpty()) {
       nextKey = prefix + "rewrites/" + work.job() + "/manifest.json";
@@ -194,6 +326,51 @@ public class ArtifactCleanup {
       clearResult(work);
     }
     obsolete(work, unused);
+  }
+
+  private Set<String> unadoptedObjects(Task work, String retainedAttempt) {
+    var keys = new HashSet<String>();
+    var removed = removedLinks(work);
+    var s3 = clients.getObject();
+    String prefix = "collections/" + work.scope() + "/attempts/";
+    for (var page : s3.listObjectsV2Paginator(r -> r.bucket(bucket).prefix(prefix))) {
+      for (var object : page.contents()) {
+        var key = object.key();
+        if (key.startsWith(prefix) && (retainedAttempt == null || !key.startsWith(retainedAttempt)))
+          keys.add(key);
+      }
+    }
+    String failures = "failures/CRAWLER/" + work.scope() + "/";
+    for (var page : s3.listObjectsV2Paginator(r -> r.bucket(bucket).prefix(failures))) {
+      for (var object : page.contents()) {
+        var key = object.key();
+        if (!key.startsWith(failures)) continue;
+        var parts = key.substring(failures.length()).split("/", 3);
+        if (parts.length == 3 && removed.contains(parts[1])) keys.add(key);
+      }
+    }
+    if (!removed.isEmpty()) {
+      var children =
+          db.sql(
+                  """
+                  SELECT job_id FROM job WHERE parent_job_id=? AND job_type='INGESTION'
+                  """)
+              .param(work.scope())
+              .query(UUID.class)
+              .list();
+      for (var child : children) {
+        var childPrefix = "failures/INGESTION/" + child + "/";
+        for (var page : s3.listObjectsV2Paginator(r -> r.bucket(bucket).prefix(childPrefix))) {
+          for (var object : page.contents()) {
+            var key = object.key();
+            if (!key.startsWith(childPrefix)) continue;
+            var parts = key.substring(childPrefix.length()).split("/", 3);
+            if (parts.length == 3 && removed.contains(parts[1])) keys.add(key);
+          }
+        }
+      }
+    }
+    return keys;
   }
 
   private static String attemptPrefix(String key) {
@@ -290,6 +467,5 @@ public class ArtifactCleanup {
             "UPDATE project_artifact_cleanup SET completed_at=clock_timestamp() WHERE cleanup_job_id=? AND scope_id=? AND kind=?")
         .params(work.job(), work.scope(), work.kind())
         .update();
-    deletions.finishArtifactDeletion(work.job());
   }
 }
